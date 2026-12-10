@@ -128,6 +128,14 @@ own; every grant audited; removal on leaving the group) and a new entry in AGENT
 - `sessions.staleLimit` stays empty by default (availability first, Phase 111); the enterprise example sets `1m`.
 - Metrics through a fixed Prometheus URL need `metrics.vinaire.io` `get`; the right is cluster-wide because Prometheus does not know the caller.
 
+## Audit of 2026-12-10 (v1.5.1) — Roadmap Phase 116
+
+- **Plain-http token sign-in is an opt-in, not a default (owner to confirm).** Since 1.5.0 a pasted token needs TLS, which broke the homelab-behind-http-Ingress scenario. `auth.allowInsecureTokenLogin` (`AUTH_ALLOW_INSECURE_TOKEN_LOGIN`) lets that one request type through, nothing else; it is off by default, on in `examples/values-local.yaml`, and the installation checks report it. `PROVISION_ALLOW_INSECURE` keeps its old meaning.
+- **`/readyz` calls the Kubernetes API once with Vinaire's own identity** (`GET /version`, no data returned) — a deliberate exception to "never use the process's identity" because a probe has no caller.
+- **A renewal that would not fit the shared Secret fails closed.** The session keeps its old credential; if the provider had already rotated the refresh token, the session ends at the next renewal. A fallback that stores the old Kubernetes token with the new refresh token was not added — owner's call.
+- **No emergency bypass of the release gate.** A fix goes to `main` first.
+- **Not done, left to the owner:** a shared limiter for failed sign-ins (the budget is per replica), moving `/proxy/` to its own origin, own Prometheus metrics, a load test.
+
 ## Working with agents
 
 - Work through phases one after another in a session until the context fills, then continue in a new one. Each phase ends with a commit, a CHANGELOG.md entry and a short summary (done / checked / left).

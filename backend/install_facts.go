@@ -15,6 +15,7 @@ var devOptOuts = []string{
 	"OIDC_ALLOW_INSECURE",
 	"GITOPS_ALLOW_INSECURE_GIT",
 	"VAULT_ALLOW_INSECURE",
+	"AUTH_ALLOW_INSECURE_TOKEN_LOGIN", // a pasted token over plain http (home network without TLS)
 }
 
 // installationFacts is what Vinaire says about its own installation (Roadmap Phase 86). The Helm chart sets

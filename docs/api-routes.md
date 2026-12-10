@@ -182,3 +182,4 @@ named, with the reason, in `backend/router_test.go`.
 | PUT | `/proxy/{cluster}/{namespace}/{pod}/{target}/*` | yes | no |
 | QUERY | `/proxy/{cluster}/{namespace}/{pod}/{target}/*` | yes | no |
 | TRACE | `/proxy/{cluster}/{namespace}/{pod}/{target}/*` | yes | no |
+| GET | `/readyz` | no | — |

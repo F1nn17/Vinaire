@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Settings follow the Secret on every replica (audit VNR-01).** The cluster registry, Keycloak sign-in (including "token sign-in on/off") and GitOps
+  sources were saved in the Secret but applied only on the replica that handled the request (and on the others at start), so disabling a sign-in method
+  or removing a cluster credential on one replica left the other still accepting it. Every replica now re-reads the Secret every `CONFIG_SYNC_INTERVAL`
+  (chart `configSyncInterval`, 5s by default, 1s–5m) and matches it; a Secret it cannot read changes nothing (the last state is kept, never "no sign-in").
+  Clusters set by the deployment itself are never touched.
+- **Registry and GitOps writes are version-checked (VNR-04).** Two administrators adding clusters at the same moment no longer lose one; GitOps edits only
+  the source or mode concerned, so a source deleted on one replica is not applied again or brought back by another.
+- **A session renewal obeys the same size limits as a sign-in (VAI-06).** A renewed token cannot push the shared Secret past 128 KiB per session / 900 KiB
+  in total; the renewal then fails closed and the session keeps its old credential.
+- **`/proxy/` state-changing requests check `Origin` (VNR-07).** A foreign origin is refused; `Origin: null` (the sandboxed page itself) stays allowed, except
+  with `cookie.sameSite: none`, which now also needs `cookie.allowSameSiteNone: true`.
+- **A release is gated (VNR-03).** The Release workflow first checks that the commit is on `main` and that Security and CI succeeded on it (waits up to
+  30 minutes for runs still in progress), and scans the built image with Trivy before pushing. There is no bypass.
+
+### Added
+- `auth.allowInsecureTokenLogin` (`AUTH_ALLOW_INSECURE_TOKEN_LOGIN`, off): lets a pasted token be sent over plain http — for a homelab behind an http Ingress
+  (`examples/values-local.yaml` sets it). It relaxes token sign-in only; cluster credentials, kubeconfigs, SSH and Keycloak admin logins still need TLS. The
+  installation checks list it.
+- `GET /readyz` and a `startupProbe`: readiness now reflects the session Secret and the Kubernetes API; `/healthz` stays the liveness check.
+- `egressAllow` (`EGRESS_ALLOW_CIDRS`): optional networks that GitOps and Keycloak outbound requests may reach (empty: as before; loopback/link-local stay blocked).
+- The audit view says which replica it shows and that it is partial when there are several (`INSTALL_REPLICAS`); ship stdout to a log system for the whole picture.
+
+### Changed
+- `authMode: disabled` together with an Ingress or a NodePort/LoadBalancer Service is refused by the chart unless `auth.iUnderstandNoAuthentication: true`.
+- `cookie.sameSite: none` needs `cookie.allowSameSiteNone: true`.
+- CI: `go test -race` on the concurrent packages, `npm ci` everywhere, Helm and the Keycloak image pinned, more frontend unit tests. Release builds use `-trimpath`.
+- README: pasted-token sign-in over http is affected since 1.5.0 (the text said it was not).
+
 ## [1.5.1] - 2026-12-10
 
 ### Fixed

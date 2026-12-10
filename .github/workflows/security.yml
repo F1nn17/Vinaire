@@ -48,6 +48,10 @@ jobs:
       # throttle, CSP, canary-in-logs, codebase rules (no InsecureIgnoreHostKey...).
       - name: tests
         run: go test -count=1 ./...
+      # Roadmap Phase 116: the race detector (needs cgo, which the runner has) over the packages that share state
+      # between goroutines - sessions, the cluster registry, the live stream, the GitOps worker, the handlers.
+      - name: tests with the race detector
+        run: go test -race -count=1 ./internal/authn/... ./internal/clusters/... ./internal/stream/... ./internal/gitops/... ./internal/api/...
 
   # Roadmap Phase 50: the parsers that take text from outside (kubeconfig, YAML, join
   # commands, node labels, install options...) are fuzzed against the properties they
@@ -98,7 +102,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - run: npm install --ignore-scripts
+      - run: npm ci --ignore-scripts
       # Production dependencies only; high and critical fail the build. (Two low
       # advisories on monaco-editor's bundled DOMPurify are known and accepted: the
       # editors never render untrusted markdown — see docs/security.md.)
@@ -194,7 +198,7 @@ jobs:
       - name: Browser security checks
         working-directory: frontend
         run: |
-          npm install --ignore-scripts
+          npm ci --ignore-scripts
           npx playwright install --with-deps chromium
           E2E_BASE_URL=http://localhost:8080 E2E_SAME_ORIGIN=1 npx playwright test e2e/security.spec.ts
 

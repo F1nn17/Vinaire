@@ -64,7 +64,10 @@ func (f *fakeKV) PutGuarded(_ context.Context, k string, build func(map[string][
 	f.data[k] = append([]byte(nil), v...)
 	return nil
 }
-func (f *fakeKV) PutIfPresent(_ context.Context, k string, v []byte) (bool, error) {
+func (f *fakeKV) PutIfPresent(ctx context.Context, k string, v []byte) (bool, error) {
+	return f.ReplaceGuarded(ctx, k, func(map[string][]byte) ([]byte, error) { return v, nil })
+}
+func (f *fakeKV) ReplaceGuarded(_ context.Context, k string, build func(map[string][]byte) ([]byte, error)) (bool, error) {
 	f.mu.Lock()
 	hang, failing := f.hangPut, f.failPut
 	f.putCalls++
@@ -80,6 +83,10 @@ func (f *fakeKV) PutIfPresent(_ context.Context, k string, v []byte) (bool, erro
 	}
 	if _, ok := f.data[k]; !ok {
 		return false, nil
+	}
+	v, err := build(f.data)
+	if err != nil {
+		return false, err
 	}
 	f.data[k] = append([]byte(nil), v...)
 	return true, nil

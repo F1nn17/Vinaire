@@ -121,6 +121,15 @@ func (b *SessionBackend) PutGuarded(ctx context.Context, key string, build func(
 // read at, so a key removed in between (a revoke on another replica) makes it a Conflict, which is read again — and the
 // key is then missing. Roadmap Phase 100.
 func (b *SessionBackend) PutIfPresent(ctx context.Context, key string, sealed []byte) (bool, error) {
+	return b.ReplaceGuarded(ctx, key, func(map[string][]byte) ([]byte, error) { return sealed, nil })
+}
+
+// ReplaceGuarded is PutIfPresent with the decision made on the Secret as it is NOW, like PutGuarded: it replaces one
+// session only if its key is still there, and only if build — handed the current data — returns the new sealed value
+// instead of an error (which is returned as it is and writes nothing). The patch carries the resourceVersion read, so a
+// key removed meanwhile is never brought back and two replicas can't both fit a value the Secret has no room for. Roadmap
+// Phase 116 (VAI-06).
+func (b *SessionBackend) ReplaceGuarded(ctx context.Context, key string, build func(current map[string][]byte) ([]byte, error)) (bool, error) {
 	for i := 0; i < claimAttempts; i++ {
 		sec, err := b.s.clientset.CoreV1().Secrets(b.s.namespace).Get(ctx, sessionsSecretName, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
@@ -131,6 +140,10 @@ func (b *SessionBackend) PutIfPresent(ctx context.Context, key string, sealed []
 		}
 		if _, ok := sec.Data[key]; !ok {
 			return false, nil
+		}
+		sealed, berr := build(sec.Data)
+		if berr != nil {
+			return false, berr
 		}
 		err = b.patchAt(ctx, sec.ResourceVersion, key, sealed)
 		if err == nil {

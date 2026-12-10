@@ -23,6 +23,10 @@ export type AuditResponse = {
   actions: string[];
   scanned?: number;
   oldest?: string;
+  // the replica that answered, how many there are, and whether this is only part of the trail
+  replica?: string;
+  replicas?: number;
+  partial?: boolean;
 };
 
 export type AuditFilter = {

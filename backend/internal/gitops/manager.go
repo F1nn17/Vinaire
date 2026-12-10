@@ -3,6 +3,7 @@ package gitops
 import (
 	"context"
 	crand "crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -74,6 +75,9 @@ type Manager struct {
 	root  context.Context
 	modes map[string]Mode
 	srcs  map[string]*runtime
+
+	lastHash [32]byte // of the stored document this replica last applied (Sync)
+	haveHash bool
 }
 
 type runtime struct {
@@ -113,53 +117,148 @@ func (m *Manager) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("loading the GitOps configuration: %w", err)
 	}
-	if len(data) == 0 {
-		return nil
-	}
-	var cfg storedConfig
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	cfg, err := parseConfig(data)
+	if err != nil {
 		return fmt.Errorf("parsing the GitOps configuration: %w", err)
 	}
+	m.applyLocked(cfg, data)
+	return nil
+}
+
+func parseConfig(raw []byte) (storedConfig, error) {
+	cfg := storedConfig{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &cfg); err != nil {
+			return storedConfig{}, err
+		}
+	}
+	if cfg.Modes == nil {
+		cfg.Modes = map[string]Mode{}
+	}
+	if cfg.Sources == nil {
+		cfg.Sources = []storedSource{}
+	}
+	return cfg, nil
+}
+
+// Sync makes this replica's view of the configuration the stored one (Roadmap Phase 116). The sealed document is
+// the single source of truth: with several replicas a source added, removed or switched on another one must
+// reach this one too, above all the leader, which is the only one that polls. It is cheap when nothing
+// changed (one read, a hash), and a read or parse failure keeps what is running. The workers of sources that
+// are unchanged are not disturbed; a source that disappeared is stopped and never applied again.
+func (m *Manager) Sync(ctx context.Context) {
+	if m.store == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.root == nil {
+		return // not started
+	}
+	raw, err := m.store.LoadDoc(ctx, docName)
+	if err != nil {
+		slog.Warn("gitops: couldn't re-read the saved configuration, keeping what is running", "error", err)
+		return
+	}
+	if m.haveHash && sha256.Sum256(raw) == m.lastHash {
+		return
+	}
+	cfg, err := parseConfig(raw)
+	if err != nil {
+		slog.Warn("gitops: the saved configuration can't be read, keeping what is running", "error", err)
+		return
+	}
+	m.applyLocked(cfg, raw)
+}
+
+// applyLocked makes the running state match cfg (the document whose bytes are raw): sources that are gone are
+// stopped and forgotten, new or changed ones get a worker, modes are replaced, and each worker runs only while
+// its cluster is native.
+func (m *Manager) applyLocked(cfg storedConfig, raw []byte) {
+	m.lastHash, m.haveHash = sha256.Sum256(raw), true
+	m.modes = map[string]Mode{}
 	for c, mode := range cfg.Modes {
 		if _, ok := ParseMode(string(mode)); ok {
 			m.modes[c] = mode
 		}
 	}
+	want := make(map[string]storedSource, len(cfg.Sources))
 	for _, s := range cfg.Sources {
-		rt := &runtime{src: fromStored(s), trigger: make(chan string, 1), status: Status{Phase: PhasePending, Objects: []ObjectStatus{}}}
-		m.srcs[rt.src.ID] = rt
-		m.startLocked(rt)
+		want[s.ID] = s
 	}
-	return nil
+	for id, rt := range m.srcs {
+		if s, ok := want[id]; !ok || !sameStored(toStored(rt.src), s) {
+			m.stopLocked(rt)
+			delete(m.srcs, id)
+		}
+	}
+	for _, s := range cfg.Sources {
+		if _, ok := m.srcs[s.ID]; !ok {
+			m.srcs[s.ID] = &runtime{src: fromStored(s), trigger: make(chan string, 1), status: Status{Phase: PhasePending, Objects: []ObjectStatus{}}}
+		}
+	}
+	for _, rt := range m.srcs {
+		if m.modes[rt.src.Cluster] == ModeNative {
+			m.startLocked(rt)
+		} else {
+			m.stopLocked(rt)
+		}
+	}
 }
 
-func (m *Manager) persistLocked(ctx context.Context) error {
+// sameStored compares two stored sources, ignoring what the manager refreshes by itself (the identity it applies as).
+func sameStored(a, b storedSource) bool {
+	ca, cb := a.CreatedAt, b.CreatedAt
+	a.ApplyAs, b.ApplyAs = "", ""
+	a.CreatedAt, b.CreatedAt = time.Time{}, time.Time{}
+	return a == b && ca.Equal(cb)
+}
+
+// mutateLocked changes the stored configuration atomically (Roadmap Phase 116): fn gets the document as it is
+// stored right now, including what other replicas wrote, and edits only what the caller means to change; a
+// concurrent writer makes it run again on fresh data, so nothing is lost and a removed source is never written
+// back. It returns the document as stored afterwards. m.mu must be held.
+func (m *Manager) mutateLocked(ctx context.Context, fn func(cfg *storedConfig) (changed bool, err error)) (storedConfig, []byte, error) {
 	if m.store == nil {
-		return ErrUnavailable
+		return storedConfig{}, nil, ErrUnavailable
 	}
-	cfg := storedConfig{Modes: map[string]Mode{}, Sources: []storedSource{}}
-	for c, mode := range m.modes {
-		cfg.Modes[c] = mode
-	}
-	ids := make([]string, 0, len(m.srcs))
-	for id := range m.srcs {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	hasSecret := false
-	for _, id := range ids {
-		s := m.srcs[id].src
-		cfg.Sources = append(cfg.Sources, toStored(s))
-		hasSecret = hasSecret || s.ApplyToken.IsSet() || s.GitToken.IsSet()
-	}
-	if hasSecret && !m.store.Encrypted() {
-		return ErrUnencrypted
-	}
-	data, err := json.Marshal(cfg)
+	var final []byte
+	err := clusters.UpdateDocument(ctx, m.store, docName, func(plain []byte) ([]byte, bool, error) {
+		cfg, err := parseConfig(plain)
+		if err != nil {
+			return nil, false, err
+		}
+		changed, err := fn(&cfg)
+		if err != nil {
+			return nil, false, err
+		}
+		if !changed {
+			final = plain
+			return nil, false, nil
+		}
+		sort.Slice(cfg.Sources, func(i, j int) bool { return cfg.Sources[i].ID < cfg.Sources[j].ID })
+		hasSecret := false
+		for _, s := range cfg.Sources {
+			hasSecret = hasSecret || s.ApplyToken != "" || s.GitToken != ""
+		}
+		if hasSecret && !m.store.Encrypted() {
+			return nil, false, ErrUnencrypted
+		}
+		data, err := json.Marshal(cfg)
+		if err != nil {
+			return nil, false, err
+		}
+		final = data
+		return data, true, nil
+	})
 	if err != nil {
-		return err
+		return storedConfig{}, nil, err
 	}
-	return m.store.SaveDoc(ctx, docName, data)
+	cfg, err := parseConfig(final)
+	if err != nil {
+		return storedConfig{}, nil, err
+	}
+	return cfg, final, nil
 }
 
 // ---- modes ------------------------------------------------------------------
@@ -188,22 +287,17 @@ func (m *Manager) SetMode(ctx context.Context, cluster string, mode Mode) error 
 	if m.store == nil {
 		return ErrUnavailable
 	}
-	prev := m.modes[cluster]
-	m.modes[cluster] = mode
-	if err := m.persistLocked(ctx); err != nil {
-		m.modes[cluster] = prev
+	cfg, raw, err := m.mutateLocked(ctx, func(cfg *storedConfig) (bool, error) {
+		if cur, ok := cfg.Modes[cluster]; ok && cur == mode {
+			return false, nil
+		}
+		cfg.Modes[cluster] = mode
+		return true, nil
+	})
+	if err != nil {
 		return err
 	}
-	for _, rt := range m.srcs {
-		if rt.src.Cluster != cluster {
-			continue
-		}
-		if mode == ModeNative {
-			m.startLocked(rt)
-		} else {
-			m.stopLocked(rt)
-		}
-	}
+	m.applyLocked(cfg, raw)
 	return nil
 }
 
@@ -330,16 +424,38 @@ func (m *Manager) AddSource(ctx context.Context, req AddRequest, identity string
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	rt := &runtime{src: src, trigger: make(chan string, 1), status: Status{Phase: PhasePending, Objects: []ObjectStatus{}}}
-	if admin {
-		rt.warnings = append(rt.warnings, "This source applies as a cluster-admin: whatever the repository says, it can create or change anything in the cluster. Prefer a ServiceAccount limited to what this repository should manage.")
-	}
-	m.srcs[src.ID] = rt
-	if err := m.persistLocked(ctx); err != nil {
-		delete(m.srcs, src.ID)
+	cfg, raw, err := m.mutateLocked(ctx, func(cfg *storedConfig) (bool, error) {
+		if cfg.Modes[req.Cluster] != ModeNative {
+			return false, fmt.Errorf("%w: switch this cluster's GitOps mode to native first", ErrConflict)
+		}
+		n := 0
+		for _, s := range cfg.Sources {
+			if s.Cluster == req.Cluster {
+				n++
+				if s.Name == req.Name {
+					return false, fmt.Errorf("%w: this cluster already has a source called %q", ErrConflict, req.Name)
+				}
+			}
+		}
+		if n >= maxSourcesCluster || len(cfg.Sources) >= maxSourcesTotal {
+			return false, fmt.Errorf("%w: too many sources", ErrConflict)
+		}
+		cfg.Sources = append(cfg.Sources, toStored(src))
+		return true, nil
+	})
+	if err != nil {
 		return SourceView{}, err
 	}
-	m.startLocked(rt)
+	m.applyLocked(cfg, raw)
+	rt := m.srcs[src.ID]
+	if rt == nil { // gone again already (removed elsewhere between the write and now)
+		rt = &runtime{src: src, status: Status{Phase: PhasePending, Objects: []ObjectStatus{}}}
+	}
+	if admin {
+		rt.mu.Lock()
+		rt.warnings = append(rt.warnings, "This source applies as a cluster-admin: whatever the repository says, it can create or change anything in the cluster. Prefer a ServiceAccount limited to what this repository should manage.")
+		rt.mu.Unlock()
+	}
 	return rt.view(), nil
 }
 
@@ -347,18 +463,33 @@ func (m *Manager) AddSource(ctx context.Context, req AddRequest, identity string
 func (m *Manager) RemoveSource(ctx context.Context, id string) (SourceView, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	rt, ok := m.srcs[id]
-	if !ok {
-		return SourceView{}, fmt.Errorf("source: %w", ErrNotFound)
-	}
-	v := rt.view()
-	m.stopLocked(rt)
-	delete(m.srcs, id)
-	if err := m.persistLocked(ctx); err != nil {
-		m.srcs[id] = rt
-		m.startLocked(rt)
+	var removed storedSource
+	cfg, raw, err := m.mutateLocked(ctx, func(cfg *storedConfig) (bool, error) {
+		kept := cfg.Sources[:0:0]
+		found := false
+		for _, s := range cfg.Sources {
+			if s.ID == id {
+				removed, found = s, true
+				continue
+			}
+			kept = append(kept, s)
+		}
+		if !found {
+			return false, fmt.Errorf("source: %w", ErrNotFound)
+		}
+		cfg.Sources = kept
+		return true, nil
+	})
+	if err != nil {
 		return SourceView{}, err
 	}
+	var v SourceView
+	if rt, ok := m.srcs[id]; ok {
+		v = rt.view()
+	} else {
+		v = (&runtime{src: fromStored(removed), status: Status{Phase: PhasePending, Objects: []ObjectStatus{}}}).view()
+	}
+	m.applyLocked(cfg, raw)
 	return v, nil
 }
 
@@ -366,23 +497,27 @@ func (m *Manager) RemoveSource(ctx context.Context, id string) (SourceView, erro
 func (m *Manager) ForgetCluster(ctx context.Context, cluster string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	changed := false
-	for id, rt := range m.srcs {
-		if rt.src.Cluster == cluster {
-			m.stopLocked(rt)
-			delete(m.srcs, id)
-			changed = true
+	if m.store == nil {
+		return
+	}
+	cfg, raw, err := m.mutateLocked(ctx, func(cfg *storedConfig) (bool, error) {
+		kept := cfg.Sources[:0:0]
+		for _, s := range cfg.Sources {
+			if s.Cluster != cluster {
+				kept = append(kept, s)
+			}
 		}
+		_, hadMode := cfg.Modes[cluster]
+		changed := len(kept) != len(cfg.Sources) || hadMode
+		cfg.Sources = kept
+		delete(cfg.Modes, cluster)
+		return changed, nil
+	})
+	if err != nil {
+		slog.Warn("gitops: couldn't save the configuration after a cluster was removed", "cluster", cluster, "error", err)
+		return
 	}
-	if _, ok := m.modes[cluster]; ok {
-		delete(m.modes, cluster)
-		changed = true
-	}
-	if changed && m.store != nil {
-		if err := m.persistLocked(ctx); err != nil {
-			slog.Warn("gitops: couldn't save the configuration after a cluster was removed", "cluster", cluster, "error", err)
-		}
-	}
+	m.applyLocked(cfg, raw)
 }
 
 // Sources lists a cluster's sources by name.

@@ -11,9 +11,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -38,6 +41,90 @@ type Options struct {
 	AllowHTTPOnPrivate bool
 	// Timeout bounds one whole request (0 = 30s).
 	Timeout time.Duration
+	// EgressAllow, when set, is the operator's allowlist (EGRESS_ALLOW_CIDRS): a destination outside it is refused,
+	// on the address actually connected to and on every redirect. It only ever narrows: loopback, link-local and the
+	// rest of Forbidden stay refused even when listed. nil = no allowlist (today's behaviour). Roadmap Phase 116.
+	EgressAllow *Allowlist
+}
+
+// Allowlist is a set of networks a guarded client may reach. The zero value allows nothing.
+type Allowlist struct{ nets []*net.IPNet }
+
+// Allows reports whether ip is inside the list.
+func (a *Allowlist) Allows(ip net.IP) bool {
+	if a == nil {
+		return true
+	}
+	for _, n := range a.nets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// Limits of ParseAllowlist: an entry is a plain address or a CIDR, nothing else.
+const (
+	maxAllowEntries  = 64
+	maxAllowEntryLen = 64
+)
+
+// ParseAllowlist reads "10.0.0.0/8, 192.168.1.5, fd00::/8" (separated by commas, spaces or semicolons). Each entry
+// must be an IP address or a CIDR; a host name, a URL, a wildcard, a "/0" network (that is "everything") and more than
+// maxAllowEntries entries are errors. An empty text means no allowlist (nil).
+func ParseAllowlist(text string) (*Allowlist, error) {
+	fields := strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r' })
+	if len(fields) == 0 {
+		return nil, nil
+	}
+	if len(fields) > maxAllowEntries {
+		return nil, fmt.Errorf("at most %d entries", maxAllowEntries)
+	}
+	a := &Allowlist{}
+	for _, f := range fields {
+		if len(f) > maxAllowEntryLen {
+			return nil, errors.New("an entry is too long")
+		}
+		if ip := net.ParseIP(f); ip != nil {
+			bits := 128
+			if ip4 := ip.To4(); ip4 != nil {
+				ip, bits = ip4, 32
+			}
+			a.nets = append(a.nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+			continue
+		}
+		_, n, err := net.ParseCIDR(f)
+		if err != nil {
+			return nil, fmt.Errorf("%q is not an IP address or a CIDR", f)
+		}
+		if ones, _ := n.Mask.Size(); ones == 0 {
+			return nil, fmt.Errorf("%q allows everything: leave the list empty instead", f)
+		}
+		a.nets = append(a.nets, n)
+	}
+	return a, nil
+}
+
+// EgressAllowlist is the operator's EGRESS_ALLOW_CIDRS. Unset: nil (no allowlist). A value that does not parse fails
+// CLOSED — a list that allows nothing — and is logged, rather than silently dropping the restriction.
+func EgressAllowlist() *Allowlist {
+	a, err := ParseAllowlist(os.Getenv("EGRESS_ALLOW_CIDRS"))
+	if err != nil {
+		slog.Error("EGRESS_ALLOW_CIDRS is invalid - every guarded outbound request that uses it will be refused", "error", err)
+		return &Allowlist{}
+	}
+	return a
+}
+
+// checkDest is the one decision about a connected address: Forbidden (unless loopback is allowed), then the allowlist.
+func checkDest(ip net.IP, allowLoopback bool, allow *Allowlist) error {
+	if Forbidden(ip) && !(allowLoopback && ip.IsLoopback()) {
+		return fmt.Errorf("refusing to connect to %s", ip)
+	}
+	if allow != nil && !(allowLoopback && ip.IsLoopback()) && !allow.Allows(ip) {
+		return fmt.Errorf("refusing to connect to %s: outside EGRESS_ALLOW_CIDRS", ip)
+	}
+	return nil
 }
 
 var privateRanges = func() []*net.IPNet {
@@ -110,15 +197,12 @@ func Client(opts Options) *http.Client {
 			if ip == nil {
 				return fmt.Errorf("refusing to connect to %q", host)
 			}
-			if Forbidden(ip) && !(opts.AllowLoopback && ip.IsLoopback()) {
-				return fmt.Errorf("refusing to connect to %s", ip)
-			}
-			return nil
+			return checkDest(ip, opts.AllowLoopback, opts.EgressAllow)
 		},
 	}
 	newTransport := func(d *net.Dialer, privateOnly bool) *http.Transport {
 		return &http.Transport{
-			Proxy:                 GuardProxy(http.ProxyFromEnvironment, opts.AllowLoopback, privateOnly),
+			Proxy:                 guardProxy(http.ProxyFromEnvironment, opts.AllowLoopback, privateOnly, opts.EgressAllow),
 			DialContext:           d.DialContext,
 			TLSHandshakeTimeout:   10 * time.Second,
 			ResponseHeaderTimeout: 20 * time.Second,
@@ -138,6 +222,9 @@ func Client(opts Options) *http.Client {
 				}
 				if ip := net.ParseIP(host); !IsPrivate(ip) {
 					return fmt.Errorf("refusing plain http to %s: only private-network addresses may be reached without TLS", host)
+				}
+				if !opts.EgressAllow.Allows(net.ParseIP(host)) {
+					return fmt.Errorf("refusing to connect to %s: outside EGRESS_ALLOW_CIDRS", host)
 				}
 				return nil
 			},
@@ -181,6 +268,10 @@ func (t *schemeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // and held to the same rules (Forbidden, or IsPrivate when privateOnly) before a proxy is returned. A proxy
 // that is not needed (selector returns nil) changes nothing.
 func GuardProxy(base func(*http.Request) (*url.URL, error), allowLoopback, privateOnly bool) func(*http.Request) (*url.URL, error) {
+	return guardProxy(base, allowLoopback, privateOnly, nil)
+}
+
+func guardProxy(base func(*http.Request) (*url.URL, error), allowLoopback, privateOnly bool, allow *Allowlist) func(*http.Request) (*url.URL, error) {
 	if base == nil {
 		return nil
 	}
@@ -204,8 +295,8 @@ func GuardProxy(base func(*http.Request) (*url.URL, error), allowLoopback, priva
 				}
 				continue
 			}
-			if Forbidden(ip) && !(allowLoopback && ip.IsLoopback()) {
-				return nil, fmt.Errorf("refusing to reach %s through a proxy", ip)
+			if err := checkDest(ip, allowLoopback, allow); err != nil {
+				return nil, fmt.Errorf("refusing to reach %s through a proxy: %w", ip, err)
 			}
 		}
 		return pu, nil

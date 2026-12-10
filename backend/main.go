@@ -106,7 +106,17 @@ func main() {
 		// SESSION_TOKEN_ALL_CLUSTERS=true: the identity is valid on every registered cluster (for example an OIDC ID token
 		// that all their API servers trust), so the credential may be presented to all of them. Off by default.
 		auth.TokenAcrossClusters = os.Getenv("SESSION_TOKEN_ALL_CLUSTERS") == "true"
-		auth.AllowInsecureLogin = os.Getenv("PROVISION_ALLOW_INSECURE") == "true"
+		// Pasted-token sign-in over plain http. AUTH_ALLOW_INSECURE_TOKEN_LOGIN is the documented switch for a home
+		// network without TLS; PROVISION_ALLOW_INSECURE keeps unlocking it as it did before. It relaxes nothing else:
+		// requireSecureTransport (cluster credentials, SSH, kubeconfig, Keycloak admin) is not affected.
+		auth.AllowInsecureLogin = os.Getenv("AUTH_ALLOW_INSECURE_TOKEN_LOGIN") == "true" || os.Getenv("PROVISION_ALLOW_INSECURE") == "true"
+		if os.Getenv("AUTH_ALLOW_INSECURE_TOKEN_LOGIN") == "true" {
+			slog.Warn("AUTH_ALLOW_INSECURE_TOKEN_LOGIN=true: a pasted token is accepted over plain http; anyone who can sniff the network can read it. Use only on a trusted home network")
+		}
+	}
+	if auth.Mode == authn.ModeDisabled {
+		// the server always listens on every interface (":" + PORT), so the listener is never loopback-only
+		slog.Error("AUTH_MODE=disabled: every request runs with Vinaire's own Kubernetes identity and the listener is not loopback-only; anyone who can reach it has those rights", "port", cfg.Port)
 	}
 	slog.Info("auth provider initialized", "mode", auth.Mode)
 
@@ -117,6 +127,11 @@ func main() {
 	// Phase 34). With neither, cluster management is unavailable. Loaded now
 	// so clusters added in a previous run survive this restart.
 	clusterStore, clusterStoreOK := buildClusterStore(ctx, cfg)
+	// What /readyz checks (Roadmap Phase 116): the Kubernetes API when running in-cluster, and the sessions' Secret.
+	var readyChecks []readyCheck
+	if _, inCluster := clusterStore.(*clusters.SecretStore); inCluster && clusterStoreOK {
+		readyChecks = append(readyChecks, kubernetesAPICheck(registry))
+	}
 	// Roadmap Phase 48: sessions shared by every replica (and surviving a restart).
 	switch cfg.SessionStore {
 	case "memory":
@@ -139,6 +154,7 @@ func main() {
 		shared.SetStaleLimit(cfg.SessionStaleLimit)
 		shared.StartJanitor(ctx)
 		auth.UseStore(shared)
+		readyChecks = append(readyChecks, sessionStoreCheck(backend))
 		slog.Info("sessions are kept in a sealed Secret, shared by every replica")
 	default:
 		slog.Error("unknown SESSION_STORE (want memory or secret)", "value", cfg.SessionStore)
@@ -185,7 +201,7 @@ func main() {
 	}
 	var devGit *http.Client
 	if gitops.AllowInsecureGit {
-		devGit = netguard.Client(netguard.Options{AllowLoopback: true, Timeout: 2 * time.Minute})
+		devGit = netguard.Client(netguard.Options{AllowLoopback: true, Timeout: 2 * time.Minute, EgressAllow: netguard.EgressAllowlist()})
 	}
 	gitMax := gitops.DefaultMaxCloneBytes
 	if v := os.Getenv("GITOPS_MAX_CLONE_BYTES"); v != "" {
@@ -196,7 +212,7 @@ func main() {
 		}
 		gitMax = n
 	}
-	gitops.InstallTransportLimited(netguard.Client(netguard.Options{Timeout: 2 * time.Minute}), devGit, gitMax)
+	gitops.InstallTransportLimited(netguard.Client(netguard.Options{Timeout: 2 * time.Minute, EgressAllow: netguard.EgressAllowlist()}), devGit, gitMax)
 	workloadsHandler.AuthDocs = gitopsDocs
 	// Roadmap Phase 80: people who sign in through Keycloak can be given a ServiceAccount of their own, in one
 	// namespace, using Vinaire's own in-cluster identity (the chart grants a Role there and nowhere else).
@@ -245,6 +261,9 @@ func main() {
 		slog.Error("gitops: couldn't load its configuration — it stays off", "error", err)
 	}
 	workloadsHandler.RestoreOIDC(ctx) // Roadmap Phase 47: a saved Keycloak sign-in comes back after a restart
+	// Roadmap Phase 116: with several replicas the saved settings (clusters, Keycloak sign-in, GitOps) are re-read
+	// on a timer, so a change made through one replica reaches the others.
+	workloadsHandler.StartConfigSync(ctx, configSyncInterval())
 	go detectClusterTypes(ctx, registry)
 	writeLimiter := api.NewWriteRateLimiter(writeRateLimit, writeRateBurst)
 
@@ -305,6 +324,7 @@ func main() {
 		cfg: cfg, auth: auth, h: workloadsHandler,
 		streamHandler: streamHandler, logsHandler: logsHandler, execHandler: execHandler,
 		provisionStream: provisionStream, writeLimiter: writeLimiter,
+		ready: newReadiness(readyChecks...),
 	})
 
 	server := &http.Server{
@@ -335,6 +355,21 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("shutdown complete")
+}
+
+// configSyncInterval is how often the saved settings are re-read (CONFIG_SYNC_INTERVAL, a Go duration such as
+// "5s"; 1s to 5m; default api.DefaultConfigSyncInterval).
+func configSyncInterval() time.Duration {
+	raw := os.Getenv("CONFIG_SYNC_INTERVAL")
+	if raw == "" {
+		return api.DefaultConfigSyncInterval
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < time.Second || d > 5*time.Minute {
+		slog.Warn("CONFIG_SYNC_INTERVAL must be a duration between 1s and 5m — using the default", "value", raw, "default", api.DefaultConfigSyncInterval)
+		return api.DefaultConfigSyncInterval
+	}
+	return d
 }
 
 // buildClusterRegistry builds one clusters.Entry per configured kubeconfig

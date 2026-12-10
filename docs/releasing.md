@@ -33,6 +33,15 @@ without a changelog section, and for a tag that already exists (a released versi
 release notes are the changelog section, and a version with a suffix (`1.1.0-rc.1`) is published as a
 pre-release.
 
+**The gate.** Before anything is built, the first job (`gate`) checks that the commit being released is reachable from
+`main` and that the **Security** and **CI** workflows have concluded `success` for exactly that commit (their runs on the push
+to `main`; jobs that only run on pull requests were green on the merged PR). A run still in progress is waited for, up to 30
+minutes; a missing run, a failure or a timeout stops the release before anything is published (fail closed). So after merging
+the release pull request, **wait for Security and CI on `main` to finish** (or just start the release — it waits, but a red
+check fails it and you must fix `main` and run it again). There is no input to skip the gate; an emergency release is a fix on
+`main` first. The image is also scanned with Trivy (fixable HIGH/CRITICAL) **before** it is pushed. A tag pushed by hand is
+held to the same rules.
+
 Why one workflow instead of "tag, and a tag starts the release": a tag created by the default
 `GITHUB_TOKEN` does **not** start other workflows. Creating the tag in the release workflow itself needs no
 extra token or GitHub App. Pushing a `v*` tag by hand still works and does the same.

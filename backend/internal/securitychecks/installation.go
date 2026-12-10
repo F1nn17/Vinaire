@@ -56,7 +56,7 @@ func init() {
 		Check{
 			ID: "inst-dev-optouts", Category: "This installation", Severity: High,
 			Title:       "A development-only switch is on",
-			Description: "One of the switches that turn off a safety check for local development is set (plain http for git, Keycloak, SSH credentials or Vault). They are never meant for a real deployment.",
+			Description: "One of the switches that turn off a safety check for local development is set (plain http for git, Keycloak, SSH credentials, Vault or a pasted sign-in token). They are never meant for a real deployment; a home network without TLS is the one accepted exception (AUTH_ALLOW_INSECURE_TOKEN_LOGIN), and it still shows as a warning here.",
 			Remediation: "Remove the variable named below from the deployment's environment.",
 			Needs:       []string{"installation"},
 			Run: func(s *Snapshot) []Finding {

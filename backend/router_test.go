@@ -86,6 +86,7 @@ func walk(t *testing.T) []route {
 // liveness probe. Anything else must sit behind the session middleware.
 var publicRoutes = map[string]string{
 	"GET /healthz":                   "liveness probe",
+	"GET /readyz":                    "readiness probe (generic body, cached, no data)",
 	"GET /api/v1/auth/config":        "tells the login screen which methods are open",
 	"POST /api/v1/auth/login":        "pasted-token sign-in",
 	"POST /api/v1/auth/logout":       "ends the caller's own session",

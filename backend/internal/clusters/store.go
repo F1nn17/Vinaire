@@ -2,6 +2,8 @@ package clusters
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -142,6 +146,9 @@ type SecretStore struct {
 	clientset kubernetes.Interface
 	namespace string
 	cipher    *Cipher
+	// mu serialises this process's read-modify-writes of the Secret; the resourceVersion check in updateKey
+	// does the same between processes (replicas).
+	mu sync.Mutex
 }
 
 // NewSecretStore builds a SecretStore from the pod's own in-cluster identity.
@@ -249,10 +256,45 @@ func (s *SecretStore) Save(ctx context.Context, list []StoredCluster) error {
 // putKey writes one key of the registry Secret, leaving the others (the
 // registry list and every document live side by side in it) untouched.
 func (s *SecretStore) putKey(ctx context.Context, key string, data []byte) error {
+	return s.updateKey(ctx, key, func([]byte) ([]byte, bool, error) { return data, true, nil })
+}
+
+// updateAttempts bounds the retries of a read-modify-write that keeps losing to another writer.
+const updateAttempts = 8
+
+// updateKey is the one read-modify-write of a key of the registry Secret (Roadmap Phase 116): it reads the
+// Secret, hands the key's current bytes to fn, and writes the result back under the resourceVersion it read —
+// a Conflict (another replica wrote in between) re-reads and calls fn again with the fresh data, so two
+// writers never lose each other's change. fn returns the new bytes and whether to write at all.
+func (s *SecretStore) updateKey(ctx context.Context, key string, fn func(old []byte) (data []byte, write bool, err error)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	secrets := s.clientset.CoreV1().Secrets(s.namespace)
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := 0; attempt < updateAttempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Duration(attempt) * 15 * time.Millisecond):
+			}
+		}
 		secret, err := secrets.Get(ctx, clustersSecretName, metav1.GetOptions{})
-		if apierrors.IsNotFound(err) {
+		missing := apierrors.IsNotFound(err)
+		if err != nil && !missing {
+			return fmt.Errorf("get %s secret: %w", clustersSecretName, err)
+		}
+		var old []byte
+		if !missing {
+			old = secret.Data[key]
+		}
+		data, write, ferr := fn(old)
+		if ferr != nil {
+			return ferr
+		}
+		if !write {
+			return nil
+		}
+		if missing {
 			_, err = secrets.Create(ctx, &corev1.Secret{
 				ObjectMeta: metav1.ObjectMeta{Name: clustersSecretName, Namespace: s.namespace},
 				Data:       map[string][]byte{key: data},
@@ -260,7 +302,7 @@ func (s *SecretStore) putKey(ctx context.Context, key string, data []byte) error
 			if apierrors.IsAlreadyExists(err) {
 				continue // someone created it between our Get and Create
 			}
-		} else if err == nil {
+		} else {
 			if secret.Data == nil {
 				secret.Data = map[string][]byte{}
 			}
@@ -276,6 +318,86 @@ func (s *SecretStore) putKey(ctx context.Context, key string, data []byte) error
 		return nil
 	}
 	return fmt.Errorf("save %s secret: too many concurrent updates", clustersSecretName)
+}
+
+// UpdateList is the atomic form of Load + modify + Save: fn gets the list as it is now and returns the list to
+// keep; a concurrent writer makes it run again on fresh data.
+func (s *SecretStore) UpdateList(ctx context.Context, fn func([]StoredCluster) ([]StoredCluster, error)) error {
+	return s.updateKey(ctx, clustersSecretKey, func(old []byte) ([]byte, bool, error) {
+		list, _, err := unmarshalList(s.cipher, old)
+		if err != nil {
+			return nil, false, err
+		}
+		next, err := fn(list)
+		if err != nil {
+			return nil, false, err
+		}
+		data, err := marshalList(s.cipher, next)
+		return data, err == nil, err
+	})
+}
+
+// UpdateDoc is the same for a named document: fn gets its plaintext (nil if absent) and returns the new
+// plaintext, and whether anything should be written.
+func (s *SecretStore) UpdateDoc(ctx context.Context, name string, fn func(plain []byte) ([]byte, bool, error)) error {
+	return s.updateKey(ctx, "doc-"+name, func(old []byte) ([]byte, bool, error) {
+		plain, _, err := openDoc(s.cipher, old, "doc-"+name)
+		if err != nil {
+			return nil, false, err
+		}
+		next, write, err := fn(plain)
+		if err != nil || !write {
+			return nil, false, err
+		}
+		if s.cipher != nil {
+			next = s.cipher.SealFor(next, "doc-"+name)
+		}
+		return next, true, nil
+	})
+}
+
+// RegistryUpdater is a Store that can change the list atomically (both of ours can).
+type RegistryUpdater interface {
+	UpdateList(ctx context.Context, fn func([]StoredCluster) ([]StoredCluster, error)) error
+}
+
+// DocUpdater is a DocStore that can change a document atomically.
+type DocUpdater interface {
+	UpdateDoc(ctx context.Context, name string, fn func(plain []byte) ([]byte, bool, error)) error
+}
+
+// UpdateRegistry changes the registry without losing a concurrent change: fn receives the list as it is stored
+// right now and returns the list to keep. A store without UpdateList falls back to Load + Save (a caller that
+// has other replicas must use one that has it).
+func UpdateRegistry(ctx context.Context, st Store, fn func([]StoredCluster) ([]StoredCluster, error)) error {
+	if u, ok := st.(RegistryUpdater); ok {
+		return u.UpdateList(ctx, fn)
+	}
+	list, err := st.Load(ctx)
+	if err != nil {
+		return err
+	}
+	next, err := fn(list)
+	if err != nil {
+		return err
+	}
+	return st.Save(ctx, next)
+}
+
+// UpdateDocument is UpdateRegistry for a named document.
+func UpdateDocument(ctx context.Context, st DocStore, name string, fn func(plain []byte) ([]byte, bool, error)) error {
+	if u, ok := st.(DocUpdater); ok {
+		return u.UpdateDoc(ctx, name, fn)
+	}
+	plain, err := st.LoadDoc(ctx, name)
+	if err != nil {
+		return err
+	}
+	next, write, err := fn(plain)
+	if err != nil || !write {
+		return err
+	}
+	return st.SaveDoc(ctx, name, next)
 }
 
 // LoadDoc / SaveDoc: documents are stored under "doc-<name>" in the same Secret.
@@ -327,6 +449,7 @@ func openDoc(c *Cipher, data []byte, bound string) (plain []byte, reseal bool, e
 type FileStore struct {
 	dir    string
 	cipher *Cipher
+	mu     sync.Mutex // UpdateList / UpdateDoc: one process, so one lock is the whole of "atomic"
 }
 
 // NewFileStore opens (creating if needed) the data directory.
@@ -386,6 +509,36 @@ func (f *FileStore) Load(ctx context.Context) ([]StoredCluster, error) {
 	return list, err
 }
 
+// UpdateList: see SecretStore.UpdateList. A file belongs to one process, so a mutex is enough.
+func (f *FileStore) UpdateList(ctx context.Context, fn func([]StoredCluster) ([]StoredCluster, error)) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	list, err := f.Load(ctx)
+	if err != nil {
+		return err
+	}
+	next, err := fn(list)
+	if err != nil {
+		return err
+	}
+	return f.Save(ctx, next)
+}
+
+// UpdateDoc: see SecretStore.UpdateDoc.
+func (f *FileStore) UpdateDoc(ctx context.Context, name string, fn func(plain []byte) ([]byte, bool, error)) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	plain, err := f.LoadDoc(ctx, name)
+	if err != nil {
+		return err
+	}
+	next, write, err := fn(plain)
+	if err != nil || !write {
+		return err
+	}
+	return f.SaveDoc(ctx, name, next)
+}
+
 // Save writes atomically (temp file + rename) so a crash never leaves a
 // half-written registry.
 func (f *FileStore) Save(_ context.Context, list []StoredCluster) error {
@@ -436,7 +589,23 @@ func EntryFromStored(sc StoredCluster) (*Entry, error) {
 		// otherwise an empty CAData verifies the server against the system roots: a cluster with a self-signed
 		// certificate must be added with its CA, and a connection that can't be verified fails visibly
 	}
-	return newEntry(sc.Name, restConfig, sc.Type, true)
+	entry, err := newEntry(sc.Name, restConfig, sc.Type, true)
+	if err != nil {
+		return nil, err
+	}
+	entry.Fingerprint = StoredFingerprint(sc)
+	return entry, nil
+}
+
+// StoredFingerprint identifies the connection details of a stored cluster (everything but its type and origin
+// notes), so a replica can tell whether the entry it runs still matches the registry (Roadmap Phase 116).
+func StoredFingerprint(sc StoredCluster) string {
+	h := sha256.New()
+	for _, part := range []string{sc.Name, sc.Server, sc.Token, sc.CAData, sc.Kubeconfig} {
+		_, _ = h.Write([]byte(part))
+		_, _ = h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // newEntry builds an Entry's clients from a REST config.

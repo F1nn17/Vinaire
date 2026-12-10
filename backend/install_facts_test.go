@@ -12,6 +12,7 @@ func TestInstallationFactsReadTheSettingsAndTheChartsHints(t *testing.T) {
 	cfg := config.Config{AuthMode: "oidc", CookieSecure: false, SessionStore: "memory"}
 	t.Setenv("OIDC_ALLOW_HTTP_PRIVATE_NETWORK", "true")
 	t.Setenv("VAULT_ALLOW_INSECURE", "true")
+	t.Setenv("AUTH_ALLOW_INSECURE_TOKEN_LOGIN", "true")
 	t.Setenv("INSTALL_AUDIT_PERSISTENT", "false")
 	t.Setenv("INSTALL_NETWORK_POLICY", "true")
 	i := installationFacts(cfg, trustedproxy.Set{})
@@ -21,7 +22,7 @@ func TestInstallationFactsReadTheSettingsAndTheChartsHints(t *testing.T) {
 	if !i.Chart || i.AuditOnVolume || !i.NetworkPolicy {
 		t.Fatalf("chart hints: %+v", i)
 	}
-	if strings.Join(i.DevOptOuts, ",") != "VAULT_ALLOW_INSECURE=true" {
+	if strings.Join(i.DevOptOuts, ",") != "VAULT_ALLOW_INSECURE=true,AUTH_ALLOW_INSECURE_TOKEN_LOGIN=true" {
 		t.Fatalf("%v", i.DevOptOuts)
 	}
 }

@@ -248,6 +248,15 @@ export default function AuditPage() {
         </div>
       ) : (
         <>
+          {data.partial ? (
+            <div className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn">
+              Only the records of one replica are shown. Other replicas keep
+              their own audit files, so refreshing may show different entries.
+              Ship the log output of every replica to your log system for the
+              full trail. Answered by:{" "}
+              <span className="font-mono">{data.replica}</span>
+            </div>
+          ) : null}
           <div className="text-xs text-text-faint">
             {(data.entries ?? []).length} shown
             {data.truncated ? " (newest 500 — narrow the filters)" : ""}

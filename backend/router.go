@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -28,6 +29,7 @@ type routerDeps struct {
 	execHandler     http.HandlerFunc
 	provisionStream http.HandlerFunc
 	writeLimiter    *api.WriteRateLimiter
+	ready           *readiness // nil: always ready (tests)
 }
 
 func newRouter(d routerDeps) *chi.Mux {
@@ -39,7 +41,12 @@ func newRouter(d routerDeps) *chi.Mux {
 	r.Use(middleware.Recoverer)
 	r.Use(securityHeaders)
 	// state-changing requests must come from this site or an allowed origin (CSRF defence in depth)
-	r.Use(api.OriginGuard(cfg.CORSAllowedOrigins))
+	var originOpts []api.OriginOption
+	if strings.EqualFold(cfg.CookieSameSite, "none") {
+		// the session cookie rides on cross-site requests: a sandboxed pod page's "Origin: null" can't be told from a hostile frame
+		originOpts = append(originOpts, api.WithoutNullProxyOrigin())
+	}
+	r.Use(api.OriginGuard(cfg.CORSAllowedOrigins, originOpts...))
 	// With no allowed origins the API is same-origin only and needs no CORS at all. The middleware must
 	// not be installed then: go-chi/cors treats an empty list as "*", which with credentials would
 	// reflect every origin.
@@ -54,6 +61,7 @@ func newRouter(d routerDeps) *chi.Mux {
 	}
 
 	r.Get("/healthz", handleHealthz)
+	r.Get("/readyz", d.ready.handle) // readiness probe: can this replica serve (sessions' Secret, Kubernetes API)
 
 	// Unprotected — these ARE the login flow (Roadmap Phase 10).
 	r.Get("/api/v1/auth/config", auth.HandleConfig)

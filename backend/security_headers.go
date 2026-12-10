@@ -42,7 +42,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		// Only API responses get the allow-nothing policy. Static assets must not:
 		// a Web Worker takes its CSP from its own script's response, so a worker
 		// script served with default-src 'none' could not even importScripts.
-		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/healthz" {
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
 			h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		}
 		if requestIsHTTPS(r) {

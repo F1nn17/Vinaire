@@ -33,6 +33,10 @@ type Entry struct {
 	// restart anyway).
 	Removable bool
 
+	// Fingerprint is StoredFingerprint of the stored cluster this entry was built from ("" for one that wasn't):
+	// the reconcile loop compares it with the registry to notice a replaced credential (Roadmap Phase 116).
+	Fingerprint string
+
 	// clusterType (Roadmap Phase 34) is what kind of cluster this is — see
 	// the Type* constants. Detected after registration and editable by the
 	// user, so it is read and written through Type/SetType under typeMu.
