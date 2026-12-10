@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-10
+
 ### Fixed
 - **Two replicas starting at the same moment now share one store key.** When the store key did not exist yet, each replica generated its own and
   the second wrote over the first's in the Secret, so one replica kept a key nobody else had and silently could not read the sessions the other
