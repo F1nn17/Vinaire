@@ -104,7 +104,7 @@ The rules a change must keep are the checklist in [AGENTS.md](../AGENTS.md).
 | Cluster data is untrusted input in the UI | Labels (instance name, app, version, images) are validated before being returned and rendered as text. |
 | Don't weaken a guard | None changed. |
 | New routes named, rate-limited, inventory regenerated, bodies bounded | Routes in `router.go`, state-changing ones behind the write limiter, `docs/api-routes.md` regenerated, `http.MaxBytesReader` on every body. |
-| A test that fails if the property is lost; `govulncheck`, `gosec`, `npm audit` | Unit, fuzz and the integration lifecycle suite; `govulncheck` (go.mod now requires Go 1.27.3) and `gosec` clean. |
+| A test that fails if the property is lost; `govulncheck`, `gosec`, `npm audit` | Unit, fuzz and the integration lifecycle suite; `govulncheck` (go.mod now requires Go 1.27.5) and `gosec` clean. |
 
 An external audit remains the owner's decision; this document and the rest of `docs/` are its starting
 material.

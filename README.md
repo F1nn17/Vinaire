@@ -112,7 +112,9 @@ cd backend
 go run .
 ```
 
-The server listens on `:8080`. Check `GET /healthz` once it's running. If no
+The server listens on `:8080` and, by default, accepts browser requests from its own origin only
+(`CORS_ALLOWED_ORIGINS` is empty). `npm run dev` sets it for the dev frontend; when you start the backend alone for
+`next dev` on `:3100`, set `CORS_ALLOWED_ORIGINS=http://localhost:3100` yourself. Check `GET /healthz` once it's running. If no
 cluster is reachable it still boots (it just logs a warning) so you can work
 on the frontend without a live cluster.
 

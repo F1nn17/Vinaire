@@ -116,6 +116,18 @@ own; every grant audited; removal on leaving the group) and a new entry in AGENT
 - Not covered by the drill: a renewal of a Keycloak-issued token during an outage (the unit tests cover the one-hour grace and the
   lease, not two pods and a real Keycloak together).
 
+## Enterprise hardening (Roadmap Phase 115, from the audit of 2026-11-30)
+
+- Vinaire is meant for home k3s clusters and for enterprise Kubernetes; where the two pull apart, the default is the safe one and
+  the home server gets an explicit opt-in (`CLUSTER_ALLOW_INSECURE_TLS`, `PROVISION_ALLOW_INSECURE`, `CORS_ALLOWED_ORIGINS`).
+- A session's token is bound to the cluster that accepted it; another cluster answers **`403`**, not `401` (the UI signs the person out on a
+  401). `SESSION_TOKEN_ALL_CLUSTERS=true` is the opt-out for an identity that is really valid everywhere.
+- The chart's `-rbac-admin` may `bind` only `-reader` and `-viewer`; `-installer`/`-admin` are handed out by someone who holds them (or with
+  `kubectl`). `-viewer` stays bindable although it reads Secrets and opens a shell - narrowing it to `-reader` is one line, left to the owner.
+- Token sign-in now needs a secure transport like every other credential route; a deployment behind an ingress names it in `trustedProxies`.
+- `sessions.staleLimit` stays empty by default (availability first, Phase 111); the enterprise example sets `1m`.
+- Metrics through a fixed Prometheus URL need `metrics.vinaire.io` `get`; the right is cluster-wide because Prometheus does not know the caller.
+
 ## Working with agents
 
 - Work through phases one after another in a session until the context fills, then continue in a new one. Each phase ends with a commit, a CHANGELOG.md entry and a short summary (done / checked / left).

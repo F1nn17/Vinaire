@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **A session's token is no longer shown to another cluster (Phase 115).** The token is checked only on the cluster that accepted it at
+  sign-in; with several clusters registered, `X-Cluster` naming another one used to send it there. Now such a request is refused (`403`,
+  "sign in to this cluster"; not `401`, which the UI answers by signing out). `SESSION_TOKEN_ALL_CLUSTERS=true` is the opt-out for an
+  identity that is really valid on every cluster. Sessions saved before this release carry no cluster and are not bound.
+- **Open streams end with their session.** Live updates, logs and the terminal check the session every 10 s and close when it was ended,
+  revoked or expired (and, with `sessions.staleLimit`, when the store cannot be read). A terminal also closes after `EXEC_IDLE_TIMEOUT`
+  (15m) without input and after `EXEC_MAX_LIFETIME` (4h); `0` turns a limit off.
+- **The shared-session limit is atomic.** The count (200) and the size (900 KiB of the 1 MiB Secret; one session at most 128 KiB) are checked
+  inside the version-checked write, so two simultaneous sign-ins at 199 sessions admit exactly one and a refusal leaves nothing written
+  (`413`/`503` with a clear message).
+- **At most 10 sessions per identity** (the oldest are evicted), and successful sign-ins are rate-limited too (60 per address, 30 per
+  token in 10 minutes).
+- **Token sign-in and registering a cluster need a secure transport**, like the other credential-taking routes (TLS, a proxy named in
+  `TRUSTED_PROXIES`, loopback, or the existing `PROVISION_ALLOW_INSECURE=true`).
+- **A cluster without a CA is verified against the system roots** instead of silently not verified; `CLUSTER_ALLOW_INSECURE_TLS=true` is the
+  explicit, logged opt-out. A kubeconfig loaded from the store is held to the same rules as one being imported.
+- **The registry is bound to its place and plaintext is refused.** With a key configured, unsealed data is rejected unless
+  `CLUSTER_STORE_ALLOW_PLAINTEXT_MIGRATION=true` (once, on the first start after turning encryption on); new data is sealed `enc:v2`
+  (the name is authenticated data), old data still opens and is re-sealed at the next write.
+- **Secrets**: `kubectl.kubernetes.io/last-applied-configuration` and `managedFields` are removed from a Secret in the YAML view, the diff
+  and "All resources" (the first holds the values in plain text).
+- **Metrics and alerts read through `PROMETHEUS_URL` / `ALERTMANAGER_URL`** (Vinaire's own identity) now first ask the cluster whether the
+  *caller* may `get` the virtual resource `metrics.vinaire.io` (granted by the chart's `-viewer` and `-reader`).
+- **The git clone is capped** (`GITOPS_MAX_CLONE_BYTES`, 64 MiB per response); the guarded HTTP client no longer lets a proxy hide a
+  forbidden target; the SSH host-key probe needs a secure transport, only port 22 (or `PROVISION_SSH_PORTS`), is rate-limited per person
+  and answers every failure alike; with passwordless `sudo` the SSH password is no longer sent to the remote shell.
+- **The k3s installer and the kubeadm CNI manifests are checked by sha256** before they run (the installer comes from a release tag, not
+  from `get.k3s.io`); a replacement `kubeadm.json` must carry the digests.
+- **The audit log names token sign-ins** (the token's own user, else its stable id) and records the client address through
+  `TRUSTED_PROXIES` only.
+- **Go 1.27.5** (GO-2026-6859 in `net/http`) and `golang.org/x/net` 0.65 (CVE-2026-78661); base images are pinned by digest, every GitHub
+  Action by commit, and `ci.yml` has `permissions: contents: read` (`TestWorkflowActionsArePinnedByCommitAndLeastPrivilege`).
+
+### Changed
+- **Upgrade notes (breaking for some installs).** (1) Behind an ingress, token sign-in now needs `trustedProxies` set (or TLS on Vinaire).
+  (2) Clusters added without a CA and with a self-signed certificate stop connecting: add the CA, or set `CLUSTER_ALLOW_INSECURE_TLS=true`.
+  (3) With `PROMETHEUS_URL`/`ALERTMANAGER_URL`, people need `metrics.vinaire.io` `get` — the chart's roles have it; custom roles need
+  the rule. (4) The chart's `-rbac-admin` may `bind` only `-reader` and `-viewer`; give `-installer`/`-admin` with `kubectl`, or add a
+  `bind` rule of your own. Granting `-installer`/`-admin` cluster-wide is cluster-admin-equivalent. (5) `CORS_ALLOWED_ORIGINS` is empty by
+  default (same origin); `npm run dev` sets it for the dev frontend. (6) A person's new ServiceAccount is named `oidc-<user>-<hash>`;
+  existing ones keep their names. (7) Saving a Secret from the YAML editor drops its `last-applied-configuration` annotation.
+
+### Added
+- `charts/vinaire/examples/values-enterprise.yaml` — two replicas, shared sessions with `staleLimit: 1m`, network policy, secure cookie.
+
 ## [1.4.2] - 2026-10-30
 
 ### Added

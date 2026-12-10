@@ -63,7 +63,8 @@ flow.
   refuse `system:*` and `cluster-admin`; and because every call is the caller's own,
   **Kubernetes' escalation check applies** (you can't bind a role with rights you lack
   unless the cluster gave you `bind` on it — the chart's `-rbac-admin` role grants
-  `bind` only for the chart's own roles). `POST /api/v1/rbac/check` (a
+  `bind` only for the chart's `-reader` and `-viewer` roles; `-installer`/`-admin` cluster-wide are cluster-admin-equivalent, so they are
+  handed out with `kubectl`). `POST /api/v1/rbac/check` (a
   SubjectAccessReview) and `GET /api/v1/rbac/subject` are reads. Audited
   `rbac-bind`, `rbac-bind-failed`, `rbac-unbind`.
 - `DELETE /api/v1/statefulsets/{namespace}/{name}`, `DELETE /api/v1/daemonsets/{namespace}/{name}` and
@@ -512,6 +513,24 @@ records what was verified and how.
 - **Add a test that fails if the property is lost**, and run `govulncheck`, `gosec -severity medium
   -confidence medium` and `npm audit` (the `Security` workflow does).
 - **Documentation is part of the phase** — see "Documentation in every phase" below: update what the phase changes, and check it.
+
+## Enterprise hardening rules (Roadmap Phase 115)
+
+Kept from the independent audit of 2026-11-30; each has a test that fails if it is lost.
+- **A session's token goes only to the cluster that accepted it** — build a caller's config through `Manager.TokenForCluster` (or
+  `resolveRESTConfig`/`callerConfig`), never straight from `sess.K8sToken`; another cluster gets `403` (not `401`: the UI signs out on 401).
+- **A stream's context ends with its session** (`internal/stream/guard.go`: re-checked every 10 s; the terminal also has an idle and a
+  maximum lifetime). A new long-lived socket uses the guard.
+- **The shared-session limits are checked inside the version-checked write** (`KV.PutGuarded`); a new `KV` implementation must provide it.
+- **A cluster without a CA is verified**, never silently skipped (`CLUSTER_ALLOW_INSECURE_TLS` is the one logged opt-out); the sealed
+  registry is `enc:v2` (the name is authenticated data) and unsealed data is refused when a key is configured
+  (`CLUSTER_STORE_ALLOW_PLAINTEXT_MIGRATION` is the one-time exception).
+- **A Secret never leaves with `last-applied-configuration` or `managedFields`** (`redactSecret`, `apply.go`).
+- **Prometheus/Alertmanager at a fixed URL are read only after a `SelfSubjectAccessReview` as the caller** for `metrics.vinaire.io` `get`.
+- **Provisioning**: the k3s installer and CNI manifests are verified by a pinned sha256 before they run; the SSH host-key probe is secure-
+  transport only, port 22 or `PROVISION_SSH_PORTS`, rate-limited, one generic error; `sudo -n true` decides whether the password is sent.
+- **Supply chain**: base images by digest, every `uses:` by commit SHA, `permissions: contents: read` on each workflow.
+- CORS is off by default (`CORS_ALLOWED_ORIGINS` empty); an empty list must never reach the CORS middleware (it would mean `*`).
 
 ## Documentation in every phase
 
