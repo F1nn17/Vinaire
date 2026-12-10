@@ -38,7 +38,7 @@ Vinaire — веб-интерфейс для Kubernetes, сделанный с �
 На любом кластере, где есть `kubectl` и [Helm](https://helm.sh/docs/intro/install/):
 
 ```bash
-helm upgrade --install vinaire oci://ghcr.io/f1nn17/charts/vinaire --version 1.5.1 \
+helm upgrade --install vinaire oci://ghcr.io/f1nn17/charts/vinaire --version 1.5.2 \
   --namespace vinaire --create-namespace
 
 kubectl -n vinaire port-forward svc/vinaire 8080:8080      # затем откройте http://localhost:8080
@@ -53,7 +53,7 @@ HTTPS и OIDC — в разделе [Установка](#установка-hel
 Проверить перед запуском:
 
 ```bash
-cosign verify ghcr.io/f1nn17/vinaire:1.5.1 \
+cosign verify ghcr.io/f1nn17/vinaire:1.5.2 \
   --certificate-identity-regexp 'https://github.com/F1nn17/Vinaire/\.github/workflows/release\.yml@.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -458,6 +458,8 @@ trustedProxies:
 значений чарта по умолчанию и никогда не заменяет заданное вами. Обновление до **1.3.0** с ним падало с
 `nil pointer evaluating interface {}.create` — для этого одного шага используйте `--reset-then-reuse-values` (или
 передайте файл значений через `-f`). CI проверяет релизы, обновляя прежние с `--reuse-values`.
+
+**Обновление до 1.5.2 — четыре вещи, которые нужно проверить** (полный список — в [журнале изменений](./CHANGELOG.md)). (1) При нескольких репликах изменение в Настройках (кластеры, вход через Keycloak, GitOps) теперь доходит до всех реплик за `configSyncInterval` (5 с). (2) Домашний кластер за **http**-Ingress: вход по вставленному токену требует `auth.allowInsecureTokenLogin: true` (включено в `examples/values-local.yaml`; по умолчанию выключено; только вход по токену). (3) `authMode: disabled` вместе с Ingress или Service типа NodePort/LoadBalancer и `cookie.sameSite: none` чарт отклоняет, пока вы не подтвердите (`auth.iUnderstandNoAuthentication`, `cookie.allowSameSiteNone`). (4) Проба готовности теперь `/readyz`, добавлена `startupProbe`; настраивать нечего. По желанию: `egressAllow` ограничивает, куда могут ходить GitOps и Keycloak.
 
 **Обновление до 1.5.1** не меняет настроек: исправлена гонка, при которой две реплики, запущенные одновременно, создавали разные ключи хранилища (вошедший на одном поде получал `401` на другом). Если у вас больше одной реплики — обновитесь; если под уже не читает сессии, перезапустите его после обновления.
 

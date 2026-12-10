@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-10
+
 ### Security
 - **Settings follow the Secret on every replica (audit VNR-01).** The cluster registry, Keycloak sign-in (including "token sign-in on/off") and GitOps
   sources were saved in the Secret but applied only on the replica that handled the request (and on the others at start), so disabling a sign-in method
