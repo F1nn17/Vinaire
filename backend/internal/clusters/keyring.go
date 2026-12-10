@@ -43,12 +43,29 @@ type keyBackend interface {
 	// write stores the key; an empty raw removes the raw form (only after the wrapped
 	// form is safely written).
 	write(ctx context.Context, raw []byte, wrapped, provider string) error
+	// create stores a NEW key and never replaces one that is already there: it returns errKeyExists then, so the caller
+	// reads the existing key instead. Two replicas starting at the same moment both find no key and both generate one;
+	// without this the second silently overwrote the first's key, and one replica could no longer read what the other sealed.
+	create(ctx context.Context, raw []byte, wrapped, provider string) error
 }
+
+// errKeyExists is returned by keyBackend.create when another process stored a key first.
+var errKeyExists = errors.New("a store key already exists")
+
+// maxKeyAttempts bounds the read-create-read loop of resolveDataKey.
+const maxKeyAttempts = 5
 
 // resolveDataKey returns the 32-byte key to seal the store with, creating or migrating
 // it as needed. It never falls back to storing a key in the clear when a provider is
 // configured: failing to reach the provider is an error.
 func resolveDataKey(ctx context.Context, kb keyBackend, prov keyprovider.Provider, rewrap bool) ([]byte, error) {
+	return resolveDataKeyN(ctx, kb, prov, rewrap, 0)
+}
+
+func resolveDataKeyN(ctx context.Context, kb keyBackend, prov keyprovider.Provider, rewrap bool, attempt int) ([]byte, error) {
+	if attempt >= maxKeyAttempts {
+		return nil, errors.New("the store key kept appearing and disappearing; couldn't settle on one")
+	}
 	raw, wrapped, pname, err := kb.read(ctx)
 	if err != nil {
 		return nil, err
@@ -103,14 +120,23 @@ func resolveDataKey(ctx context.Context, kb keyBackend, prov keyprovider.Provide
 	if err != nil {
 		return nil, err
 	}
+	var cerr error
 	if prov == nil {
-		return dek, kb.write(ctx, dek, "", "")
+		cerr = kb.create(ctx, dek, "", "")
+	} else {
+		w, werr := prov.Wrap(ctx, dek)
+		if werr != nil {
+			return nil, fmt.Errorf("wrap a new store key with %s: %w", prov.Name(), werr)
+		}
+		cerr = kb.create(ctx, nil, w, prov.Name())
 	}
-	w, err := prov.Wrap(ctx, dek)
-	if err != nil {
-		return nil, fmt.Errorf("wrap a new store key with %s: %w", prov.Name(), err)
+	if errors.Is(cerr, errKeyExists) { // another replica was first: use its key, not ours
+		return resolveDataKeyN(ctx, kb, prov, rewrap, attempt+1)
 	}
-	return dek, kb.write(ctx, nil, w, prov.Name())
+	if cerr != nil {
+		return dek, cerr
+	}
+	return dek, nil
 }
 
 // ---- Secret ----
@@ -126,6 +152,45 @@ func (b secretKeyBackend) read(ctx context.Context) ([]byte, string, string, err
 		return nil, "", "", err
 	}
 	return sec.Data[storeKeySecretKey], string(sec.Data[storeKeyWrappedKey]), string(sec.Data[storeKeyProviderKey]), nil
+}
+
+// create writes a new key only if the Secret holds none: Create fails if the Secret exists, and an Update of an existing
+// Secret carries the resourceVersion it was read at, so a key stored in between makes it a Conflict.
+func (b secretKeyBackend) create(ctx context.Context, raw []byte, wrapped, provider string) error {
+	secrets := b.s.clientset.CoreV1().Secrets(b.s.namespace)
+	data := map[string][]byte{}
+	if len(raw) > 0 {
+		data[storeKeySecretKey] = raw
+	}
+	if wrapped != "" {
+		data[storeKeyWrappedKey], data[storeKeyProviderKey] = []byte(wrapped), []byte(provider)
+	}
+	sec, err := secrets.Get(ctx, storeKeySecretName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		_, err = secrets.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: storeKeySecretName, Namespace: b.s.namespace}, Data: data}, metav1.CreateOptions{})
+		if apierrors.IsAlreadyExists(err) {
+			return errKeyExists
+		}
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if len(sec.Data[storeKeySecretKey]) > 0 || len(sec.Data[storeKeyWrappedKey]) > 0 {
+		return errKeyExists
+	}
+	if sec.Data == nil {
+		sec.Data = map[string][]byte{}
+	}
+	for k, v := range data {
+		sec.Data[k] = v
+	}
+	if _, err = secrets.Update(ctx, sec, metav1.UpdateOptions{}); apierrors.IsConflict(err) {
+		return errKeyExists
+	} else if err != nil {
+		return err
+	}
+	return nil
 }
 
 func (b secretKeyBackend) write(ctx context.Context, raw []byte, wrapped, provider string) error {
@@ -194,6 +259,20 @@ func (b fileKeyBackend) read(context.Context) ([]byte, string, string, error) {
 		return nil, "", "", err
 	}
 	return raw, w.Wrapped, w.Provider, nil
+}
+
+// create refuses to replace a key file that is already there (the raw one is made with O_EXCL; a wrapped one is looked for first).
+func (b fileKeyBackend) create(ctx context.Context, raw []byte, wrapped, provider string) error {
+	if _, err := os.Stat(b.wrappedPath()); err == nil {
+		return errKeyExists
+	}
+	if err := b.write(ctx, raw, wrapped, provider); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return errKeyExists
+		}
+		return err
+	}
+	return nil
 }
 
 func (b fileKeyBackend) write(_ context.Context, raw []byte, wrapped, provider string) error {
