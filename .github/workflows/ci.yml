@@ -158,7 +158,8 @@ jobs:
       - name: Start backend (AUTH_MODE=token) for e2e
         working-directory: backend
         run: |
-          AUTH_MODE=token PORT=8080 ./vinaire > backend-e2e.log 2>&1 &
+          # the browser test loads the UI from :3100 and talks to this backend on :8080 - another origin, which is no longer allowed by default
+          AUTH_MODE=token PORT=8080 CORS_ALLOWED_ORIGINS=http://localhost:3100 ./vinaire > backend-e2e.log 2>&1 &
           echo $! > backend.pid
           for i in $(seq 1 30); do curl -sf http://localhost:8080/healthz && exit 0; sleep 1; done
           echo "backend never became healthy"; cat backend-e2e.log; exit 1
