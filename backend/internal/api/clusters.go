@@ -274,6 +274,9 @@ func (h *Handler) AddCluster(w http.ResponseWriter, r *http.Request) {
 	if !h.requireVinaireRight(w, r, "clusters", "create") {
 		return
 	}
+	if !h.requireSecureTransport(w, r) { // the body carries a cluster's bearer token
+		return
+	}
 	var req addClusterRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		respondError(w, http.StatusBadRequest, "invalid request body")
@@ -334,6 +337,9 @@ func decodeKubeconfigRequest(w http.ResponseWriter, r *http.Request) (kubeconfig
 
 // PreviewKubeconfig handles POST /api/v1/clusters/import-kubeconfig/preview.
 func (h *Handler) PreviewKubeconfig(w http.ResponseWriter, r *http.Request) {
+	if !h.requireSecureTransport(w, r) { // a kubeconfig holds a credential: never over plain http
+		return
+	}
 	req, ok := decodeKubeconfigRequest(w, r)
 	if !ok {
 		return
@@ -363,6 +369,9 @@ func (h *Handler) PreviewKubeconfig(w http.ResponseWriter, r *http.Request) {
 // on the Vinaire host).
 func (h *Handler) ImportKubeconfig(w http.ResponseWriter, r *http.Request) {
 	if !h.requireVinaireRight(w, r, "clusters", "create") {
+		return
+	}
+	if !h.requireSecureTransport(w, r) { // a kubeconfig holds a credential: never over plain http
 		return
 	}
 	req, ok := decodeKubeconfigRequest(w, r)

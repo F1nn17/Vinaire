@@ -29,6 +29,7 @@ func newTestManager(t *testing.T, validate TokenValidator) *Manager {
 		t.Fatal(err)
 	}
 	m.ValidateToken = validate
+	m.AllowInsecureLogin = true // the helpers log in over plain http from a documentation address; TestTokenLoginNeedsTLS covers the rule
 	return m
 }
 

@@ -6,14 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/time/rate"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -169,8 +172,17 @@ func (h *Handler) ProvisionHostKey(w http.ResponseWriter, r *http.Request) {
 	if !h.provisioningEnabled(w) {
 		return
 	}
+	// the probe is a way to make Vinaire connect to an address of the caller's choosing: it is held to the
+	// same transport rule as the rest of provisioning, and to the same right (create nodes), before anything
+	if !h.requireSecureTransport(w, r) {
+		return
+	}
 	_, clientset, ok := h.resolveCluster(w, r)
 	if !ok || !requireNodeCreate(r.Context(), w, clientset) {
+		return
+	}
+	if !hostKeyProbeLimiter.limiterFor(ownerKey(r)).Allow() {
+		respondError(w, http.StatusTooManyRequests, "too many host-key probes — wait a little and try again")
 		return
 	}
 
@@ -182,9 +194,20 @@ func (h *Handler) ProvisionHostKey(w http.ResponseWriter, r *http.Request) {
 	if req.Port == 0 {
 		req.Port = 22
 	}
+	if !sshPortAllowed(req.Port) {
+		respondError(w, http.StatusBadRequest, "that port is not allowed for SSH on this installation (default: 22; the operator can list more in PROVISION_SSH_PORTS)")
+		return
+	}
+	// One answer for every way the probe can fail (unresolvable, refused address, closed port, no SSH
+	// handshake): a distinct message per cause would turn this into a port and DNS scanner for the
+	// network Vinaire sits in. The real cause is in the log, not in the response.
+	fail := func(cause error) {
+		slog.Info("host key probe failed", "cause", cause.Error())
+		respondError(w, http.StatusBadGateway, hostKeyProbeFailed)
+	}
 	ip, err := provision.ValidateTarget(r.Context(), req.Host, req.Port, "")
 	if err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
+		fail(err)
 		return
 	}
 	address := net.JoinHostPort(ip, strconv.Itoa(req.Port))
@@ -192,10 +215,31 @@ func (h *Handler) ProvisionHostKey(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	info, err := provision.FetchHostKey(ctx, address)
 	if err != nil {
-		respondError(w, http.StatusBadGateway, err.Error())
+		fail(err)
 		return
 	}
 	respondJSON(w, hostKeyResponse{Fingerprint: info.Fingerprint, KeyType: info.KeyType, Address: address})
+}
+
+const hostKeyProbeFailed = "couldn't read an SSH host key from that address — check the host and port"
+
+// hostKeyProbeLimiter: a few probes per person, then one every few seconds. Stricter than the general
+// write limiter, because every probe is an outbound connection of the caller's choosing.
+var hostKeyProbeLimiter = NewWriteRateLimiter(rate.Every(6*time.Second), 5)
+
+// SSHPortsEnv lists extra SSH ports (comma separated) the host-key probe may reach; 22 is always allowed.
+const SSHPortsEnv = "PROVISION_SSH_PORTS"
+
+func sshPortAllowed(port int) bool {
+	if port == 22 {
+		return true
+	}
+	for _, f := range strings.Split(os.Getenv(SSHPortsEnv), ",") {
+		if n, err := strconv.Atoi(strings.TrimSpace(f)); err == nil && n == port && n > 0 && n < 65536 {
+			return true
+		}
+	}
+	return false
 }
 
 // --- start ---

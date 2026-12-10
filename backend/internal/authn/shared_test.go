@@ -49,6 +49,21 @@ func (f *fakeKV) Put(_ context.Context, k string, v []byte) error {
 	f.data[k] = append([]byte(nil), v...)
 	return nil
 }
+
+// PutGuarded models the version-checked write: build and the store happen under one lock.
+func (f *fakeKV) PutGuarded(_ context.Context, k string, build func(map[string][]byte) ([]byte, error)) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail {
+		return errors.New("api down")
+	}
+	v, err := build(f.data)
+	if err != nil {
+		return err
+	}
+	f.data[k] = append([]byte(nil), v...)
+	return nil
+}
 func (f *fakeKV) PutIfPresent(_ context.Context, k string, v []byte) (bool, error) {
 	f.mu.Lock()
 	hang, failing := f.hangPut, f.failPut

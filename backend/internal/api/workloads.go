@@ -187,7 +187,13 @@ func (h *Handler) resolveRESTConfig(w http.ResponseWriter, r *http.Request) (*cl
 	if h.Auth.Mode == authn.ModeDisabled {
 		return entry, entry.RESTConfig, true
 	}
-	return entry, entry.RESTConfigForToken(sess.K8sToken), true
+	token, err := h.Auth.TokenForCluster(sess, entry.Name)
+	if err != nil {
+		// the session's credential was accepted by another cluster: never hand it to this one
+		respondError(w, http.StatusForbidden, "this session is signed in to another cluster ("+sess.Cluster+") — sign in to this cluster to use it")
+		return nil, nil, false
+	}
+	return entry, entry.RESTConfigForToken(token), true
 }
 
 // resolveCluster is resolveRESTConfig plus building a typed Kubernetes

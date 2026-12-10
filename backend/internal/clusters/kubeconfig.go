@@ -221,7 +221,17 @@ func inlineFiles(cluster *clientcmdapi.Cluster, user *clientcmdapi.AuthInfo, all
 
 // RESTConfigFromKubeconfig builds a REST config from a (normalized) kubeconfig.
 func RESTConfigFromKubeconfig(data []byte) (*rest.Config, error) {
-	cfg, err := clientcmd.RESTConfigFromKubeConfig(data)
+	// A stored kubeconfig is held to the same rules as an imported one — no file references, no
+	// exec/auth-provider, no proxy-url, https only — so a tampered store can't smuggle one in.
+	raw, err := clientcmd.Load(data)
+	if err != nil {
+		return nil, fmt.Errorf("couldn't parse the stored kubeconfig: %w", err)
+	}
+	info, err := normalize(raw, ParseOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("the stored kubeconfig is not acceptable: %w", err)
+	}
+	cfg, err := clientcmd.RESTConfigFromKubeConfig(info.Kubeconfig)
 	if err != nil {
 		return nil, err
 	}

@@ -157,6 +157,11 @@ ClusterRole a person is bound to, and — only when rbac.broad or authMode
   resources: ["services/proxy"]
   resourceNames: ["http:prometheus-server:80", "http:prometheus:9090", "http:prometheus-operated:9090", "http:kube-prometheus-stack-prometheus:9090", "http:vmsingle:8429", "http:prometheus-alertmanager:9093", "http:alertmanager:9093", "http:kube-prometheus-stack-alertmanager:9093"]
   verbs: ["get"]
+# A Prometheus / Alertmanager named by PROMETHEUS_URL / ALERTMANAGER_URL is read with Vinaire's own identity, so Vinaire first asks the cluster
+# whether the CALLER may "get" the virtual resource metrics.vinaire.io (it exists only as a name for that permission).
+- apiGroups: ["vinaire.io"]
+  resources: ["metrics"]
+  verbs: ["get"]
 - apiGroups: ["storage.k8s.io"]
   resources: ["storageclasses"]
   verbs: ["get", "list", "watch"]
@@ -257,6 +262,11 @@ audited actions. Keep the two lists in step when a page gains a resource to read
 - apiGroups: [""]
   resources: ["services/proxy"]
   resourceNames: ["http:prometheus-server:80", "http:prometheus:9090", "http:prometheus-operated:9090", "http:kube-prometheus-stack-prometheus:9090", "http:vmsingle:8429", "http:prometheus-alertmanager:9093", "http:alertmanager:9093", "http:kube-prometheus-stack-alertmanager:9093"]
+  verbs: ["get"]
+# A Prometheus / Alertmanager named by PROMETHEUS_URL / ALERTMANAGER_URL is read with Vinaire's own identity, so Vinaire first asks the cluster
+# whether the CALLER may "get" the virtual resource metrics.vinaire.io (it exists only as a name for that permission).
+- apiGroups: ["vinaire.io"]
+  resources: ["metrics"]
   verbs: ["get"]
 {{- end -}}
 

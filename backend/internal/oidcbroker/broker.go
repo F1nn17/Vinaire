@@ -132,6 +132,18 @@ func AccountName(username, subject string) string {
 	return prefix + core
 }
 
+// NewAccountName is the name given to an account created now: AccountName's readable part plus the first hexLen
+// characters of the identity's digest (issuer + subject), "oidc-<user>-<hash>". The hash is what stops a RoleBinding
+// written for "oidc-alice" — left behind by a deleted account of someone else, or planted in advance — from applying
+// to whoever is later called alice and gets an account of that name. Existing accounts are found by their labels and
+// keep their names; only new ones get this form. Always a valid DNS label of at most 63 characters.
+func NewAccountName(username, issuer, subject string, hexLen int) string {
+	if hexLen < 1 || hexLen > 16 {
+		hexLen = 6
+	}
+	return AccountName(username, subject) + "-" + IdentityLabel(issuer, subject)[:hexLen]
+}
+
 func (b *Broker) ttl() time.Duration {
 	if b.TTL < MinTTL {
 		if b.TTL == 0 {
@@ -241,8 +253,7 @@ func (b *Broker) account(ctx context.Context, id authn.Identity) (name string, c
 		}
 	}
 
-	base := AccountName(id.Username, id.Subject)
-	for _, candidate := range []string{base, base + "-" + label[:6]} {
+	for _, candidate := range []string{NewAccountName(id.Username, id.Issuer, id.Subject, 6), NewAccountName(id.Username, id.Issuer, id.Subject, 12)} {
 		if !nameRe.MatchString(candidate) {
 			return "", false, fmt.Errorf("derived an invalid account name %q", candidate)
 		}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -54,7 +55,9 @@ func TestRotatingACredentialReplacesTheTokenEverywhereWithoutEchoingIt(t *testin
 	hs.api.grant("admin", "vinaire.io/clusters/update")
 	hs.api.grant("viewer", "/pods/list")
 
-	sc := clusters.StoredCluster{Name: "edge", Server: hs.api.srv.URL, Token: "OLD-TOKEN-VALUE", Origin: clusters.OriginToken}
+	// the fake API serves a self-signed certificate: a cluster must now be added with its CA (no silent skip of verification)
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: hs.api.srv.Certificate().Raw})
+	sc := clusters.StoredCluster{Name: "edge", Server: hs.api.srv.URL, Token: "OLD-TOKEN-VALUE", CAData: string(ca), Origin: clusters.OriginToken}
 	entry, err := clusters.EntryFromStored(sc)
 	if err != nil {
 		t.Fatal(err)

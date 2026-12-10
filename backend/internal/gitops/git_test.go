@@ -2,6 +2,10 @@ package gitops
 
 import (
 	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -179,4 +183,59 @@ func itoa(i int) string {
 		b = append([]byte{digits[i%10]}, b...)
 	}
 	return string(b)
+}
+
+func TestGitResponseBeyondTheCapIsAborted(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// no Content-Length: chunked, an unbounded stream
+		fl := w.(http.Flusher)
+		chunk := make([]byte, 4096)
+		for i := 0; i < 1000; i++ {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+			fl.Flush()
+		}
+	}))
+	defer srv.Close()
+	c := capClient(srv.Client(), 16<<10)
+	resp, err := c.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	n, err := io.Copy(io.Discard, resp.Body)
+	if !errors.Is(err, ErrCloneTooLarge) {
+		t.Fatalf("err = %v after %d bytes, want ErrCloneTooLarge", err, n)
+	}
+	if n > 16<<10 {
+		t.Errorf("delivered %d bytes past the cap", n)
+	}
+	if friendlyGitError(err) != ErrCloneTooLarge {
+		t.Error("the error is not surfaced as the clear limit message")
+	}
+}
+
+func TestGitResponseWithinTheCapPasses(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) }))
+	defer srv.Close()
+	resp, err := capClient(srv.Client(), 1024).Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(resp.Body)
+	if err != nil || string(b) != "ok" {
+		t.Fatalf("%q %v", b, err)
+	}
+}
+
+func TestGitAnnouncedLengthBeyondTheCapIsRefusedUpFront(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "5000")
+		_, _ = w.Write(make([]byte, 5000))
+	}))
+	defer srv.Close()
+	if _, err := capClient(srv.Client(), 1000).Get(srv.URL); err == nil || !strings.Contains(err.Error(), "download limit") {
+		t.Fatalf("err = %v", err)
+	}
 }

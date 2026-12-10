@@ -200,3 +200,29 @@ func TestRouteInventoryIsUpToDate(t *testing.T) {
 		t.Error("docs/api-routes.md is out of date — run UPDATE_ROUTES=1 go test -run TestRouteInventory and commit the result")
 	}
 }
+
+// With no allowed origins the API is same-origin only: go-chi/cors would treat an empty list as "*" (and
+// reflect the origin with credentials), so the middleware must not be installed at all.
+func TestEmptyCORSListDoesNotOpenTheAPIToOtherSites(t *testing.T) {
+	cfg := config.Config{}
+	auth, err := authn.NewManager(t.Context(), authn.ManagerConfig{AuthMode: "token", CookieSameSite: "strict"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newRouter(routerDeps{
+		cfg: cfg, auth: auth, h: api.NewHandler(clusters.NewRegistry(), auth, api.ObservabilityConfig{}),
+		streamHandler: unavailableWSHandler, logsHandler: unavailableWSHandler, execHandler: unavailableWSHandler,
+		provisionStream: stream.ServeProvision(nil, auth, cfg.CORSAllowedOrigins),
+		writeLimiter:    api.NewWriteRateLimiter(1, 1),
+	})
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Errorf("a foreign origin was allowed: %q", got)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+		t.Errorf("credentials allowed cross-origin: %q", got)
+	}
+}

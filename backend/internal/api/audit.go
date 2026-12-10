@@ -21,9 +21,17 @@ func (h *Handler) auditLog(r *http.Request, action, namespace, name string, extr
 	username := ""
 	if sess, ok := authn.FromContext(r.Context()); ok {
 		username = sess.Username
+		if username == "" {
+			// a pasted token that the cluster could not name: the stable (hashed) identity still says which
+			// credential acted, which an empty "who" would not
+			username = sess.OwnerKey()
+		}
 	}
+	// the client's address as a proxy the operator named reports it — never read from X-Forwarded-For directly
+	// (trustedproxy.Set believes it from no one else); the connection's peer otherwise
+	remote := h.TrustedProxies.ClientIP(r)
 
-	args := []any{"action", action, "namespace", namespace, "name", name, "user", username, "remote_addr", r.RemoteAddr}
+	args := []any{"action", action, "namespace", namespace, "name", name, "user", username, "remote_addr", remote}
 	args = append(args, extra...)
 	slog.Warn("audited action", args...)
 
@@ -33,7 +41,7 @@ func (h *Handler) auditLog(r *http.Request, action, namespace, name string, extr
 			Namespace:  namespace,
 			Name:       name,
 			Identity:   username,
-			RemoteAddr: r.RemoteAddr,
+			RemoteAddr: remote,
 			Detail:     extraToDetail(extra),
 		})
 	}

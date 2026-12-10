@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"syscall"
 	"time"
 )
@@ -115,9 +116,9 @@ func Client(opts Options) *http.Client {
 			return nil
 		},
 	}
-	newTransport := func(d *net.Dialer) *http.Transport {
+	newTransport := func(d *net.Dialer, privateOnly bool) *http.Transport {
 		return &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
+			Proxy:                 GuardProxy(http.ProxyFromEnvironment, opts.AllowLoopback, privateOnly),
 			DialContext:           d.DialContext,
 			TLSHandshakeTimeout:   10 * time.Second,
 			ResponseHeaderTimeout: 20 * time.Second,
@@ -125,7 +126,7 @@ func Client(opts Options) *http.Client {
 			IdleConnTimeout:       30 * time.Second,
 		}
 	}
-	tr := http.RoundTripper(newTransport(dialer))
+	tr := http.RoundTripper(newTransport(dialer, false))
 	if opts.AllowHTTPOnPrivate {
 		// plain http goes through a dialer that connects to private addresses only
 		plain := &net.Dialer{
@@ -141,7 +142,7 @@ func Client(opts Options) *http.Client {
 				return nil
 			},
 		}
-		tr = &schemeTransport{https: tr, http: newTransport(plain)}
+		tr = &schemeTransport{https: tr, http: newTransport(plain, true)}
 	}
 	return &http.Client{
 		Transport: tr,
@@ -173,4 +174,40 @@ func (t *schemeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return t.http.RoundTrip(req)
 	}
 	return t.https.RoundTrip(req)
+}
+
+// GuardProxy wraps a proxy selector (http.ProxyFromEnvironment). Through a proxy the dialer only ever sees the
+// proxy's address, so the target's own address would escape the Control hook; here the target host is resolved
+// and held to the same rules (Forbidden, or IsPrivate when privateOnly) before a proxy is returned. A proxy
+// that is not needed (selector returns nil) changes nothing.
+func GuardProxy(base func(*http.Request) (*url.URL, error), allowLoopback, privateOnly bool) func(*http.Request) (*url.URL, error) {
+	if base == nil {
+		return nil
+	}
+	return func(req *http.Request) (*url.URL, error) {
+		pu, err := base(req)
+		if err != nil || pu == nil {
+			return pu, err
+		}
+		host := req.URL.Hostname()
+		ips := []net.IP{net.ParseIP(host)}
+		if ips[0] == nil {
+			ips, err = net.LookupIP(host)
+			if err != nil || len(ips) == 0 {
+				return nil, fmt.Errorf("refusing to use a proxy for %q: the name does not resolve", host)
+			}
+		}
+		for _, ip := range ips {
+			if privateOnly {
+				if !IsPrivate(ip) {
+					return nil, fmt.Errorf("refusing plain http to %s through a proxy: only private-network addresses may be reached without TLS", ip)
+				}
+				continue
+			}
+			if Forbidden(ip) && !(allowLoopback && ip.IsLoopback()) {
+				return nil, fmt.Errorf("refusing to reach %s through a proxy", ip)
+			}
+		}
+		return pu, nil
+	}
 }

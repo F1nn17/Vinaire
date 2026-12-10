@@ -1,0 +1,70 @@
+# An enterprise profile: single sign-on, HA, sealed shared sessions that fail closed, a NetworkPolicy and
+# an audit trail that survives the pods. Start from values-production.yaml (image, ingress, oidc, cookie, trustedProxies)
+# and add what is below; every key here exists in values.yaml and passes values.schema.json.
+#
+#   helm upgrade --install vinaire ./charts/vinaire \
+#     --namespace vinaire --create-namespace \
+#     -f values-production.yaml -f values-enterprise.yaml
+#
+# Replace every <placeholder>.
+
+# Two replicas: with more than one the chart elects a leader (a Lease), adds a PodDisruptionBudget and asks the Service
+# for client-IP affinity.
+replicaCount: 2
+
+# Spread the replicas over nodes (the pod label is the chart's own).
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: vinaire
+
+# Sessions sealed in a Secret, shared by every replica, surviving restarts (needs rbac.clusterManagement.create, the default).
+# staleLimit makes a replica that cannot read that Secret refuse every session after one minute instead of admitting the
+# ones it saw last: a revoked session stays revoked even through a Kubernetes API outage (the price: an outage longer than
+# a minute signs everyone out of the affected replica until the API is back).
+sessions:
+  store: secret
+  staleLimit: 1m
+
+# Master key of the encrypted store wrapped by Vault/OpenBao Transit, so reading the Secrets of the namespace is not enough
+# (create the Transit key first: vault write -f transit/keys/vinaire). Remove this block to keep the default (local).
+keyProvider:
+  type: vault
+  vault:
+    addr: https://<vault-host>:8200
+    auth: kubernetes
+    kubernetesRole: vinaire
+
+# Credentials live as long as the person's refresh token allows, renewed in the background (Roadmap Phase 84).
+sessionTokenTTL: 30m
+sessionMaxTTL: 12h
+
+# The cookie is Secure (HTTPS only) and SameSite=Strict. Never turn cookie.secure off on a real install.
+cookie:
+  secure: true
+  sameSite: strict
+
+# The audit file sits on a ReadWriteOnce volume with one writer, so it cannot be persisted with two replicas. Keep it off
+# and ship each pod's stdout to your log system instead: every audited action is also a line there. Alert on the audit
+# actions that matter to you (apply-*, delete-*, rbac-bind*, helm-*, session-revoke, keycloak-setup*).
+audit:
+  persistence:
+    enabled: false
+
+# Only the ingress controller may reach Vinaire; outbound only to DNS and 443/6443, never the metadata address.
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: <ingress-controller-namespace>
+  httpKeycloakEgress: false
+
+# Hand out roles from the Access control page only for -reader and -viewer (that is all -rbac-admin may bind). Bind
+# -installer, -node-admin, -lifecycle-admin, -rbac-admin and -admin with kubectl, per person and per namespace where you
+# can: a cluster-wide -installer or -admin is cluster-admin-equivalent.

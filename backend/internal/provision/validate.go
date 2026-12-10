@@ -93,3 +93,14 @@ func ValidateVersion(v string) error {
 func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
+
+// verifySHA256Snippet is shell that stops the script unless file (already a shell word) has the given digest.
+// hash is a validated 64-digit hex string, so nothing here can be injected.
+func verifySHA256Snippet(file, hash, what string) string {
+	if !sha256Re.MatchString(hash) {
+		panic("provision: not a sha256: " + hash)
+	}
+	return `if command -v sha256sum >/dev/null 2>&1; then GOT=$(sha256sum ` + file + ` | cut -d' ' -f1); elif command -v shasum >/dev/null 2>&1; then GOT=$(shasum -a 256 ` + file + ` | cut -d' ' -f1); else echo "ERROR: no sha256sum or shasum to verify the ` + what + `"; exit 1; fi
+[ "$GOT" = "` + hash + `" ] || { echo "ERROR: the ` + what + ` does not match its pinned sha256 (expected ` + hash + `, got $GOT) — refusing to run it"; exit 1; }
+`
+}

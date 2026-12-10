@@ -28,7 +28,11 @@ func clientsetFor(registry *clusters.Registry, auth *authn.Manager, sess *authn.
 	if auth.Mode == authn.ModeDisabled {
 		return entry.Clientset, nil
 	}
-	return entry.ClientsetForToken(sess.K8sToken)
+	token, err := auth.TokenForCluster(sess, entry.Name)
+	if err != nil {
+		return nil, err
+	}
+	return entry.ClientsetForToken(token)
 }
 
 // restConfigFor is clientsetFor's counterpart for callers that need the
@@ -45,5 +49,9 @@ func restConfigFor(registry *clusters.Registry, auth *authn.Manager, sess *authn
 	if auth.Mode == authn.ModeDisabled {
 		return entry, entry.RESTConfig, nil
 	}
-	return entry, entry.RESTConfigForToken(sess.K8sToken), nil
+	token, err := auth.TokenForCluster(sess, entry.Name)
+	if err != nil {
+		return nil, nil, err
+	}
+	return entry, entry.RESTConfigForToken(token), nil
 }

@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+# Least privilege: every job only reads the repository. A job that needs more must say so itself.
+permissions:
+  contents: read
+
 jobs:
   backend:
     name: Backend (Go)
@@ -14,11 +18,11 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: "1.27"
+          go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
       - name: go vet
@@ -40,9 +44,9 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: "npm"
@@ -76,13 +80,13 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install k3d
         run: .github/scripts/install-tools.sh k3d
 
       - name: Install kubectl
-        uses: azure/setup-kubectl@v4
+        uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
 
       - name: Create k3d cluster
         run: k3d cluster create vinaire-ci --agents 0 --wait --timeout 120s
@@ -102,7 +106,7 @@ jobs:
       # Roadmap Phase 78: the lifecycle scenarios (install -> recreate the pod -> dump -> restore ->
       # delete, for PostgreSQL and Redis) install exactly what the "Install from an image" wizard
       # builds, so its code renders the manifests (frontend/scripts/render-image-fixtures.ts).
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "20"
           cache: "npm"
@@ -117,9 +121,9 @@ jobs:
           npx --yes tsx@4.20.3 scripts/render-image-fixtures.ts "$fx" lifecycle-ci-redis redis:rd
           echo "LIFECYCLE_FIXTURES=$fx" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: "1.27"
+          go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
       - name: Build backend
@@ -159,7 +163,7 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://localhost:8080/healthz && exit 0; sleep 1; done
           echo "backend never became healthy"; cat backend-e2e.log; exit 1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "20"
           cache: "npm"
@@ -201,7 +205,7 @@ jobs:
 
       - name: Upload Playwright report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-report
           path: frontend/playwright-report/
@@ -226,13 +230,13 @@ jobs:
     env:
       KC_ADMIN_PASSWORD: ci-keycloak-admin-pw
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install k3d
         run: .github/scripts/install-tools.sh k3d
 
       - name: Install kubectl
-        uses: azure/setup-kubectl@v4
+        uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
 
       - name: Build the image from this checkout
         run: docker build -t vinaire:ci .
@@ -275,7 +279,7 @@ jobs:
           kubectl create clusterrolebinding e2e-admin --clusterrole=cluster-admin --serviceaccount=default:e2e-admin
           echo "E2E_ADMIN_TOKEN=$(kubectl create token e2e-admin -n default --duration=40m)" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "20"
           cache: "npm"
@@ -306,7 +310,7 @@ jobs:
 
       - name: Upload Playwright report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: keycloak-e2e-report
           path: |
@@ -324,7 +328,7 @@ jobs:
     name: Helm chart (lint + render)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: helm lint (defaults and both example value files)
         run: |
@@ -378,13 +382,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install k3d and Helm
         run: .github/scripts/install-tools.sh k3d helm
 
       - name: Install kubectl
-        uses: azure/setup-kubectl@v4
+        uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
 
       - name: Build the image from this checkout
         run: docker build -t vinaire:chaos .
@@ -415,13 +419,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install k3d and Helm
         run: .github/scripts/install-tools.sh k3d helm
 
       - name: Install kubectl
-        uses: azure/setup-kubectl@v4
+        uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
 
       - name: Build the image from this checkout
         run: docker build -t vinaire:chaos .
@@ -456,7 +460,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 

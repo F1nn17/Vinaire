@@ -154,7 +154,7 @@ type Config struct {
 
 const (
 	defaultPort             = "8080"
-	defaultCORSOrigin       = "http://localhost:3100"
+	defaultCORSOrigin       = "" // same origin only; development sets it (scripts/dev-backend.mjs)
 	defaultFrontendURL      = "http://localhost:3100"
 	defaultAuthMode         = "token"
 	defaultOIDCIssuerURL    = "http://localhost:8180/realms/vinaire-dev"

@@ -11,6 +11,7 @@
       "label": "Flannel",
       "version": "v0.28.9",
       "manifest": "https://github.com/flannel-io/flannel/releases/download/v0.28.9/kube-flannel.yml",
+      "sha256": "1c06a15a771009c263bdb1f51c928af46f7606fe969f3963652167938d536aaa",
       "podCIDR": "10.244.0.0/16",
       "default": true
     },
@@ -19,6 +20,7 @@
       "label": "Calico",
       "version": "v3.32.2",
       "manifest": "https://raw.githubusercontent.com/projectcalico/calico/v3.32.2/manifests/calico.yaml",
+      "sha256": "a8c828a06a87c629a282ebbc424895b77f3a030251993e41ea400a743675bb02",
       "podCIDR": "192.168.0.0/16"
     }
   ]

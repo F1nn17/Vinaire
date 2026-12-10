@@ -146,8 +146,12 @@ func TestCipherRoundTripAndTamper(t *testing.T) {
 	if _, err := other.Open(sealed); err == nil {
 		t.Error("the wrong key must not open it")
 	}
+	if _, err := c.Open([]byte(`[{"name":"old"}]`)); err == nil {
+		t.Error("unsealed data must be refused when a key is configured")
+	}
+	t.Setenv(AllowPlaintextEnv, "true")
 	if legacy, err := c.Open([]byte(`[{"name":"old"}]`)); err != nil || string(legacy) != `[{"name":"old"}]` {
-		t.Errorf("legacy plaintext must pass through: %v %s", err, legacy)
+		t.Errorf("legacy plaintext must pass through during the migration: %v %s", err, legacy)
 	}
 	if _, err := NewCipher([]byte("short")); err == nil {
 		t.Error("a short key must be rejected")

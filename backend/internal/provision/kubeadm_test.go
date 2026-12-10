@@ -75,6 +75,9 @@ func TestKubeadmConfigRejectsUnsafeOrIncomplete(t *testing.T) {
 		"bad pod cidr":         mutate(func(c *KubeadmConfig) { c.CNIs[0].PodCIDR = "10.0.0.0" }),
 		"duplicate cni":        mutate(func(c *KubeadmConfig) { c.CNIs[1].Name = c.CNIs[0].Name }),
 		"no cni":               {Versions: good.Versions},
+		"no sha256":            mutate(func(c *KubeadmConfig) { c.CNIs[0].SHA256 = "" }),
+		"short sha256":         mutate(func(c *KubeadmConfig) { c.CNIs[0].SHA256 = "abc123" }),
+		"sha256 injection":     mutate(func(c *KubeadmConfig) { c.CNIs[0].SHA256 = strings.Repeat("a", 63) + "\"; id" }),
 	}
 	for name, c := range cases {
 		if err := c.Validate(); err == nil {
@@ -149,7 +152,7 @@ func TestInstallControlPlaneScript(t *testing.T) {
 	for _, want := range []string{
 		"--pod-network-cidr='10.244.0.0/16'", // the CIDR the CNI expects
 		"--apiserver-cert-extra-sans='203.0.113.9'",
-		flannel.Manifest, "kubectl wait --for=condition=Ready node", "rollout status deployment/coredns",
+		flannel.Manifest, flannel.SHA256, "pinned sha256", "kubectl wait --for=condition=Ready node", "rollout status deployment/coredns",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q in:\n%s", want, s)

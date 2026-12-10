@@ -46,7 +46,7 @@ jobs:
       id-token: write # keyless signing and the provenance attestation
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # ghcr.io names are lower case ("F1nn17/Vinaire" is not a valid image name), and the tag
       # has to agree with the chart so a release can't ship a chart pointing at another image.

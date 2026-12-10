@@ -255,8 +255,11 @@ rbac:
   lifecycleAdmin:
     create: true
   # A role for managing access: create/delete RoleBindings and ClusterRoleBindings and
-  # ask "what can X do?". It may bind this chart's own roles (the `bind` verb) but not
-  # arbitrary ones: Kubernetes' escalation check still applies. Created unbound.
+  # ask "what can X do?". Its `bind` verb covers ONLY the chart's -reader and -viewer
+  # roles (not -installer, -node-admin, -lifecycle-admin, -rbac-admin or -admin), and
+  # Kubernetes' escalation check applies to every other role. Granting -installer or
+  # -admin cluster-wide is cluster-admin-equivalent: do it with kubectl (see NOTES.txt),
+  # or give a trusted administrator their own `bind` rule. Created unbound.
   rbacAdmin:
     create: true
   # Permission to change Vinaire ITSELF (add/remove clusters, GitOps mode and

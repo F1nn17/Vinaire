@@ -32,6 +32,9 @@ type KubeadmCNI struct {
 	Label    string `json:"label"`
 	Version  string `json:"version"`
 	Manifest string `json:"manifest"` // https URL of the pinned manifest
+	// SHA256 is the lowercase hex digest the downloaded manifest must have; the install script refuses
+	// to apply anything else. Required: a pinned URL alone still trusts whoever serves it.
+	SHA256 string `json:"sha256"`
 	// PodCIDR must be what the manifest expects — a mismatch leaves pods without
 	// networking, and the failure isn't visible right away.
 	PodCIDR string `json:"podCIDR"`
@@ -48,6 +51,7 @@ var (
 	minorRe      = regexp.MustCompile(`^1\.[0-9]{1,2}$`)
 	cniNameRe    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,20}$`)
 	cidrRe       = regexp.MustCompile(`^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$`)
+	sha256Re     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	versionTagRe = regexp.MustCompile(`^v[0-9][A-Za-z0-9.\-+]{0,30}$`)
 )
 
@@ -78,6 +82,8 @@ func (c KubeadmConfig) Validate() error {
 			return fmt.Errorf("kubeadm config: bad or duplicate CNI name %q", n.Name)
 		case !versionTagRe.MatchString(n.Version):
 			return fmt.Errorf("kubeadm config: CNI %s needs a pinned version like v1.2.3", n.Name)
+		case !sha256Re.MatchString(n.SHA256):
+			return fmt.Errorf("kubeadm config: CNI %s needs a sha256 (64 lowercase hex digits) of its manifest", n.Name)
 		case !cidrRe.MatchString(n.PodCIDR):
 			return fmt.Errorf("kubeadm config: CNI %s has a bad pod CIDR %q", n.Name, n.PodCIDR)
 		}

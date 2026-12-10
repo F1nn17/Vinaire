@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -90,5 +91,32 @@ func TestRedirectFromHTTPSToHTTPIsRefused(t *testing.T) {
 		t.Fatal("an https -> http redirect was followed")
 	} else if !strings.Contains(err.Error(), "refus") && !strings.Contains(err.Error(), "connect") {
 		t.Logf("refused: %v", err)
+	}
+}
+
+func TestProxyCannotCarryAForbiddenTarget(t *testing.T) {
+	proxy, _ := url.Parse("http://10.1.2.3:3128")
+	g := GuardProxy(func(*http.Request) (*url.URL, error) { return proxy, nil }, false, false)
+	for _, target := range []string{"http://169.254.169.254/latest", "https://127.0.0.1/", "https://[::1]/", "https://0.0.0.0/"} {
+		req, _ := http.NewRequest("GET", target, nil)
+		if u, err := g(req); err == nil || u != nil {
+			t.Errorf("%s was handed to the proxy", target)
+		}
+	}
+	req, _ := http.NewRequest("GET", "https://10.0.0.5/", nil)
+	if u, err := g(req); err != nil || u != proxy {
+		t.Errorf("a normal target was refused: %v", err)
+	}
+	// plain http through a proxy: private only
+	gp := GuardProxy(func(*http.Request) (*url.URL, error) { return proxy, nil }, false, true)
+	req, _ = http.NewRequest("GET", "http://8.8.8.8/", nil)
+	if _, err := gp(req); err == nil {
+		t.Error("public plain-http target went through the proxy")
+	}
+	// no proxy wanted: untouched
+	gn := GuardProxy(func(*http.Request) (*url.URL, error) { return nil, nil }, false, false)
+	req, _ = http.NewRequest("GET", "http://169.254.169.254/", nil)
+	if u, err := gn(req); u != nil || err != nil {
+		t.Error("with no proxy the guard must not interfere")
 	}
 }

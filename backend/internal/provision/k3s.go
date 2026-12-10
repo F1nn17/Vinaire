@@ -140,10 +140,10 @@ func installControlPlaneScript(o ControlPlaneOptions) string {
 	fmt.Fprintf(&b, "TLS_SAN=%s\n", shQuote(o.TLSSAN))
 	b.WriteString(`tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
-echo "downloading the k3s installer from get.k3s.io"
-if command -v curl >/dev/null 2>&1; then curl -sfL https://get.k3s.io -o "$tmp"; else wget -qO "$tmp" https://get.k3s.io; fi
+echo "downloading the pinned k3s installer (` + k3sInstallerTag + `)"
+if command -v curl >/dev/null 2>&1; then curl -sfL ` + k3sInstallerURL + ` -o "$tmp"; else wget -qO "$tmp" ` + k3sInstallerURL + `; fi
 [ -s "$tmp" ] || { echo "ERROR: couldn't download the k3s installer"; exit 1; }
-sh "$tmp" server --tls-san "$TLS_SAN" --write-kubeconfig-mode 600
+` + verifySHA256Snippet(`"$tmp"`, k3sInstallerSHA256, "k3s installer") + `sh "$tmp" server --tls-san "$TLS_SAN" --write-kubeconfig-mode 600
 echo "waiting for the API server to become ready"
 i=0
 until k3s kubectl get --raw /readyz >/dev/null 2>&1; do
@@ -214,10 +214,10 @@ func joinScript(j JoinInfo) string {
 	}
 	b.WriteString(`tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
-echo "downloading the k3s installer from get.k3s.io"
-if command -v curl >/dev/null 2>&1; then curl -sfL https://get.k3s.io -o "$tmp"; else wget -qO "$tmp" https://get.k3s.io; fi
+echo "downloading the pinned k3s installer (` + k3sInstallerTag + `)"
+if command -v curl >/dev/null 2>&1; then curl -sfL ` + k3sInstallerURL + ` -o "$tmp"; else wget -qO "$tmp" ` + k3sInstallerURL + `; fi
 [ -s "$tmp" ] || { echo "ERROR: couldn't download the k3s installer"; exit 1; }
-sh "$tmp" agent
+` + verifySHA256Snippet(`"$tmp"`, k3sInstallerSHA256, "k3s installer") + `sh "$tmp" agent
 if command -v systemctl >/dev/null 2>&1; then
   if ! systemctl is-active --quiet k3s-agent; then
     echo "ERROR: the k3s-agent service isn't running; recent log:"
@@ -264,3 +264,14 @@ echo "reset complete — this machine can be set up again from scratch"
 func (K3s) Reset(ctx context.Context, node Runner, log LogFunc) error {
 	return node.Run(ctx, k3sReset, log)
 }
+
+// The k3s installer is not fetched from get.k3s.io (a moving target that whoever controls the name — or a
+// network on the way — could change under us) but from a tagged revision of k3s's own repository, and it is
+// run only if its sha256 is the one pinned here. This pins the *script*; the script itself verifies the k3s
+// binary it downloads against the release's published checksums. To update: fetch install.sh at the new tag,
+// compute `sha256sum`, change both constants together (TestK3sInstallerIsPinned fails if either floats).
+const (
+	k3sInstallerTag    = "v1.37.3+k3s1"
+	k3sInstallerURL    = "https://raw.githubusercontent.com/k3s-io/k3s/v1.37.3%2Bk3s1/install.sh"
+	k3sInstallerSHA256 = "ed01f89fd977bf20ac1516bbebf8370bf3ddbaa55dac8aba610956a4c78cc00b"
+)
