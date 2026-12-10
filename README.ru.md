@@ -38,7 +38,7 @@ Vinaire — веб-интерфейс для Kubernetes, сделанный с �
 На любом кластере, где есть `kubectl` и [Helm](https://helm.sh/docs/intro/install/):
 
 ```bash
-helm upgrade --install vinaire oci://ghcr.io/f1nn17/charts/vinaire --version 1.4.2 \
+helm upgrade --install vinaire oci://ghcr.io/f1nn17/charts/vinaire --version 1.5.0 \
   --namespace vinaire --create-namespace
 
 kubectl -n vinaire port-forward svc/vinaire 8080:8080      # затем откройте http://localhost:8080
@@ -53,7 +53,7 @@ HTTPS и OIDC — в разделе [Установка](#установка-hel
 Проверить перед запуском:
 
 ```bash
-cosign verify ghcr.io/f1nn17/vinaire:1.4.2 \
+cosign verify ghcr.io/f1nn17/vinaire:1.5.0 \
   --certificate-identity-regexp 'https://github.com/F1nn17/Vinaire/\.github/workflows/release\.yml@.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -455,6 +455,17 @@ trustedProxies:
 значений чарта по умолчанию и никогда не заменяет заданное вами. Обновление до **1.3.0** с ним падало с
 `nil pointer evaluating interface {}.create` — для этого одного шага используйте `--reset-then-reuse-values` (или
 передайте файл значений через `-f`). CI проверяет релизы, обновляя прежние с `--reuse-values`.
+
+**Обновление до 1.5.0 — шесть вещей, которые нужно проверить** (полный список — в [журнале изменений](./CHANGELOG.md)). (1) За ingress или обратным
+прокси вход по токену теперь требует защищённого канала, как и другие маршруты с учётными данными: укажите свой прокси в `trustedProxies` (или
+завершайте TLS в самом Vinaire), иначе вход отвечает `400`. (2) Кластер, добавленный **без CA-сертификата**, теперь проверяется по системным
+корням: с самоподписанным сертификатом он перестанет подключаться, пока вы не добавите CA (или, на одноразовой установке, не зададите
+`CLUSTER_ALLOW_INSECURE_TLS=true` через `extraEnv`). (3) Если вы задавали `PROMETHEUS_URL` / `ALERTMANAGER_URL`, людям нужно право `get` на
+`metrics.vinaire.io` — оно есть в ролях чарта `-viewer` и `-reader`, в собственной роли нужно добавить правило. (4) Роль чарта `-rbac-admin`
+теперь может выдавать (`bind`) только `-reader` и `-viewer`; `-installer` / `-admin` выдавайте через `kubectl` (выдача их на весь кластер равна
+cluster-admin). (5) Бэкенд по умолчанию принимает запросы браузера только со своего адреса (`CORS_ALLOWED_ORIGINS` пуст); при разработке он
+задаётся сам. (6) Сеанс теперь принадлежит кластеру, принявшему его токен, а терминал закрывается после 15 минут без ввода или 4 часов
+(`EXEC_IDLE_TIMEOUT`, `EXEC_MAX_LIFETIME`; `0` отключает предел). Для нескольких реплик см. `charts/vinaire/examples/values-enterprise.yaml`.
 
 **Обновление до 1.4.2 — делать ничего не нужно.** Значения по умолчанию не менялись. Если у вас больше одной реплики
 (`sessions.store: secret`), можно задать `sessions.staleLimit` (см. выше): реплика, отрезанная от API Kubernetes, тогда отказывает

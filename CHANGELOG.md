@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-10
+
 ### Security
 - **A session's token is no longer shown to another cluster (Phase 115).** The token is checked only on the cluster that accepted it at
   sign-in; with several clusters registered, `X-Cluster` naming another one used to send it there. Now such a request is refused (`403`,
