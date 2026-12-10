@@ -176,8 +176,8 @@ if [ "$fails" -eq 0 ]; then
 else
   echo "$fails check(s) failed"
   # the cluster is deleted right after, and the logs are the only way to see why a pod behaved differently (they carry no secrets)
-  for p in $(pods) $(kubectl -n "$NS" get pods -l app.kubernetes.io/instance="$REL" -o name 2>/dev/null | sed 's#pod/##' | sort -u); do
+  for p in $(pods); do
     printf '\n---- logs of %s (last 60 lines)\n' "$p"; kubectl -n "$NS" logs "$p" --tail=60 2>&1 | cut -c1-300
-  done | awk '!seen[$0]++ || /^----/'
+  done
 fi
 exit "$fails"
