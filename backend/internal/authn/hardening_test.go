@@ -289,7 +289,7 @@ func TestACreateThatCouldNotBeSavedIsNotRemembered(t *testing.T) {
 	fast(t)
 	kv := newFakeKV()
 	s := NewSharedStore(kv, fakeSealer{})
-	kv.fail = true
+	kv.setFail(true)
 	sess := liveSession(1)
 	if err := s.Create(sess); !errors.Is(err, ErrStoreUnavailable) {
 		t.Fatalf("store down: %v", err)

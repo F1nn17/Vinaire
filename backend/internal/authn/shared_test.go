@@ -26,6 +26,12 @@ type fakeKV struct {
 	putCalls int
 }
 
+func (f *fakeKV) setFail(v bool) {
+	f.mu.Lock()
+	f.fail = v
+	f.mu.Unlock()
+}
+
 func newFakeKV() *fakeKV { return &fakeKV{data: map[string][]byte{}} }
 
 func (f *fakeKV) Snapshot(context.Context) (map[string][]byte, error) {
@@ -179,7 +185,7 @@ func TestSharedStoreExpiryCapAndFailures(t *testing.T) {
 	if err := s.Create(&Session{ID: NewSessionID(), K8sToken: "t", ExpiresAt: time.Now().Add(time.Hour)}); !errors.Is(err, ErrTooManySessions) {
 		t.Errorf("past the cap: %v", err)
 	}
-	kv.fail = true
+	kv.setFail(true)
 	if err := s.Create(&Session{ID: NewSessionID(), K8sToken: "t", ExpiresAt: time.Now().Add(time.Hour)}); !errors.Is(err, ErrTooManySessions) && !errors.Is(err, ErrStoreUnavailable) {
 		t.Errorf("store down: %v", err)
 	}
@@ -191,7 +197,7 @@ func TestStoreDownKeepsTheLastView(t *testing.T) {
 	s := NewSharedStore(kv, fakeSealer{})
 	id := NewSessionID()
 	_ = s.Create(&Session{ID: id, K8sToken: "t", ExpiresAt: time.Now().Add(time.Hour)})
-	kv.fail = true
+	kv.setFail(true)
 	if _, ok := s.Get(id); !ok {
 		t.Error("a store outage logged everyone out")
 	}
@@ -214,7 +220,7 @@ func TestStaleLimitFailsClosedDuringAnOutageAndRecovers(t *testing.T) {
 	if _, ok := s.Get(id); !ok {
 		t.Fatal("a healthy store must admit the session")
 	}
-	kv.fail = true
+	kv.setFail(true)
 	time.Sleep(40 * time.Millisecond)
 	if _, ok := s.Get(id); !ok {
 		t.Error("an outage shorter than the limit must keep the last view")
@@ -223,7 +229,7 @@ func TestStaleLimitFailsClosedDuringAnOutageAndRecovers(t *testing.T) {
 	if _, ok := s.Get(id); ok {
 		t.Fatal("an outage longer than the limit must refuse the session (fail closed)")
 	}
-	kv.fail = false
+	kv.setFail(false)
 	deadline := time.Now().Add(2 * time.Second) // the retry runs in the background
 	for {
 		if _, ok := s.Get(id); ok {
