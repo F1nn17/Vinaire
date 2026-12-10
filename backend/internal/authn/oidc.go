@@ -207,12 +207,13 @@ func (m *Manager) HandleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		Issuer:         idToken.Issuer,
 		TokenExpiresAt: tokenExpiry,
 		ValidatedAt:    time.Now(),
+		Cluster:        m.loginCluster(),
 	}
 	if renewable {
 		sess.RefreshToken = token.RefreshToken
 	}
-	if err := m.Sessions.Create(sess); err != nil {
-		respondError(w, http.StatusServiceUnavailable, "the server can't take more logins right now")
+	if err := m.create(sess); err != nil {
+		respondSessionStoreError(w, err)
 		return
 	}
 	m.setSessionCookie(w, sess.ID, expiry)

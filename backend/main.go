@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -92,6 +93,20 @@ func main() {
 	if auth.Mode == authn.ModeToken {
 		// a pasted token must be accepted by the cluster before it gets a session
 		auth.ValidateToken = tokenValidator(registry)
+		auth.ResolveUsername = tokenUsername(registry)
+	}
+	if auth.Mode != authn.ModeDisabled {
+		// a session's credential is accepted by the cluster that validated it, and is not sent to any other registered cluster
+		auth.LoginCluster = func() string {
+			if d := registry.Default(); d != nil {
+				return d.Name
+			}
+			return ""
+		}
+		// SESSION_TOKEN_ALL_CLUSTERS=true: the identity is valid on every registered cluster (for example an OIDC ID token
+		// that all their API servers trust), so the credential may be presented to all of them. Off by default.
+		auth.TokenAcrossClusters = os.Getenv("SESSION_TOKEN_ALL_CLUSTERS") == "true"
+		auth.AllowInsecureLogin = os.Getenv("PROVISION_ALLOW_INSECURE") == "true"
 	}
 	slog.Info("auth provider initialized", "mode", auth.Mode)
 
@@ -172,7 +187,16 @@ func main() {
 	if gitops.AllowInsecureGit {
 		devGit = netguard.Client(netguard.Options{AllowLoopback: true, Timeout: 2 * time.Minute})
 	}
-	gitops.InstallTransport(netguard.Client(netguard.Options{Timeout: 2 * time.Minute}), devGit)
+	gitMax := gitops.DefaultMaxCloneBytes
+	if v := os.Getenv("GITOPS_MAX_CLONE_BYTES"); v != "" {
+		n, perr := strconv.ParseInt(v, 10, 64)
+		if perr != nil || n <= 0 {
+			slog.Error("GITOPS_MAX_CLONE_BYTES must be a positive number of bytes", "value", v)
+			os.Exit(1)
+		}
+		gitMax = n
+	}
+	gitops.InstallTransportLimited(netguard.Client(netguard.Options{Timeout: 2 * time.Minute}), devGit, gitMax)
 	workloadsHandler.AuthDocs = gitopsDocs
 	// Roadmap Phase 80: people who sign in through Keycloak can be given a ServiceAccount of their own, in one
 	// namespace, using Vinaire's own in-cluster identity (the chart grants a Role there and nowhere else).

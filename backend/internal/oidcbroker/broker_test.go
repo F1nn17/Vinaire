@@ -46,13 +46,17 @@ func TestFirstSignInCreatesAnAccountWithNoRightsAndATokenForIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tok.Token != "tok-oidc-shiraku" || tok.KubernetesUser != "system:serviceaccount:vinaire-users:oidc-shiraku" {
+	want := NewAccountName("Shiraku", testIssuer, "6f1c-uuid", 6)
+	if !strings.HasPrefix(want, "oidc-shiraku-") || len(want) != len("oidc-shiraku-")+6 {
+		t.Fatalf("a new account carries a short hash of issuer and subject: %s", want)
+	}
+	if tok.Token != "tok-"+want || tok.KubernetesUser != "system:serviceaccount:vinaire-users:"+want {
 		t.Errorf("unexpected token: %+v", tok)
 	}
 	if d := time.Until(tok.Expiry); d < 59*time.Minute || d > time.Hour {
 		t.Errorf("expiry in %s, want about an hour", d)
 	}
-	sa, err := cs.CoreV1().ServiceAccounts(ns).Get(context.Background(), "oidc-shiraku", metav1.GetOptions{})
+	sa, err := cs.CoreV1().ServiceAccounts(ns).Get(context.Background(), want, metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +69,7 @@ func TestFirstSignInCreatesAnAccountWithNoRightsAndATokenForIt(t *testing.T) {
 			t.Errorf("created a %s", a.GetResource().Resource)
 		}
 	}
-	if strings.Join(*events, ",") != "oidc-user-provisioned:oidc-shiraku,oidc-token-issued:oidc-shiraku" {
+	if strings.Join(*events, ",") != "oidc-user-provisioned:"+want+",oidc-token-issued:"+want {
 		t.Errorf("audit: %v", *events)
 	}
 }
@@ -73,11 +77,12 @@ func TestFirstSignInCreatesAnAccountWithNoRightsAndATokenForIt(t *testing.T) {
 func TestSecondSignInReusesTheAccountEvenIfTheUsernameChanged(t *testing.T) {
 	b, cs, events := newBroker(t)
 	ctx := context.Background()
-	if _, err := b.TokenFor(ctx, authn.Identity{Issuer: testIssuer, Subject: "sub-1", Username: "alice"}); err != nil {
+	first, err := b.TokenFor(ctx, authn.Identity{Issuer: testIssuer, Subject: "sub-1", Username: "alice"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	tok, err := b.TokenFor(ctx, authn.Identity{Issuer: testIssuer, Subject: "sub-1", Username: "alice.renamed"})
-	if err != nil || tok.KubernetesUser != "system:serviceaccount:vinaire-users:oidc-alice" {
+	if err != nil || tok.KubernetesUser != first.KubernetesUser {
 		t.Fatalf("the same subject must keep its account: %+v %v", tok, err)
 	}
 	list, _ := cs.CoreV1().ServiceAccounts(ns).List(ctx, metav1.ListOptions{})
@@ -107,16 +112,17 @@ func TestTwoPeopleWithTheSameUsernameGetDifferentAccounts(t *testing.T) {
 
 // An account that was not made for this subject — by hand, by another tool — is never adopted.
 func TestAnAccountOfTheSameNameThatIsNotOursIsNeverTakenOver(t *testing.T) {
-	existing := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "oidc-carol", Namespace: ns}}
+	taken := NewAccountName("carol", testIssuer, "sub-c", 6)
+	existing := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: taken, Namespace: ns}}
 	b, _, _ := newBroker(t, existing)
 	tok, err := b.TokenFor(context.Background(), authn.Identity{Issuer: testIssuer, Subject: "sub-c", Username: "carol"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tok.KubernetesUser == "system:serviceaccount:vinaire-users:oidc-carol" {
+	if tok.KubernetesUser == "system:serviceaccount:vinaire-users:"+taken {
 		t.Fatal("took over an account it did not make")
 	}
-	if !strings.HasPrefix(tok.KubernetesUser, "system:serviceaccount:vinaire-users:oidc-carol-") {
+	if !strings.HasPrefix(tok.KubernetesUser, "system:serviceaccount:vinaire-users:"+NewAccountName("carol", testIssuer, "sub-c", 12)) {
 		t.Errorf("want a suffixed name, got %s", tok.KubernetesUser)
 	}
 }
@@ -165,6 +171,11 @@ func FuzzAccountName(f *testing.F) {
 		n := AccountName(username, subject)
 		if len(n) > 63 || !dnsLabel.MatchString(n) || !strings.HasPrefix(n, "oidc-") || !nameRe.MatchString(n) {
 			t.Fatalf("AccountName(%q) = %q is not a safe name", username, n)
+		}
+		for _, hl := range []int{6, 12} {
+			if n := NewAccountName(username, testIssuer, subject, hl); len(n) > 63 || !dnsLabel.MatchString(n) || !nameRe.MatchString(n) {
+				t.Fatalf("NewAccountName(%q) = %q is not a safe name", username, n)
+			}
 		}
 	})
 }
@@ -333,12 +344,12 @@ func TestRenewalMintsForAnExistingAccountAndNeverCreatesOne(t *testing.T) {
 	if d := time.Until(again.Expiry); d < 29*time.Minute || d > 30*time.Minute {
 		t.Errorf("asked for 30 minutes, got %s", d)
 	}
-	if !strings.Contains(strings.Join(*events, ","), "oidc-token-renewed:oidc-renewer") {
+	if !strings.Contains(strings.Join(*events, ","), "oidc-token-renewed:"+strings.TrimPrefix(first.KubernetesUser, "system:serviceaccount:vinaire-users:")) {
 		t.Errorf("a renewal must be audited: %v", *events)
 	}
 
 	// the account is deleted (the way to cut a person off): renewal must not bring it back
-	if err := cs.CoreV1().ServiceAccounts(ns).Delete(ctx, "oidc-renewer", metav1.DeleteOptions{}); err != nil {
+	if err := cs.CoreV1().ServiceAccounts(ns).Delete(ctx, strings.TrimPrefix(first.KubernetesUser, "system:serviceaccount:vinaire-users:"), metav1.DeleteOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.RenewToken(ctx, id); !errors.Is(err, authn.ErrAccountGone) {
@@ -378,5 +389,37 @@ func TestRequestedLifetimeIsClampedToWhatKubernetesAccepts(t *testing.T) {
 	b.TTL = 5 * time.Hour
 	if got := b.ttlFor(authn.Identity{}); got != 5*time.Hour {
 		t.Errorf("no request should mean the broker's own lifetime, got %s", got)
+	}
+}
+
+// A RoleBinding written for "oidc-alice" must not apply to a different person later called alice: a new account's name
+// carries the identity's hash, and the hash differs for every issuer+subject.
+func TestNewAccountNamesCarryTheIdentityHashSoARecreatedNameNeverMatchesOldBindings(t *testing.T) {
+	a := NewAccountName("alice", testIssuer, "sub-1", 6)
+	b := NewAccountName("alice", testIssuer, "sub-2", 6)
+	c := NewAccountName("alice", "https://other/realms/x", "sub-1", 6)
+	if a == b || a == c || a == "oidc-alice" || a == AccountName("alice", "sub-1") {
+		t.Fatalf("names must differ by identity and never be the bare username: %s %s %s", a, b, c)
+	}
+	for _, long := range []string{strings.Repeat("x", 500), "", "!!!", "Ünï-çode"} {
+		n := NewAccountName(long, testIssuer, "sub-1", 12)
+		if len(n) > 63 || !nameRe.MatchString(n) || !dnsLabel.MatchString(n) {
+			t.Errorf("unsafe name %q for %q", n, long)
+		}
+	}
+}
+
+// Accounts made before the hash was added are found by their labels and keep their names (and their RoleBindings).
+func TestAnExistingAccountKeepsItsOldName(t *testing.T) {
+	old := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "oidc-dave", Namespace: ns,
+		Labels: map[string]string{LabelSubject: IdentityLabel(testIssuer, "sub-dave"), LabelManagedBy: "vinaire"}}}
+	b, cs, _ := newBroker(t, old)
+	tok, err := b.TokenFor(context.Background(), authn.Identity{Issuer: testIssuer, Subject: "sub-dave", Username: "dave"})
+	if err != nil || tok.KubernetesUser != "system:serviceaccount:vinaire-users:oidc-dave" {
+		t.Fatalf("an existing account must be reused under its old name: %+v %v", tok, err)
+	}
+	list, _ := cs.CoreV1().ServiceAccounts(ns).List(context.Background(), metav1.ListOptions{})
+	if len(list.Items) != 1 {
+		t.Fatalf("a second account was created: %d", len(list.Items))
 	}
 }

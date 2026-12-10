@@ -128,7 +128,12 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := entry.RESTConfig
 	if h.Auth.Mode != authn.ModeDisabled {
-		cfg = entry.RESTConfigForToken(sess.K8sToken)
+		token, err := h.Auth.TokenForCluster(sess, entry.Name)
+		if err != nil {
+			http.Error(w, "this session is signed in to another cluster — sign in to this cluster to use it", http.StatusForbidden)
+			return
+		}
+		cfg = entry.RESTConfigForToken(token)
 	}
 	clientset, err := kubernetes.NewForConfig(cfg)
 	if err != nil {

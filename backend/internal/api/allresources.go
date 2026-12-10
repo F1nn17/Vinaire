@@ -332,16 +332,7 @@ func getObject(ctx context.Context, dyn dynamic.Interface, gvr schema.GroupVersi
 // metadata kept intact so the editor can show and update it.
 func redactedYAML(obj *unstructured.Unstructured) string {
 	c := obj.DeepCopy()
-	if c.GetKind() == "Secret" && c.GroupVersionKind().Group == "" {
-		for _, field := range []string{"data", "stringData"} {
-			if m, found, _ := unstructured.NestedMap(c.Object, field); found {
-				for k := range m {
-					m[k] = "<redacted>"
-				}
-				_ = unstructured.SetNestedMap(c.Object, m, field)
-			}
-		}
-	}
+	redactSecret(c)
 	return marshalYAML(c.Object)
 }
 

@@ -66,6 +66,17 @@ type Manager struct {
 	// ValidateToken, when set, is asked about every pasted token before a session
 	// is created (token mode).
 	ValidateToken TokenValidator
+	// ResolveUsername, when set, tells who a pasted token is (the cluster's own name for it, e.g.
+	// system:serviceaccount:ns:name); best effort, "" when unknown. It is what the audit trail names.
+	ResolveUsername func(ctx context.Context, token string) string
+	// LoginCluster names the cluster that validates a login (the registry's default); a session is bound to it
+	// (see TokenForCluster). TokenAcrossClusters lifts that for deployments whose identity is valid on every cluster.
+	LoginCluster        func() string
+	TokenAcrossClusters bool
+	// AllowInsecureLogin accepts a pasted token over plain http (PROVISION_ALLOW_INSECURE; development only).
+	AllowInsecureLogin bool
+	// MaxSessionsPerIdentity: sessions one identity may hold at once (0: defaultMaxSessionsPerIdentity).
+	MaxSessionsPerIdentity int
 	// MaxSessionTTL caps a session's life however long the token it holds lives
 	// (a ServiceAccount token can be valid for a year).
 	MaxSessionTTL time.Duration
@@ -327,6 +338,12 @@ func (m *Manager) HandleTokenLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// a pasted token is a password: never over plain http (same rule as every other credential-taking route)
+	if !m.SecureTransport(r) {
+		respondError(w, http.StatusBadRequest, "a token may only be sent over HTTPS — open Vinaire through a TLS URL (or set PROVISION_ALLOW_INSECURE=true for local development)")
+		return
+	}
+
 	var req tokenLoginRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil || strings.TrimSpace(req.Token) == "" {
 		respondError(w, http.StatusBadRequest, `request body must be {"token": "<service account token>"}`)
@@ -354,7 +371,11 @@ func (m *Manager) HandleTokenLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	m.limiter.success(ip, tkey)
+	if ok, wait := m.limiter.recordSuccess(ip, tkey); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		respondError(w, http.StatusTooManyRequests, "too many logins — try again in a little while")
+		return
+	}
 
 	expiry, err := tokenExpiry(req.Token)
 	if err != nil {
@@ -366,9 +387,10 @@ func (m *Manager) HandleTokenLogin(w http.ResponseWriter, r *http.Request) {
 	if old, err := r.Cookie(sessionCookie); err == nil {
 		m.Sessions.Delete(old.Value)
 	}
-	sess := &Session{ID: NewSessionID(), K8sToken: req.Token, ExpiresAt: expiry}
-	if err := m.Sessions.Create(sess); err != nil {
-		respondError(w, http.StatusServiceUnavailable, "the server can't take more logins right now")
+	sess := &Session{ID: NewSessionID(), K8sToken: req.Token, ExpiresAt: expiry, Cluster: m.loginCluster(),
+		Username: m.usernameFor(r.Context(), req.Token)}
+	if err := m.create(sess); err != nil {
+		respondSessionStoreError(w, err)
 		return
 	}
 	m.setSessionCookie(w, sess.ID, expiry)

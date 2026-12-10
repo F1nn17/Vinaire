@@ -183,9 +183,15 @@ rules:
 # ClusterRoleBindings, and ask "may X do Y?" (SubjectAccessReview). Vinaire never
 # creates or edits Roles/ClusterRoles — it only hands out ones that exist. Even with
 # this role Kubernetes' escalation check applies: you can bind a role only if you
-# hold everything it grants OR have `bind` on it; this role grants `bind` for exactly
-# this chart's own roles, so an administrator can hand those out without being
-# cluster-admin. Bind it IN ADDITION to -viewer. Not bound to anyone by default.
+# hold everything it grants OR have `bind` on it. This role grants `bind` for the
+# chart's -reader and -viewer roles ONLY: an administrator can hand out
+# "look only" and "work" without being cluster-admin, but cannot hand out -installer,
+# -node-admin, -lifecycle-admin, -rbac-admin or -admin through Vinaire: binding those
+# needs the caller to hold their rights already (or a `bind` rule of your own).
+# Do not add them back: a cluster-wide grant of -installer or -admin (creating any
+# namespaced kind, release Secrets, RoleBindings) is cluster-admin-equivalent, and
+# `bind` on -rbac-admin would let its holder bind that role to themselves and to others.
+# Bind this role IN ADDITION to -viewer. Not bound to anyone by default.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -193,7 +199,7 @@ metadata:
   labels:
     {{- include "vinaire.labels" . | nindent 4 }}
   annotations:
-    description: "Create/delete RoleBindings and ClusterRoleBindings and check what a subject may do. May bind this chart's own roles."
+    description: "Create/delete RoleBindings and ClusterRoleBindings and check what a subject may do. May bind only this chart's -reader and -viewer roles."
 rules:
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: [rolebindings, clusterrolebindings]
@@ -207,11 +213,6 @@ rules:
     resourceNames:
       - {{ include "vinaire.fullname" . }}-reader
       - {{ include "vinaire.fullname" . }}-viewer
-      - {{ include "vinaire.fullname" . }}-installer
-      - {{ include "vinaire.fullname" . }}-node-admin
-      - {{ include "vinaire.fullname" . }}-lifecycle-admin
-      - {{ include "vinaire.fullname" . }}-rbac-admin
-      - {{ include "vinaire.fullname" . }}-admin
   - apiGroups: ["authorization.k8s.io"]
     resources: [subjectaccessreviews]
     verbs: ["create"]

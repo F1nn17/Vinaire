@@ -57,13 +57,81 @@ var installOnce sync.Once
 // used to make Vinaire talk to its own loopback or to the cloud metadata
 // service. It is global to go-git and so is done once, at startup.
 func InstallTransport(guarded, loopbackDev *http.Client) {
+	InstallTransportLimited(guarded, loopbackDev, DefaultMaxCloneBytes)
+}
+
+// DefaultMaxCloneBytes caps one HTTP response of a git fetch (the pack is the
+// big one). A shallow clone of one commit of a manifests repository is far
+// smaller; the cap stops a hostile server from streaming into Vinaire's memory.
+const DefaultMaxCloneBytes int64 = 64 << 20
+
+// ErrCloneTooLarge is returned (wrapped) when a git server sends more than the cap.
+var ErrCloneTooLarge = errors.New("the repository is larger than the download limit (GITOPS_MAX_CLONE_BYTES); point the source at a smaller repository or raise the limit")
+
+// InstallTransportLimited is InstallTransport with an explicit cap in bytes per
+// response (<= 0 means DefaultMaxCloneBytes).
+func InstallTransportLimited(guarded, loopbackDev *http.Client, maxBytes int64) {
+	if maxBytes <= 0 {
+		maxBytes = DefaultMaxCloneBytes
+	}
 	installOnce.Do(func() {
-		client.InstallProtocol("https", githttp.NewClient(guarded))
+		client.InstallProtocol("https", githttp.NewClient(capClient(guarded, maxBytes)))
 		if loopbackDev != nil {
-			client.InstallProtocol("http", githttp.NewClient(loopbackDev))
+			client.InstallProtocol("http", githttp.NewClient(capClient(loopbackDev, maxBytes)))
 		}
 	})
 }
+
+func capClient(c *http.Client, max int64) *http.Client {
+	cp := *c
+	base := c.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	cp.Transport = &cappedTransport{base: base, max: max}
+	return &cp
+}
+
+type cappedTransport struct {
+	base http.RoundTripper
+	max  int64
+}
+
+func (t *cappedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := t.base.RoundTrip(r)
+	if err != nil || resp == nil || resp.Body == nil {
+		return resp, err
+	}
+	if resp.ContentLength > t.max {
+		resp.Body.Close()
+		return nil, ErrCloneTooLarge
+	}
+	resp.Body = &countingBody{rc: resp.Body, left: t.max}
+	return resp, nil
+}
+
+// countingBody fails the read that would pass the cap.
+type countingBody struct {
+	rc   io.ReadCloser
+	left int64
+}
+
+func (b *countingBody) Read(p []byte) (int, error) {
+	if b.left < 0 {
+		return 0, ErrCloneTooLarge
+	}
+	if int64(len(p)) > b.left+1 {
+		p = p[:b.left+1]
+	}
+	n, err := b.rc.Read(p)
+	b.left -= int64(n)
+	if b.left < 0 {
+		return 0, ErrCloneTooLarge
+	}
+	return n, err
+}
+
+func (b *countingBody) Close() error { return b.rc.Close() }
 
 func auth(src Source) transport.AuthMethod {
 	if !src.GitToken.IsSet() {
@@ -136,6 +204,8 @@ func friendlyGitError(err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, ErrCloneTooLarge) || strings.Contains(err.Error(), "download limit"):
+		return ErrCloneTooLarge
 	case errors.Is(err, transport.ErrAuthenticationRequired), errors.Is(err, transport.ErrAuthorizationFailed):
 		return errors.New("the repository needs a (valid) access token")
 	case errors.Is(err, transport.ErrRepositoryNotFound):

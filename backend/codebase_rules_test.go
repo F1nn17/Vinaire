@@ -68,7 +68,7 @@ func TestInsecureSkipVerifyOnlyWhereReviewed(t *testing.T) {
 	allowed := map[string]string{
 		"internal/api/portforward.go":   "pods serve self-signed certificates; the connection is a tunnel through the Kubernetes API, not the open network",
 		"internal/clusters/discover.go": "an identity probe of a local cluster: nothing is sent to it or trusted from it",
-		"internal/clusters/store.go":    "a cluster added without a CA certificate — the UI says so and asks (Phase 24)",
+		"internal/clusters/store.go":    "a cluster added without a CA certificate is verified against the system roots; verification is skipped only behind the operator's CLUSTER_ALLOW_INSECURE_TLS=true (TestStoredClusterWithoutCAIsVerified)",
 	}
 	for file, lines := range goSources(t) {
 		for n, l := range lines {
@@ -239,6 +239,37 @@ func TestWorkflowsInstallNothingUnpinned(t *testing.T) {
 				if r.re.MatchString(line) {
 					t.Errorf("%s:%d %s: %s", filepath.Base(f), i+1, r.why, code)
 				}
+			}
+		}
+	}
+}
+
+// Supply chain: every `uses:` of a workflow is pinned to a full commit SHA (a tag can be moved, a SHA cannot), and every workflow
+// declares top-level `permissions:` so a job gets only what it names (least privilege). Dependabot (github-actions) proposes the
+// bumps. A local action (`./...`) is the repository's own code and is exempt.
+func TestWorkflowActionsArePinnedByCommitAndLeastPrivilege(t *testing.T) {
+	files, err := filepath.Glob("../.github/workflows/*.yml")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no workflows found: %v", err)
+	}
+	uses := regexp.MustCompile(`^\s*(?:-\s*)?uses:\s*(\S+)`)
+	pinned := regexp.MustCompile(`^[^@\s]+@[0-9a-f]{40}$`)
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.ReplaceAll(string(b), "\r\n", "\n")
+		if !regexp.MustCompile(`(?m)^permissions:`).MatchString(text) {
+			t.Errorf("%s: no top-level permissions: block (least privilege)", filepath.Base(f))
+		}
+		for i, line := range strings.Split(text, "\n") {
+			m := uses.FindStringSubmatch(line)
+			if m == nil || strings.HasPrefix(m[1], "./") {
+				continue
+			}
+			if !pinned.MatchString(m[1]) {
+				t.Errorf("%s:%d action is not pinned to a commit SHA: %s", filepath.Base(f), i+1, strings.TrimSpace(line))
 			}
 		}
 	}

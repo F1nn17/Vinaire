@@ -120,3 +120,26 @@ func TestLabelSelectorSyntaxIsValidatedBeforeItIsSent(t *testing.T) {
 		}
 	}
 }
+
+func TestSecretLastAppliedAnnotationAndManagedFieldsDoNotLeak(t *testing.T) {
+	secret := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "v1", "kind": "Secret",
+		"metadata": map[string]any{
+			"name": "s", "namespace": "n",
+			"annotations":   map[string]any{lastAppliedAnnotation: `{"data":{"password":"aHVudGVyMg=="}}`, "keep": "me"},
+			"managedFields": []any{map[string]any{"manager": "kubectl", "fieldsV1": map[string]any{"f:data": map[string]any{"f:password": map[string]any{}}}}},
+		},
+		"data": map[string]any{"password": "aHVudGVyMg=="},
+	}}
+	for name, out := range map[string]string{"view": redactedYAML(secret), "diff": sanitizeForDiff(secret)} {
+		if strings.Contains(out, "aHVudGVyMg") || strings.Contains(out, "last-applied") || strings.Contains(out, "managedFields") {
+			t.Errorf("%s leaks:\n%s", name, out)
+		}
+		if !strings.Contains(out, "keep: me") {
+			t.Errorf("%s dropped an unrelated annotation:\n%s", name, out)
+		}
+	}
+	if _, ok := secret.GetAnnotations()[lastAppliedAnnotation]; !ok {
+		t.Error("redaction modified the original object")
+	}
+}

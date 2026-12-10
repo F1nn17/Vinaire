@@ -120,6 +120,9 @@ type Runner interface {
 type sshRunner struct {
 	client *ssh.Client
 	creds  Credentials
+
+	probeOnce    sync.Once
+	passwordless bool
 }
 
 // Dial opens an SSH connection that only proceeds if the server's host key
@@ -156,17 +159,32 @@ func Dial(ctx context.Context, address string, creds Credentials, pinnedFingerpr
 
 func (r *sshRunner) Close() error { return r.client.Close() }
 
-// command picks how the script gets root. A non-root user goes through sudo:
-// with a password login the password is fed to `sudo -S` on stdin (never as an
-// argument); with a key login sudo must be passwordless (`-n`).
-func (r *sshRunner) command() (cmd, stdinPrefix string) {
+// command picks how the script gets root. A non-root user goes through sudo. Whether sudo wants a password
+// is asked first (sudoPasswordless): if it doesn't, the password is never sent — otherwise `sudo -S` would
+// not read it and `sh -s` would take the password line for the first line of the script. When it does want
+// one (and the login was by password) the password is fed to `sudo -S` on stdin, never as an argument; with a
+// key login and a sudo that asks, `-n` fails with a clear message.
+func (r *sshRunner) command(passwordless bool) (cmd, stdinPrefix string) {
 	if r.creds.Username == "root" {
 		return "sh -s", ""
 	}
-	if r.creds.PrivateKey == "" && r.creds.Password != "" {
+	if !passwordless && r.creds.PrivateKey == "" && r.creds.Password != "" {
 		return "sudo -S -p '' sh -s", r.creds.Password.Reveal() + "\n"
 	}
 	return "sudo -n sh -s", ""
+}
+
+// sudoPasswordless runs `sudo -n true` once per connection: success means sudo needs no password.
+func (r *sshRunner) sudoPasswordless() bool {
+	r.probeOnce.Do(func() {
+		sess, err := r.client.NewSession()
+		if err != nil {
+			return
+		}
+		defer sess.Close()
+		r.passwordless = sess.Run("sudo -n true") == nil
+	})
+	return r.passwordless
 }
 
 // lineWriter turns a byte stream into lines.
@@ -217,7 +235,11 @@ func (r *sshRunner) exec(ctx context.Context, script string, stdout, stderr io.W
 	}
 	defer sess.Close()
 
-	cmd, prefix := r.command()
+	passwordless := false
+	if r.creds.Username != "root" {
+		passwordless = r.sudoPasswordless()
+	}
+	cmd, prefix := r.command(passwordless)
 	sess.Stdin = strings.NewReader(prefix + script)
 	sess.Stdout = stdout
 	sess.Stderr = stderr

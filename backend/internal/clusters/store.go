@@ -96,13 +96,17 @@ type DocStore interface {
 	SaveDoc(ctx context.Context, name string, plain []byte) error
 }
 
+// registryName binds the sealed list of clusters to its role (enc:v2 AAD), so a sealed document of the
+// store cannot be copied into the registry's place.
+const registryName = "clusters"
+
 func marshalList(c *Cipher, list []StoredCluster) ([]byte, error) {
 	data, err := json.Marshal(list)
 	if err != nil {
 		return nil, fmt.Errorf("marshal clusters: %w", err)
 	}
 	if c != nil {
-		data = c.Seal(data)
+		data = c.SealFor(data, registryName)
 	}
 	return data, nil
 }
@@ -118,7 +122,7 @@ func unmarshalList(c *Cipher, data []byte) (stored []StoredCluster, reseal bool,
 		return nil, false, errors.New("the stored clusters are encrypted but no key is available")
 	}
 	if c != nil {
-		if data, reseal, err = c.OpenReport(data); err != nil {
+		if data, reseal, err = c.OpenReportFor(data, registryName); err != nil {
 			return nil, false, err
 		}
 	}
@@ -283,7 +287,7 @@ func (s *SecretStore) LoadDoc(ctx context.Context, name string) ([]byte, error) 
 	if err != nil {
 		return nil, fmt.Errorf("get %s secret: %w", clustersSecretName, err)
 	}
-	plain, reseal, err := openDoc(s.cipher, secret.Data["doc-"+name])
+	plain, reseal, err := openDoc(s.cipher, secret.Data["doc-"+name], "doc-"+name)
 	if err == nil && reseal && s.cipher != nil && len(plain) > 0 {
 		if serr := s.SaveDoc(ctx, name, plain); serr != nil {
 			slog.Warn("cluster store: couldn't re-encrypt a document with the current key", "document", name, "error", serr)
@@ -295,13 +299,13 @@ func (s *SecretStore) LoadDoc(ctx context.Context, name string) ([]byte, error) 
 func (s *SecretStore) SaveDoc(ctx context.Context, name string, plain []byte) error {
 	data := plain
 	if s.cipher != nil {
-		data = s.cipher.Seal(plain)
+		data = s.cipher.SealFor(plain, "doc-"+name)
 	}
 	return s.putKey(ctx, "doc-"+name, data)
 }
 
 // openDoc unseals a stored document (nil in, nil out); reseal as for unmarshalList.
-func openDoc(c *Cipher, data []byte) (plain []byte, reseal bool, err error) {
+func openDoc(c *Cipher, data []byte, bound string) (plain []byte, reseal bool, err error) {
 	if len(data) == 0 {
 		return nil, false, nil
 	}
@@ -309,7 +313,7 @@ func openDoc(c *Cipher, data []byte) (plain []byte, reseal bool, err error) {
 		if c == nil {
 			return nil, false, errors.New("the stored document is encrypted but no key is available")
 		}
-		return c.OpenReport(data)
+		return c.OpenReportFor(data, bound)
 	}
 	return data, true, nil
 }
@@ -410,9 +414,8 @@ func (f *FileStore) Save(_ context.Context, list []StoredCluster) error {
 
 // EntryFromStored builds a live Entry from persisted details: a stored
 // kubeconfig (Phase 34) or a {server, token, caData} triple (Phase 24). An
-// empty CAData on the latter means Insecure (skip TLS verification) — a real,
-// visible tradeoff the frontend surfaces explicitly rather than silently
-// accepting.
+// empty CAData on the latter is verified against the system roots; it skips
+// verification only when the operator set CLUSTER_ALLOW_INSECURE_TLS=true.
 func EntryFromStored(sc StoredCluster) (*Entry, error) {
 	var restConfig *rest.Config
 	if sc.Kubeconfig != "" {
@@ -425,9 +428,13 @@ func EntryFromStored(sc StoredCluster) (*Entry, error) {
 		guardDial(restConfig)
 		if sc.CAData != "" {
 			restConfig.TLSClientConfig = rest.TLSClientConfig{CAData: []byte(sc.CAData)}
-		} else {
+		} else if InsecureTLSAllowed() {
+			// the operator's explicit, documented opt-out (CLUSTER_ALLOW_INSECURE_TLS=true): no CA means no verification
+			slog.Warn("cluster has no CA certificate and CLUSTER_ALLOW_INSECURE_TLS is set: its TLS certificate is NOT verified", "cluster", sc.Name)
 			restConfig.TLSClientConfig = rest.TLSClientConfig{Insecure: true}
 		}
+		// otherwise an empty CAData verifies the server against the system roots: a cluster with a self-signed
+		// certificate must be added with its CA, and a connection that can't be verified fails visibly
 	}
 	return newEntry(sc.Name, restConfig, sc.Type, true)
 }
@@ -474,7 +481,7 @@ func (f *FileStore) LoadDoc(ctx context.Context, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	plain, reseal, err := openDoc(f.cipher, data)
+	plain, reseal, err := openDoc(f.cipher, data, "doc-"+name)
 	if err == nil && reseal && len(plain) > 0 {
 		if serr := f.SaveDoc(ctx, name, plain); serr != nil {
 			slog.Warn("cluster store: couldn't re-encrypt a document with the current key", "document", name, "error", serr)
@@ -492,7 +499,7 @@ func (f *FileStore) SaveDoc(_ context.Context, name string, plain []byte) error 
 	if err := tmp.Chmod(0o600); err != nil && !errors.Is(err, os.ErrPermission) {
 		slog.Debug("doc store: chmod not supported", "error", err)
 	}
-	if _, err := tmp.Write(f.cipher.Seal(plain)); err != nil {
+	if _, err := tmp.Write(f.cipher.SealFor(plain, "doc-"+name)); err != nil {
 		tmp.Close()
 		return err
 	}
@@ -501,3 +508,7 @@ func (f *FileStore) SaveDoc(_ context.Context, name string, plain []byte) error 
 	}
 	return os.Rename(tmp.Name(), filepath.Join(f.dir, name+".enc"))
 }
+
+// InsecureTLSAllowed says whether the operator allowed clusters added without a CA certificate to be reached without
+// verifying their TLS certificate (CLUSTER_ALLOW_INSECURE_TLS=true; off by default, never for a real deployment).
+func InsecureTLSAllowed() bool { return os.Getenv("CLUSTER_ALLOW_INSECURE_TLS") == "true" }

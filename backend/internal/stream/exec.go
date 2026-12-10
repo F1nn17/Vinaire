@@ -53,6 +53,7 @@ type execControlMessage struct {
 // container, from where, for how long) — Roadmap Phase 36.
 func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins []string, audit AuditFunc) http.HandlerFunc {
 	upgrader := websocket.Upgrader{CheckOrigin: originChecker(allowedOrigins)}
+	idleLimit, maxLifetime := execLimits()
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		sess, ok := auth.Authenticate(r)
@@ -87,6 +88,13 @@ func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 			who = sess.OwnerKey()
 		}
 		started := time.Now()
+		var g *guard // set once the session runs; the end-of-session audit reads why it was closed
+		guardReason := func() string {
+			if g == nil {
+				return ""
+			}
+			return g.Reason()
+		}
 		detail := map[string]any{
 			"namespace": namespace, "container": container, "cluster": r.URL.Query().Get("cluster"), "remote_addr": r.RemoteAddr,
 		}
@@ -94,6 +102,9 @@ func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 			audit("exec", name, who, detail)
 			defer func() {
 				ended := map[string]any{"namespace": namespace, "container": container, "duration_s": int(time.Since(started).Seconds())}
+				if reason := guardReason(); reason != "" {
+					ended["closed_by"] = reason
+				}
 				audit("exec-ended", name, who, ended)
 			}()
 		}
@@ -118,13 +129,17 @@ func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 			return
 		}
 
-		ctx, cancel := context.WithCancel(r.Context())
+		// the terminal ends with the client, with the session (sign-out, revoke, expiry), after idleLimit without
+		// input and after maxLifetime in all
+		var ctx context.Context
+		ctx, g = newGuard(r.Context(), sessionAlive(auth, sess), idleLimit, maxLifetime)
+		cancel := g.cancel
 		defer cancel()
 
 		stdin := &wsStdin{ctx: ctx, msgs: make(chan []byte, 16)}
 		sizeQueue := &wsTerminalSizeQueue{sizes: make(chan remotecommand.TerminalSize, 4)}
 
-		go readClientMessages(ctx, cancel, conn, stdin.msgs, sizeQueue.sizes)
+		go readClientMessages(ctx, cancel, conn, stdin.msgs, sizeQueue.sizes, g.Touch)
 
 		out := &wsWriter{conn: conn}
 		err = executor.StreamWithContext(ctx, remotecommand.StreamOptions{
@@ -134,7 +149,9 @@ func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 			Tty:               true,
 			TerminalSizeQueue: sizeQueue,
 		})
-		if err != nil && ctx.Err() == nil {
+		if reason := g.Reason(); reason != "" {
+			_ = out.writeText("\r\n[session closed: " + reason + "]\r\n")
+		} else if err != nil && ctx.Err() == nil {
 			slog.Warn("exec: session ended", "namespace", namespace, "name", name, "container", container, "error", err)
 			_ = out.writeText("\r\n[session ended: " + err.Error() + "]\r\n")
 		}
@@ -144,7 +161,7 @@ func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 // readClientMessages decodes stdin/resize control messages from the client
 // until it disconnects, then cancels ctx so the exec session tears down
 // promptly instead of hanging on a dead connection.
-func readClientMessages(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, stdin chan<- []byte, sizes chan<- remotecommand.TerminalSize) {
+func readClientMessages(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, stdin chan<- []byte, sizes chan<- remotecommand.TerminalSize, touch func()) {
 	defer cancel()
 	defer close(stdin)
 	defer close(sizes)
@@ -162,6 +179,7 @@ func readClientMessages(ctx context.Context, cancel context.CancelFunc, conn *we
 
 		switch msg.Type {
 		case "stdin":
+			touch()
 			select {
 			case stdin <- []byte(msg.Data):
 			case <-ctx.Done():

@@ -2,7 +2,6 @@ package stream
 
 import (
 	"bufio"
-	"context"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -64,7 +63,9 @@ func ServeLogs(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 		}
 		defer conn.Close()
 
-		ctx, cancel := context.WithCancel(r.Context())
+		// ends with the client and with the session (sign-out, revoke, expiry)
+		ctx, g := newGuard(r.Context(), sessionAlive(auth, sess), 0, 0)
+		cancel := g.cancel
 		defer cancel()
 
 		// Cancel the log stream promptly once the client disconnects.

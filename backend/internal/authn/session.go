@@ -49,6 +49,9 @@ type Session struct {
 	// OIDC login: system:serviceaccount:<ns>:<name>); empty otherwise. Not a secret.
 	KubernetesUser string
 	ExpiresAt      time.Time
+	// Cluster is the registry name of the cluster whose API accepted this credential at sign-in; the token is not
+	// presented to any other cluster (Manager.TokenForCluster). Empty: not recorded.
+	Cluster string
 
 	// What renewal needs (Roadmap Phase 84) — empty for a pasted token. RefreshToken is a secret like K8sToken:
 	// kept in memory, or sealed in the shared store; never listed, logged or sent to the browser.

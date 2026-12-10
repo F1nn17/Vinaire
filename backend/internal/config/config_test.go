@@ -59,3 +59,14 @@ func TestStaleLimitIsParsedStrictly(t *testing.T) {
 		t.Errorf("Load must report the bad value: %+v", c.SessionStaleLimitErr)
 	}
 }
+
+func TestCORSDefaultsToSameOriginOnly(t *testing.T) {
+	t.Setenv(envCORSAllowedOrigin, "")
+	if got := Load().CORSAllowedOrigins; len(got) != 0 {
+		t.Errorf("no CORS_ALLOWED_ORIGINS must mean same origin only, got %v", got)
+	}
+	t.Setenv(envCORSAllowedOrigin, "https://ui.example.com")
+	if got := Load().CORSAllowedOrigins; len(got) != 1 || got[0] != "https://ui.example.com" {
+		t.Errorf("explicit value lost: %v", got)
+	}
+}

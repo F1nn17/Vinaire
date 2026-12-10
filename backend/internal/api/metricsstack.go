@@ -182,6 +182,9 @@ type promFetch func(ctx context.Context, path string, params url.Values) ([]byte
 // there is nothing to query.
 func (h *Handler) prometheusFetcher(ctx context.Context, cluster string, cs kubernetes.Interface) (promFetch, string) {
 	if h.PrometheusURL != "" {
+		if reason := fixedUpstreamRefusal(ctx, cs, "Prometheus"); reason != "" {
+			return nil, reason
+		}
 		return func(ctx context.Context, path string, params url.Values) ([]byte, error) {
 			return fetchUpstream(ctx, h.PrometheusURL, path, params)
 		}, ""
@@ -218,6 +221,9 @@ func proxyFetch(cs kubernetes.Interface, loc *PrometheusLocation, what string) p
 // ALERTMANAGER_URL if the operator set it, else the Alertmanager found in the cluster.
 func (h *Handler) alertmanagerFetcher(ctx context.Context, cs kubernetes.Interface) (promFetch, string) {
 	if h.AlertmanagerURL != "" {
+		if reason := fixedUpstreamRefusal(ctx, cs, "Alertmanager"); reason != "" {
+			return nil, reason
+		}
 		return func(ctx context.Context, path string, params url.Values) ([]byte, error) {
 			return fetchUpstream(ctx, h.AlertmanagerURL, path, params)
 		}, ""
@@ -230,6 +236,25 @@ func (h *Handler) alertmanagerFetcher(ctx context.Context, cs kubernetes.Interfa
 		return nil, "no Alertmanager in this cluster — install the metrics stack with Alertmanager (Metrics stack page) or set ALERTMANAGER_URL"
 	}
 	return proxyFetch(cs, loc, "Alertmanager"), ""
+}
+
+// MetricsRight is the virtual resource (group vinaire.io) a caller needs `get` on to read through an
+// operator-configured PROMETHEUS_URL / ALERTMANAGER_URL. That upstream is reached with Vinaire's identity
+// and knows nothing about the caller, so without this check anyone signed in could read every namespace's
+// metrics and alerts; the in-cluster path needs no such name because the API server checks services/proxy.
+const MetricsRight = "metrics"
+
+// fixedUpstreamRefusal returns "" when the caller may use the fixed upstream, else the reason (the
+// handlers show it as "unavailable", like a missing services/proxy grant on the in-cluster path).
+func fixedUpstreamRefusal(ctx context.Context, cs kubernetes.Interface, what string) string {
+	allowed, err := callerCan(ctx, cs, "get", "vinaire.io", MetricsRight, "", "", "")
+	if err != nil {
+		return "couldn't check whether you may read " + what + ": " + statusMessage(err)
+	}
+	if !allowed {
+		return fmt.Sprintf("You don't have permission to read %s through Vinaire's configured address — it needs `get` on %s.vinaire.io (the chart's -viewer and -reader roles grant it).", what, MetricsRight)
+	}
+	return ""
 }
 
 // promErrorReason explains why Prometheus couldn't be reached. The common case is

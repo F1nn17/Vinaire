@@ -78,7 +78,8 @@ func TestBrokerWorksWithTheChartsRoleAndNothingMore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := "system:serviceaccount:" + brokerUsersNS + ":oidc-shiraku"
+		// a new account is named oidc-<user>-<hash of issuer+subject>, so a recreated name never matches old bindings
+		want := "system:serviceaccount:" + brokerUsersNS + ":" + oidcbroker.NewAccountName("Shiraku", brokerIssuer, "11111111-aaaa", 6)
 		if tok.KubernetesUser != want {
 			t.Fatalf("got %s, want %s", tok.KubernetesUser, want)
 		}
@@ -101,8 +102,8 @@ func TestBrokerWorksWithTheChartsRoleAndNothingMore(t *testing.T) {
 
 	t.Run("the same person gets the same account again", func(t *testing.T) {
 		tok, err := b.TokenFor(ctx, authn.Identity{Issuer: brokerIssuer, Subject: "11111111-aaaa", Username: "renamed"})
-		if err != nil || !strings.HasSuffix(tok.KubernetesUser, ":oidc-shiraku") {
-			t.Fatalf("%+v %v", tok, err)
+		if want := "system:serviceaccount:" + brokerUsersNS + ":" + oidcbroker.NewAccountName("Shiraku", brokerIssuer, "11111111-aaaa", 6); err != nil || tok.KubernetesUser != want {
+			t.Fatalf("%+v %v (want %s)", tok, err, want)
 		}
 	})
 
@@ -153,7 +154,7 @@ func TestBrokerWorksWithTheChartsRoleAndNothingMore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.HasSuffix(other.KubernetesUser, ":oidc-shiraku") {
+		if first := "system:serviceaccount:" + brokerUsersNS + ":" + oidcbroker.NewAccountName("Shiraku", brokerIssuer, "11111111-aaaa", 6); other.KubernetesUser == first {
 			t.Fatalf("another issuer reached the first issuer's account: %s", other.KubernetesUser)
 		}
 	})
@@ -167,7 +168,7 @@ func TestBrokerWorksWithTheChartsRoleAndNothingMore(t *testing.T) {
 		if _, err := person.AuthenticationV1().SelfSubjectReviews().Create(ctx, &authenticationSelfReview, metav1.CreateOptions{}); err != nil {
 			t.Fatalf("the token should work before the account is deleted: %v", err)
 		}
-		kubectl(t, "", "-n", brokerUsersNS, "delete", "serviceaccount", "oidc-temp")
+		kubectl(t, "", "-n", brokerUsersNS, "delete", "serviceaccount", strings.TrimPrefix(tok.KubernetesUser, "system:serviceaccount:"+brokerUsersNS+":"))
 		eventually(t, 40*time.Second, func() bool {
 			_, err := person.AuthenticationV1().SelfSubjectReviews().Create(ctx, &authenticationSelfReview, metav1.CreateOptions{})
 			return err != nil

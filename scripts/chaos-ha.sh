@@ -171,5 +171,13 @@ check "the revoked session stays refused on pod 2" 401 "$(me $P2 "$VICTIM")"
 check "the admin session still works on pod 2" 200 "$(me $P2 "$ADMIN")"
 
 say "result"
-if [ "$fails" -eq 0 ]; then echo "all scenarios passed"; else echo "$fails check(s) failed"; fi
+if [ "$fails" -eq 0 ]; then
+  echo "all scenarios passed"
+else
+  echo "$fails check(s) failed"
+  # the cluster is deleted right after, and the logs are the only way to see why a pod behaved differently (they carry no secrets)
+  for p in $(pods); do
+    printf '\n---- logs of %s (last 60 lines)\n' "$p"; kubectl -n "$NS" logs "$p" --tail=60 2>&1 | cut -c1-300
+  done
+fi
 exit "$fails"

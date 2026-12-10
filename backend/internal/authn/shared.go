@@ -35,6 +35,11 @@ type KV interface {
 	// A session that was revoked while it was being renewed must stay revoked. (Roadmap Phase 100)
 	PutIfPresent(ctx context.Context, key string, sealed []byte) (present bool, err error)
 	Remove(ctx context.Context, key string) error
+	// PutGuarded adds one session decided against the store's content at the moment of the write: build gets the
+	// current data and returns the sealed value or an error (which is returned and writes nothing); the write fails and
+	// build is run again if the data changed in between. This is what makes the session cap and the size cap atomic
+	// with the write, between replicas. (Roadmap Phase 114)
+	PutGuarded(ctx context.Context, key string, build func(current map[string][]byte) ([]byte, error)) error
 	// Claim takes the lease named key for holder until ttl has passed, and says whether it is held now: false when someone
 	// else's unexpired lease is there. It is atomic (a version check on the Secret), which Put is not. Release gives it
 	// back, only if holder still holds it. (Roadmap Phase 95)
@@ -48,6 +53,21 @@ var ErrStoreUnavailable = errors.New("the shared session store is unavailable")
 // maxSharedSessions keeps the Secret well under Kubernetes' 1 MiB limit (an OIDC
 // ID token with its sealing overhead is a few KiB).
 const maxSharedSessions = 200
+
+// ErrSessionStoreFull is returned when the shared Secret has no room for one more session in bytes (Kubernetes caps a
+// Secret at 1 MiB), even though the session count is below its limit — a few very large tokens can do it.
+var ErrSessionStoreFull = errors.New("the shared session store is out of space")
+
+// ErrSessionTooLarge is returned for one session that alone would be unreasonably large (an enormous token).
+var ErrSessionTooLarge = errors.New("the session's credentials are too large to store")
+
+const (
+	// maxSessionBytes bounds one sealed session.
+	maxSessionBytes = 128 << 10
+	// maxSharedBytes is the most the sessions Secret may hold (keys and values), kept well under the 1 MiB limit
+	// so the lease keys and the API's own overhead still fit.
+	maxSharedBytes = 900 << 10
+)
 
 // vars so tests can shorten them
 var (
@@ -66,6 +86,7 @@ type storedSession struct {
 	Issuer       string `json:"i,omitempty"`
 	TokenExpires int64  `json:"te,omitempty"`
 	Validated    int64  `json:"va,omitempty"`
+	Cluster      string `json:"c,omitempty"`
 }
 
 // SharedStore implements Store on top of KV.
@@ -126,7 +147,7 @@ func (s *SharedStore) decode(sealed []byte, now time.Time) (*Session, bool) {
 		return nil, false
 	}
 	out := &Session{K8sToken: st.Token, Username: st.Username, KubernetesUser: st.K8sUser, ExpiresAt: exp,
-		RefreshToken: st.RefreshToken, Subject: st.Subject, Issuer: st.Issuer}
+		RefreshToken: st.RefreshToken, Subject: st.Subject, Issuer: st.Issuer, Cluster: st.Cluster}
 	if st.TokenExpires > 0 {
 		out.TokenExpiresAt = time.Unix(st.TokenExpires, 0)
 	}
@@ -242,7 +263,7 @@ func (s *SharedStore) lookup(key, id string) (*Session, bool) {
 
 func encodeSession(sess *Session) ([]byte, error) {
 	st := storedSession{Token: sess.K8sToken, Username: sess.Username, K8sUser: sess.KubernetesUser, Expires: sess.ExpiresAt.Unix(),
-		RefreshToken: sess.RefreshToken, Subject: sess.Subject, Issuer: sess.Issuer}
+		RefreshToken: sess.RefreshToken, Subject: sess.Subject, Issuer: sess.Issuer, Cluster: sess.Cluster}
 	if !sess.TokenExpiresAt.IsZero() {
 		st.TokenExpires = sess.TokenExpiresAt.Unix()
 	}
@@ -283,27 +304,46 @@ func (s *SharedStore) Update(sess *Session) error {
 }
 
 func (s *SharedStore) Create(sess *Session) error {
-	s.refresh(snapshotTTL)
-	s.mu.Lock()
-	live := 0
-	now := time.Now()
-	for _, v := range s.snap {
-		if v.ExpiresAt.After(now) {
-			live++
-		}
-	}
-	s.mu.Unlock()
-	if live >= maxSharedSessions {
-		return ErrTooManySessions
-	}
 	blob, err := encodeSession(sess)
 	if err != nil {
 		return err
 	}
+	sealed := s.sealer.Seal(blob)
+	if len(sealed) > maxSessionBytes {
+		return ErrSessionTooLarge
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), storeCallTimeout)
 	defer cancel()
 	key := storeKey(sess.ID)
-	if err := s.kv.Put(ctx, key, s.sealer.Seal(blob)); err != nil {
+	// The count and the size are checked against the Secret as the write sees it (a version-checked patch), not
+	// against this replica's snapshot: two logins racing at the limit can't both get the last place.
+	err = s.kv.PutGuarded(ctx, key, func(cur map[string][]byte) ([]byte, error) {
+		now := time.Now()
+		live, size := 0, 0
+		for k, v := range cur {
+			if k == key {
+				continue
+			}
+			size += len(k) + len(v)
+			if !strings.HasPrefix(k, "s-") {
+				continue
+			}
+			if other, ok := s.decode(v, now); ok && other.ExpiresAt.After(now) {
+				live++
+			}
+		}
+		if live >= maxSharedSessions {
+			return nil, ErrTooManySessions
+		}
+		if size+len(key)+len(sealed) > maxSharedBytes {
+			return nil, ErrSessionStoreFull
+		}
+		return sealed, nil
+	})
+	if err != nil {
+		if errors.Is(err, ErrTooManySessions) || errors.Is(err, ErrSessionStoreFull) {
+			return err
+		}
 		slog.Warn("shared session store: couldn't save a login", "error", err)
 		return ErrStoreUnavailable
 	}

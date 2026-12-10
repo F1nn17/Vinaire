@@ -206,3 +206,56 @@ func TestStreamIsScopedToWhatTheCallerMayList(t *testing.T) {
 func workloadRow(ns, name string) api.WorkloadRow { return api.WorkloadRow{Name: name, Namespace: ns} }
 
 func nodeRowFor(name string) api.NodeRow { return api.NodeRow{Name: name} }
+
+// An open live-update socket ends when its session is ended (sign-out, revoke) and a session signed in to another
+// cluster is not given a stream of this one.
+func TestStreamEndsWithTheSessionAndIsBoundToItsCluster(t *testing.T) {
+	old := sessionCheckInterval
+	sessionCheckInterval = 20 * time.Millisecond
+	defer func() { sessionCheckInterval = old }()
+
+	var asked atomic.Int32
+	fake := fakeAPIServer(t, &asked)
+	cfg := &rest.Config{Host: fake.URL, BearerToken: "backend-token", TLSClientConfig: rest.TLSClientConfig{Insecure: true}}
+	cfg.ContentType = "application/json"
+	entry, err := clusters.EntryFromRESTConfig("home", cfg, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := clusters.NewRegistry()
+	reg.Add(entry)
+	mgr, err := authn.NewManager(context.Background(), authn.ManagerConfig{AuthMode: "token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = mgr.Sessions.Create(&authn.Session{ID: "s-live", K8sToken: "admin", Cluster: "home", ExpiresAt: time.Now().Add(time.Hour)})
+	_ = mgr.Sessions.Create(&authn.Session{ID: "s-elsewhere", K8sToken: "admin", Cluster: "other", ExpiresAt: time.Now().Add(time.Hour)})
+	hubs := NewHubRegistry()
+	hubs.Set("home", NewHub())
+	srv := httptest.NewServer(ServeWS(hubs, reg, "home", nil, mgr))
+	defer srv.Close()
+	url := "ws" + strings.TrimPrefix(srv.URL, "http")
+
+	h := http.Header{}
+	h.Add("Cookie", "vinaire_session=s-elsewhere")
+	if c, _, err := websocket.DefaultDialer.Dial(url, h); err == nil {
+		c.Close()
+		t.Fatal("a session signed in to another cluster got a stream of this one")
+	}
+
+	h = http.Header{}
+	h.Add("Cookie", "vinaire_session=s-live")
+	c, _, err := websocket.DefaultDialer.Dial(url, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	time.Sleep(100 * time.Millisecond)
+	mgr.Sessions.Delete("s-live") // sign-out / revoke
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, _, err := c.ReadMessage(); err == nil {
+		t.Fatal("unexpected message")
+	} else if ne, ok := err.(interface{ Timeout() bool }); ok && ne.Timeout() {
+		t.Fatal("the socket stayed open after its session ended")
+	}
+}

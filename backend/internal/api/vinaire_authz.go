@@ -55,7 +55,12 @@ func (h *Handler) requireVinaireRight(w http.ResponseWriter, r *http.Request, re
 		respondError(w, http.StatusServiceUnavailable, "no cluster to check this permission against")
 		return false
 	}
-	cs, err := home.ClientsetForToken(sess.K8sToken)
+	token, terr := h.Auth.TokenForCluster(sess, home.Name)
+	if terr != nil {
+		respondError(w, http.StatusForbidden, "this session is signed in to another cluster ("+sess.Cluster+") — Vinaire's own settings are checked against "+home.Name)
+		return false
+	}
+	cs, err := home.ClientsetForToken(token)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, "failed to build kubernetes client: "+err.Error())
 		return false
@@ -95,7 +100,11 @@ func (h *Handler) callerConfig(r *http.Request, entry *clusters.Entry) *rest.Con
 	if !ok {
 		return nil
 	}
-	return entry.RESTConfigForToken(sess.K8sToken)
+	token, err := h.Auth.TokenForCluster(sess, entry.Name)
+	if err != nil {
+		return nil // fail closed: the session's credential is not for this cluster
+	}
+	return entry.RESTConfigForToken(token)
 }
 
 // metricsFor is entry's metrics client acting as the caller. nil when metrics

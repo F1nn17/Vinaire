@@ -77,6 +77,46 @@ func (b *SessionBackend) Put(ctx context.Context, key string, sealed []byte) err
 	return err
 }
 
+// PutGuarded stores one sealed session decided on the Secret as it is NOW: it reads the Secret, hands its current data
+// to build, which says whether the session may be added and returns the sealed value (or an error, which is returned
+// as it is and writes nothing), and writes the key with the resourceVersion that was read — so two replicas that both
+// saw room for one more can't both take it: the second patch is a Conflict, re-read, and build then sees the first
+// one's session. Roadmap Phase 114 (VAI-03).
+func (b *SessionBackend) PutGuarded(ctx context.Context, key string, build func(current map[string][]byte) ([]byte, error)) error {
+	for i := 0; i < claimAttempts; i++ {
+		sec, err := b.s.clientset.CoreV1().Secrets(b.s.namespace).Get(ctx, sessionsSecretName, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			sealed, berr := build(map[string][]byte{})
+			if berr != nil {
+				return berr
+			}
+			_, cerr := b.s.clientset.CoreV1().Secrets(b.s.namespace).Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: sessionsSecretName, Namespace: b.s.namespace},
+				Data:       map[string][]byte{key: sealed},
+			}, metav1.CreateOptions{})
+			if apierrors.IsAlreadyExists(cerr) { // another replica created it first: decide again against its content
+				continue
+			}
+			return cerr
+		}
+		if err != nil {
+			return fmt.Errorf("get %s secret: %w", sessionsSecretName, err)
+		}
+		sealed, berr := build(sec.Data)
+		if berr != nil {
+			return berr
+		}
+		err = b.patchAt(ctx, sec.ResourceVersion, key, sealed)
+		if err == nil {
+			return nil
+		}
+		if !apierrors.IsConflict(err) {
+			return err
+		}
+	}
+	return fmt.Errorf("the %s secret kept changing; couldn't save the session", sessionsSecretName)
+}
+
 // PutIfPresent replaces one session only if its key is still in the Secret: the patch carries the resourceVersion it was
 // read at, so a key removed in between (a revoke on another replica) makes it a Conflict, which is read again — and the
 // key is then missing. Roadmap Phase 100.

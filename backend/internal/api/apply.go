@@ -140,6 +140,37 @@ func parseSingleManifest(text string) (*unstructured.Unstructured, error) {
 // would drown the real edit in the diff, and redacts Secret values — the
 // diff modal must not become a second way to read a Secret (AGENTS.md:
 // decoded values only via the audited reveal endpoint).
+// lastAppliedAnnotation holds the whole previous manifest — plaintext Secret
+// values included — when an object was made with `kubectl apply`.
+const lastAppliedAnnotation = "kubectl.kubernetes.io/last-applied-configuration"
+
+// redactSecret hides a core Secret's values in place: data/stringData, and the
+// kubectl last-applied annotation, which carries the same values in plaintext.
+// managedFields is dropped too (it names every key). Other kinds are untouched.
+func redactSecret(c *unstructured.Unstructured) {
+	if c.GetKind() != "Secret" || c.GroupVersionKind().Group != "" {
+		return
+	}
+	for _, field := range []string{"data", "stringData"} {
+		if m, found, _ := unstructured.NestedMap(c.Object, field); found {
+			for k := range m {
+				m[k] = "<redacted>"
+			}
+			_ = unstructured.SetNestedMap(c.Object, m, field)
+		}
+	}
+	unstructured.RemoveNestedField(c.Object, "metadata", "managedFields")
+	if ann := c.GetAnnotations(); ann != nil {
+		if _, ok := ann[lastAppliedAnnotation]; ok {
+			delete(ann, lastAppliedAnnotation)
+			if len(ann) == 0 {
+				ann = nil
+			}
+			c.SetAnnotations(ann)
+		}
+	}
+}
+
 func sanitizeForDiff(obj *unstructured.Unstructured) string {
 	if obj == nil {
 		return ""
@@ -148,16 +179,7 @@ func sanitizeForDiff(obj *unstructured.Unstructured) string {
 	unstructured.RemoveNestedField(c.Object, "metadata", "managedFields")
 	unstructured.RemoveNestedField(c.Object, "metadata", "resourceVersion")
 	unstructured.RemoveNestedField(c.Object, "metadata", "generation")
-	if c.GetKind() == "Secret" && c.GroupVersionKind().Group == "" {
-		for _, field := range []string{"data", "stringData"} {
-			if m, found, _ := unstructured.NestedMap(c.Object, field); found {
-				for k := range m {
-					m[k] = "<redacted>"
-				}
-				_ = unstructured.SetNestedMap(c.Object, m, field)
-			}
-		}
-	}
+	redactSecret(c)
 	return marshalYAML(c.Object)
 }
 

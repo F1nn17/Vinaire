@@ -40,13 +40,18 @@ func newRouter(d routerDeps) *chi.Mux {
 	r.Use(securityHeaders)
 	// state-changing requests must come from this site or an allowed origin (CSRF defence in depth)
 	r.Use(api.OriginGuard(cfg.CORSAllowedOrigins))
-	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   cfg.CORSAllowedOrigins,
-		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Content-Type", "X-Cluster"},
-		AllowCredentials: true, // the session cookie (Roadmap Phase 10) needs this
-		MaxAge:           300,
-	}))
+	// With no allowed origins the API is same-origin only and needs no CORS at all. The middleware must
+	// not be installed then: go-chi/cors treats an empty list as "*", which with credentials would
+	// reflect every origin.
+	if len(cfg.CORSAllowedOrigins) > 0 {
+		r.Use(cors.Handler(cors.Options{
+			AllowedOrigins:   cfg.CORSAllowedOrigins,
+			AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+			AllowedHeaders:   []string{"Content-Type", "X-Cluster"},
+			AllowCredentials: true, // the session cookie (Roadmap Phase 10) needs this
+			MaxAge:           300,
+		}))
+	}
 
 	r.Get("/healthz", handleHealthz)
 

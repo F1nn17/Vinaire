@@ -24,6 +24,11 @@ const (
 	baseBlock      = time.Minute
 	maxBlock       = 15 * time.Minute
 	maxTracked     = 10000 // keys kept; older ones are dropped first
+
+	// Successful logins are limited too: a valid token logging in over and over would fill the session store (and
+	// the shared Secret) for everybody, and each login is a call to the cluster.
+	ipLoginLimit    = 60 // successful logins per window from one address
+	tokenLoginLimit = 30 // successful logins per window for one token
 )
 
 type attempts struct {
@@ -38,11 +43,13 @@ type loginLimiter struct {
 	mu      sync.Mutex
 	byIP    map[string]*attempts
 	byToken map[string]*attempts
+	okIP    map[string]*attempts // successful logins in the current window (fails is the count)
+	okToken map[string]*attempts
 	now     func() time.Time
 }
 
 func newLoginLimiter() *loginLimiter {
-	return &loginLimiter{byIP: map[string]*attempts{}, byToken: map[string]*attempts{}, now: time.Now}
+	return &loginLimiter{byIP: map[string]*attempts{}, byToken: map[string]*attempts{}, okIP: map[string]*attempts{}, okToken: map[string]*attempts{}, now: time.Now}
 }
 
 // tokenKey identifies a token for counting without keeping the token itself.
@@ -138,4 +145,35 @@ func (l *loginLimiter) success(ip, tkey string) {
 	defer l.mu.Unlock()
 	delete(l.byIP, ip)
 	delete(l.byToken, tkey)
+}
+
+// recordSuccess counts a successful login against the address and the token and says whether it may go on. Over the
+// limit the login is refused until the window has passed. (A refused login is not a failed one: it clears nothing.)
+func (l *loginLimiter) recordSuccess(ip, tkey string) (bool, time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	var wait time.Duration
+	check := func(m map[string]*attempts, key string, limit int) {
+		a := l.get(m, key)
+		a.lastSeen = now
+		if now.Sub(a.windowStart) > failWindow {
+			a.fails, a.windowStart = 0, now
+		}
+		if a.fails >= limit {
+			if d := a.windowStart.Add(failWindow).Sub(now); d > wait {
+				wait = d
+			}
+			return
+		}
+		a.fails++
+	}
+	check(l.okIP, ip, ipLoginLimit)
+	check(l.okToken, tkey, tokenLoginLimit)
+	if wait > 0 {
+		return false, wait
+	}
+	delete(l.byIP, ip)
+	delete(l.byToken, tkey)
+	return true, 0
 }

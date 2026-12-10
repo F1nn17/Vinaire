@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -43,6 +44,10 @@ func ServeWS(hubs *HubRegistry, registry *clusters.Registry, defaultCluster stri
 		var authorizer *eventAuthorizer
 		if auth.Mode != authn.ModeDisabled {
 			cs, err := clientsetFor(registry, auth, sess, clusterName)
+			if errors.Is(err, authn.ErrWrongCluster) {
+				http.Error(w, "this session is signed in to another cluster", http.StatusForbidden)
+				return
+			}
 			if err != nil {
 				http.Error(w, "unknown cluster", http.StatusBadRequest)
 				return
@@ -65,6 +70,10 @@ func ServeWS(hubs *HubRegistry, registry *clusters.Registry, defaultCluster stri
 		events := hub.subscribe()
 		defer hub.unsubscribe(events)
 
+		// the stream ends with the session (sign-out, revoke, expiry), not only with the client
+		ctx, g := newGuard(r.Context(), sessionAlive(auth, sess), 0, 0)
+		defer g.cancel()
+
 		// gorilla/websocket requires an active reader to process control
 		// frames (ping/pong/close) and to notice the peer disconnecting;
 		// this connection is otherwise server-push-only, so incoming
@@ -85,13 +94,15 @@ func ServeWS(hubs *HubRegistry, registry *clusters.Registry, defaultCluster stri
 				if !ok {
 					return
 				}
-				if authorizer != nil && !authorizer.allow(r.Context(), evt) {
+				if authorizer != nil && !authorizer.allow(ctx, evt) {
 					continue
 				}
 				if err := conn.WriteJSON(evt); err != nil {
 					return
 				}
 			case <-clientGone:
+				return
+			case <-ctx.Done():
 				return
 			}
 		}

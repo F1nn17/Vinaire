@@ -245,7 +245,7 @@ fi
 	b.WriteString("CNITMP=$(mktemp)\ntrap 'rm -f \"$CNITMP\"' EXIT\n")
 	b.WriteString(`echo "installing the ` + cni.Label + ` pod network (` + cni.Version + `)"
 curl -fsSL ` + shQuote(cni.Manifest) + ` -o "$CNITMP" || { echo "ERROR: couldn't download the ` + cni.Label + ` manifest"; exit 1; }
-kubectl apply -f "$CNITMP"
+` + verifySHA256Snippet(`"$CNITMP"`, cni.SHA256, cni.Label+" manifest") + `kubectl apply -f "$CNITMP"
 `)
 	if o.Kubeadm.SingleNode {
 		b.WriteString(`echo "single-node: allowing workloads on the control plane"
