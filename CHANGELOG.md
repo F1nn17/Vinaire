@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Two replicas starting at the same moment now share one store key.** When the store key did not exist yet, each replica generated its own and
+  the second wrote over the first's in the Secret, so one replica kept a key nobody else had and silently could not read the sessions the other
+  sealed (a person signed in on one pod got `401` on the other). A new key is only created when none exists; a replica that lost the race reads
+  and uses the stored one. This is what made the two-pod failure drill flaky.
+
+### Changed
+- Dependencies: `go-jose` 4.1.9, `golang.org/x/oauth2` 0.38, `tailwindcss` 4.3.5; GitHub Actions `docker/login-action` 4.8, `actions/setup-go` 7,
+  `anchore/sbom-action` 0.24.4, `sigstore/cosign-installer` 4.1.4 (still pinned by commit).
+
 ## [1.5.0] - 2026-12-10
 
 ### Security
