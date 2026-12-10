@@ -44,9 +44,11 @@ JSON/WebSocket API. Почти каждый вызов идёт **от имен�
 | **Мастер Keycloak** | `internal/keycloak`, `internal/api/keycloak.go` | заставить Vinaire ходить по внутреннему адресу; запереть всех; прочитать секрет клиента или пароль администратора | защищённый клиент, шлюз `auth.vinaire.io`, незашифрованное хранилище отвергается, секреты не возвращаются, `FuzzParamsValidate` |
 | **Установка Helm** | `internal/helm`, `internal/api/catalog.go` | поставить больше, чем позволяют права вызывающего; назвать репозиторий/URL в запросе; обойти проверку digest | `rest.Config` вызывающего, репозитории только из конфигурации, sha256, preflight |
 | **GitOps (native)** | `internal/gitops` | применять от имени Vinaire вместо заданного ServiceAccount; утечь токены; читать вне пути источника | токен ServiceAccount на источник, запечатан, `netguard`, git в памяти |
-| **Прокси проброса порта** | `internal/api/portforward.go` | дойти до пода, недоступного вызывающему; отдать cookie сессии поду; скрипт на origin Vinaire | личность вызывающего, CSP `sandbox`, cookie не пересылаются, `FuzzParseProxyTarget` |
+| **Прокси проброса порта** | `internal/api/portforward.go` | дойти до пода, недоступного вызывающему; отдать cookie сессии поду; скрипт на origin Vinaire | личность вызывающего, CSP `sandbox`, cookie не пересылаются, `FuzzParseProxyTarget`; записи под `/proxy/` проверяются по `Origin` (`null` — только без `SameSite=None`). **Известный предел:** прокси делит origin с Vinaire — вынос на собственный origin оставлен владельцу |
 | **Веб-безопасность** | `backend/security_headers.go`, `internal/api/origin.go`, фронтенд | XSS из данных кластера; CSRF; clickjacking; обход CSP | CSP по хешам, origin-guard на каждом изменяющем маршруте и WebSocket, ESLint запрещает HTML-приёмники, браузерные проверки в CI |
-| **Несколько реплик** | `internal/authn/shared.go`, `internal/leader` | подделать или повторить сессию через общий Secret; заставить две реплики применять одновременно | запечатано + хеши в ключах, Lease лидера |
+| **Несколько реплик** | `internal/authn/shared.go`, `internal/leader`, `internal/api/configsync.go`, `internal/clusters/store.go` | подделать или повторить сессию через общий Secret; заставить две реплики применять одновременно; изменить настройку на одной реплике и найти её прежней (или ошибочно откатанной) на другой; потерять запись в реестр из-за параллельной; заставить нечитаемый Secret включить или выключить вход | запечатано + хеши в ключах, Lease лидера; настройки сверяются с запечатанным Secret каждые `CONFIG_SYNC_INTERVAL` и пишутся read-modify-write с проверкой версии (`TestConcurrentRegistryAddsAreAllKept`, `TestTokenLoginAndKeycloakSwitchedOffOnOneReplicaAreOffOnTheOtherToo`, `TestAnUnreadableSettingsStoreKeepsTheSignInRunning`); продление, не влезающее в Secret, отказывает закрыто (`TestARenewalThatWouldPassTheSecretsBudgetIsRefusedAndTheOldStateStays`). **Проверено на фейковом clientset** — путь конфликта через внедрённый reactor, не на настоящем API-сервере |
+| **Пробы** | `backend/readiness.go` | узнать из `/readyz` больше, чем «готов / не готов»; сделать его способом дойти до кластера с личностью Vinaire; замедлить под частыми запросами | открыт как `/healthz`, общий ответ 503, потолок 2 с и кэш 3 с (`TestReadyzDoesNotWaitForAHangingCheck`); единственный вызов — `GET /version` |
+| **Конвейер релиза** | `.github/workflows/release.yml` | выпустить из коммита с упавшими проверками или не из `main`; отправить образ до сканирования; запустить незакреплённый инструмент | job `gate`, Trivy до отправки, закреплённые Helm и Keycloak (`TestReleaseWorkflowIsGatedAndScansBeforePush`, `TestWorkflowJobsThatUseHelmInstallThePinnedOne`). **Посторонним на настоящем релизе пока не проверялось** |
 
 ## 4. Что проверяется автоматически (проверять повторно не нужно)
 
@@ -59,7 +61,11 @@ JSON/WebSocket API. Почти каждый вызов идёт **от имен�
 * **Фаззинг** (workflow Security, по 30 с на цель при каждом запуске; затравки — в каждой сборке): разбор
   kubeconfig, URL серверов кластеров, разбор токенов и ключей, YAML из одного документа, цели проброса,
   проверка меток/taints нод и привязок RBAC, shell-кавычки и валидаторы SSH-установки, параметры стека метрик
-  (внедрение YAML), параметры Keycloak, конфигурация резервных копий, теги обновления, диагностика подов и имена аккаунтов (19 целей).
+  (внедрение YAML), параметры Keycloak, конфигурация резервных копий, теги обновления, диагностика подов, имена аккаунтов и список разрешённых egress-адресов (`FuzzParseAllowlist`).
+* **Детектор гонок:** workflow Security запускает `go test -race` для пакетов authn, clusters, stream, gitops и api. На
+  машине разработчика он работает не всегда (нужен C-компилятор), поэтому видно его только в CI.
+* **Отказы чарта** (`backend/chart_render_test.go`) рендерят чарт через Helm SDK: `authMode: disabled` на открытой
+  установке отвергается, вход по токену по plain http выключен, пока его не попросят.
 * **Canary-тест:** метка во всех полях с учётными данными не попадает ни в лог, ни в ответ об ошибке.
 * **Цепочка поставок:** SBOM (CycloneDX) репозитория при каждом запуске и каждого выпущенного образа; образы
   подписываются cosign (keyless) с аттестацией происхождения (`.github/workflows/release.yml`); workflow
@@ -74,7 +80,11 @@ JSON/WebSocket API. Почти каждый вызов идёт **от имен�
 * **Браузерная сторона за пределами CSP/XSS-проверок:** ручной проход по выводу данных кластера без
   `dangerouslySetInnerHTML`, интеграции Monaco/xterm и отсутствие `postMessage`.
 * **Гонки и логика между обработчиками:** создание и отзыв сессии; порядок переключения токен/OIDC;
-  read-modify-write реестра; промежуток dry-run → запись при применении.
+  read-modify-write реестра (теперь с проверкой версии, но проверен только на фейковом clientset); промежуток
+  dry-run → запись при применении.
+* **Известные пробелы, оставленные владельцу (фаза 116):** ограничитель неудачных входов свой у каждой реплики, а не
+  общий; `/proxy/` делит origin с Vinaire; собственных метрик Prometheus у Vinaire нет; нагрузочного теста нет; у случая
+  «снимок старше `SESSION_STALE_LIMIT`» для `/readyz` нет своего теста; `scripts/chaos-ha.sh` ещё не прогоняет синхронизацию настроек.
 * **Отказ в обслуживании:** лимиты записи по личности есть; сторона чтения, число WebSocket и веер информеров
   ограничены, но нагрузочно не проверялись.
 * **Окружение развёртывания:** ingress, TLS, применение NetworkPolicy со стороны CNI (политика рендерится и

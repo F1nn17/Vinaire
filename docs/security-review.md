@@ -61,9 +61,11 @@ For each: the code, the property to try to break, and what the tests already pro
 | **Keycloak wizard** | `internal/keycloak`, `internal/api/keycloak.go` | make Vinaire talk to an internal address; lock everyone out; read the client secret or admin password back | guarded client, `auth.vinaire.io` gate, unencrypted store refused, secrets never returned, `FuzzParamsValidate` |
 | **Helm install** | `internal/helm`, `internal/api/catalog.go` | install something with more rights than the caller; name a repository/URL in a request; skip the digest check | caller's `rest.Config`, repositories only from configuration, sha256 verified, preflight |
 | **GitOps (native)** | `internal/gitops` | apply as Vinaire instead of the supplied ServiceAccount; leak the tokens; read outside the source path | per-source ServiceAccount token, sealed, `netguard`, in-memory git |
-| **Port-forward proxy** | `internal/api/portforward.go` | reach a pod the caller can't; get the session cookie to a pod; script on Vinaire's origin | caller's identity, CSP `sandbox`, cookies not forwarded, `FuzzParseProxyTarget` |
+| **Port-forward proxy** | `internal/api/portforward.go` | reach a pod the caller can't; get the session cookie to a pod; script on Vinaire's origin | caller's identity, CSP `sandbox`, cookies not forwarded, `FuzzParseProxyTarget`; writes under `/proxy/` are `Origin`-checked (`null` only without `SameSite=None`). **Known limit:** the proxy shares Vinaire's origin — moving it to its own is left to the owner |
 | **Web security** | `backend/security_headers.go`, `internal/api/origin.go`, frontend | XSS from cluster data; CSRF; clickjacking; CSP bypass | CSP by hash, origin guard on every state-changing route and WebSocket, ESLint bans HTML sinks, browser checks in CI |
-| **Multi-replica** | `internal/authn/shared.go`, `internal/leader` | forge or replay a session via the shared Secret; make two replicas apply at once | sealed + hashed keys, leader Lease |
+| **Multi-replica** | `internal/authn/shared.go`, `internal/leader`, `internal/api/configsync.go`, `internal/clusters/store.go` | forge or replay a session via the shared Secret; make two replicas apply at once; change a setting on one replica and find it unchanged (or wrongly reverted) on another; lose a registry write to a concurrent one; make an unreadable Secret open or close sign-in | sealed + hashed keys, leader Lease; settings reconciled from the sealed Secret every `CONFIG_SYNC_INTERVAL` and written by version-checked read-modify-write (`TestConcurrentRegistryAddsAreAllKept`, `TestTokenLoginAndKeycloakSwitchedOffOnOneReplicaAreOffOnTheOtherToo`, `TestAnUnreadableSettingsStoreKeepsTheSignInRunning`); a renewal that doesn't fit the Secret fails closed (`TestARenewalThatWouldPassTheSecretsBudgetIsRefusedAndTheOldStateStays`). **Tested on a fake clientset** — the conflict path by an injected reactor, not against a real API server |
+| **Probes** | `backend/readiness.go` | learn more than "ready / not ready" from `/readyz`; make it a way to reach the cluster with Vinaire's identity; slow the pod by hammering it | public like `/healthz`, a generic 503 body, 2 s cap and 3 s cache (`TestReadyzDoesNotWaitForAHangingCheck`); the only call is `GET /version` |
+| **Release pipeline** | `.github/workflows/release.yml` | publish from a commit whose checks failed or that isn't on `main`; push an image before it is scanned; run an unpinned tool | `gate` job, Trivy before push, pinned Helm and Keycloak (`TestReleaseWorkflowIsGatedAndScansBeforePush`, `TestWorkflowJobsThatUseHelmInstallThePinnedOne`). **Not yet seen on a real release by an outsider** |
 
 ## 4. What is checked automatically (so a reviewer needn't repeat it)
 
@@ -76,7 +78,10 @@ For each: the code, the property to try to break, and what the tests already pro
 * **Fuzzing** (Security workflow, 30 s per target on every run; seeds run on every build):
   kubeconfig parsing, cluster server URLs, token/key parsing, single-document YAML, proxy targets,
   node label/taint and RBAC-binding validation, shell quoting and the SSH-install validators, the
-  metrics-stack options (YAML injection), the Keycloak parameters, the backup configuration, upgrade tags, pod diagnosis and account names (19 targets).
+  metrics-stack options (YAML injection), the Keycloak parameters, the backup configuration, upgrade tags, pod diagnosis, account names and the egress allow-list (`FuzzParseAllowlist`).
+* **Race detector:** the Security workflow runs `go test -race` on the authn, clusters, stream, gitops and api packages. It
+  cannot run on every developer machine (it needs a C compiler), so CI is the only place it is seen.
+* **The chart's refusals** (`backend/chart_render_test.go`) render the chart with the Helm SDK: `authMode: disabled` on an exposed install is refused, plain-http token sign-in is off unless asked.
 * **Canary test:** a marker placed in every credential-carrying field never reaches a log or an
   error response.
 * **Supply chain:** SBOM (CycloneDX) for the repository on every run and for each released image;
@@ -90,7 +95,11 @@ For each: the code, the property to try to break, and what the tests already pro
 * **The browser side beyond the CSP/XSS checks:** a manual pass over `dangerouslySetInnerHTML`-free rendering
   of cluster data, the Monaco/xterm integrations and the `postMessage`-free design.
 * **Race conditions and logic across handlers:** session creation vs. revocation; the order of the
-  token/OIDC switch; the registry's read-modify-write; the apply dry-run → write gap.
+  token/OIDC switch; the registry's read-modify-write (now version-checked, but exercised only against a fake
+  clientset); the apply dry-run → write gap.
+* **Known gaps left to the owner (Phase 116):** the failed-login limiter is per replica, not shared; `/proxy/` shares
+  Vinaire's origin; there are no Prometheus metrics of Vinaire's own; there is no load test; `/readyz`'s "snapshot older than
+  `SESSION_STALE_LIMIT`" case has no test of its own; `scripts/chaos-ha.sh` does not yet drill the settings sync.
 * **Denial of service:** per-identity write limits exist; the read side, WebSocket counts and the
   informer fan-out have caps but have not been load-tested.
 * **The deployment around it:** ingress, TLS, NetworkPolicy enforcement by the CNI (the policy renders and is
