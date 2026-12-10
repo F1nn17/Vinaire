@@ -18,6 +18,7 @@
  "(OCI)": "(OCI)",
  "(e.g. local-path or your CSI driver), or PersistentVolumeClaims stay Pending.": "(например, local-path или ваш CSI-драйвер), иначе PersistentVolumeClaim останутся в Pending.",
  "(latest)": "(последняя)",
+ "Only the records of one replica are shown. Other replicas keep their own audit files, so refreshing may show different entries. Ship the log output of every replica to your log system for the full trail. Answered by:": "Показаны записи только одной реплики. Остальные реплики ведут свои файлы аудита, поэтому после обновления записи могут отличаться. Для полной картины отправляйте вывод журнала всех реплик в вашу систему логов. Ответила реплика:",
  "(newest 500 — narrow the filters)": "(новейшие 500 — сузьте фильтры)",
  "(no label)": "(без метки)",
  "(not installed yet)": "(ещё не установлен)",

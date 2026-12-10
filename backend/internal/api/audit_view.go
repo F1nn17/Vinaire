@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -42,13 +43,25 @@ func parseAuditTime(v string, now time.Time) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// auditScope says whose records this answer holds. The audit file is one replica's own: with several replicas a
+// request is served by one of them and shows only what that one wrote, so the answer names it and says it is partial
+// (Roadmap Phase 116, VNR-09). INSTALL_REPLICAS is information the chart sets; unset or unreadable means one.
+func auditScope() map[string]any {
+	replica, _ := os.Hostname()
+	n, err := strconv.Atoi(strings.TrimSpace(os.Getenv("INSTALL_REPLICAS")))
+	if err != nil || n < 1 {
+		n = 1
+	}
+	return map[string]any{"replica": replica, "replicas": n, "partial": n > 1}
+}
+
 // AuditLog handles GET /api/v1/audit?action=&identity=&namespace=&name=&q=&since=&until=&limit=.
 func (h *Handler) AuditLog(w http.ResponseWriter, r *http.Request) {
 	if !h.requireVinaireRight(w, r, "audit", "get") {
 		return
 	}
 	if !h.Audit.Available() {
-		respondJSON(w, map[string]any{"available": false, "entries": []audit.Entry{}, "actions": []string{}})
+		respondJSON(w, withAuditScope(map[string]any{"available": false, "entries": []audit.Entry{}, "actions": []string{}}))
 		return
 	}
 	q := r.URL.Query()
@@ -82,8 +95,15 @@ func (h *Handler) AuditLog(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusInternalServerError, "couldn't read the audit log")
 		return
 	}
-	respondJSON(w, map[string]any{
+	respondJSON(w, withAuditScope(map[string]any{
 		"available": true, "entries": res.Entries, "truncated": res.Truncated,
 		"actions": res.Actions, "scanned": res.Scanned, "oldest": res.Oldest,
-	})
+	}))
+}
+
+func withAuditScope(m map[string]any) map[string]any {
+	for k, v := range auditScope() {
+		m[k] = v
+	}
+	return m
 }

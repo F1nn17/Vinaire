@@ -30,7 +30,8 @@ WORKDIR /app
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
-RUN CGO_ENABLED=0 go build -o /vinaire .
+# -trimpath and an empty build id: the same source builds the same binary, whatever the build directory
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-buildid=" -o /vinaire .
 
 # ---- final: no Node/npm, non-root, just the binary + static files ----
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab

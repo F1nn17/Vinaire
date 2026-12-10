@@ -256,6 +256,13 @@ func (m *Manager) renew(ctx context.Context, sess *Session) *Session {
 			slog.Info("session renewal: the session was ended meanwhile; the renewed credential is dropped")
 			return nil
 		}
+		if errors.Is(err, ErrSessionTooLarge) || errors.Is(err, ErrSessionStoreFull) {
+			// fails closed and predictably: nothing is written, the session keeps the stored credential (valid until its own
+			// expiry) and the person is not signed out now. If the provider rotated the refresh token, the stored one is spent
+			// and the session ends at the NEXT renewal - the warning tells an operator to free room (Roadmap Phase 116).
+			slog.Warn("session renewal: the renewed session does not fit the shared store - keeping the stored credential until it expires", "error", err)
+			return sess
+		}
 		slog.Warn("session renewal: couldn't save the renewed session", "error", err)
 		return sess
 	}

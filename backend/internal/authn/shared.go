@@ -34,6 +34,10 @@ type KV interface {
 	// on the Secret, so a key removed between the read and the write is not brought back) and says whether it was.
 	// A session that was revoked while it was being renewed must stay revoked. (Roadmap Phase 100)
 	PutIfPresent(ctx context.Context, key string, sealed []byte) (present bool, err error)
+	// ReplaceGuarded is PutIfPresent decided on the store's content at the moment of the write: build gets the current data
+	// and returns the new sealed value or an error (returned as it is, nothing written). It is what keeps a renewal inside
+	// the byte budget Create keeps. (Roadmap Phase 116)
+	ReplaceGuarded(ctx context.Context, key string, build func(current map[string][]byte) ([]byte, error)) (present bool, err error)
 	Remove(ctx context.Context, key string) error
 	// PutGuarded adds one session decided against the store's content at the moment of the write: build gets the
 	// current data and returns the sealed value or an error (which is returned and writes nothing); the write fails and
@@ -283,8 +287,27 @@ func (s *SharedStore) Update(sess *Session) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), storeCallTimeout)
 	defer cancel()
-	// The store decides, not this replica's snapshot: another replica may have revoked the session a moment ago.
-	present, err := s.kv.PutIfPresent(ctx, key, s.sealer.Seal(blob))
+	sealed := s.sealer.Seal(blob)
+	if len(sealed) > maxSessionBytes {
+		return ErrSessionTooLarge
+	}
+	// The store decides, not this replica's snapshot: another replica may have revoked the session a moment ago. The byte
+	// budget is checked on the Secret as the write sees it, with this key's old value replaced (not added); lease keys count.
+	present, err := s.kv.ReplaceGuarded(ctx, key, func(cur map[string][]byte) ([]byte, error) {
+		size := 0
+		for k, v := range cur {
+			if k != key {
+				size += len(k) + len(v)
+			}
+		}
+		if size+len(key)+len(sealed) > maxSharedBytes {
+			return nil, ErrSessionStoreFull
+		}
+		return sealed, nil
+	})
+	if errors.Is(err, ErrSessionStoreFull) {
+		return err
+	}
 	if err != nil {
 		slog.Warn("shared session store: couldn't save a renewed session", "error", err)
 		return ErrStoreUnavailable

@@ -131,6 +131,8 @@ type Handler struct {
 	AuthDocs          clusters.DocStore
 	OIDCAllowInsecure bool
 	keycloak          keycloakState
+	// Roadmap Phase 116: what the reconcile loop shares with the handlers that change saved settings.
+	cfgsync configSyncState
 }
 
 // ObservabilityConfig groups the optional observability-stack URLs

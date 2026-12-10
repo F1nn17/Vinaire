@@ -18,7 +18,17 @@ import (
 
 // sessionCheckInterval is how often an open stream re-checks that its session still exists (a variable so tests can
 // shorten it). The shared store answers from a view that is at most a few seconds old.
-var sessionCheckInterval = 10 * time.Second
+var sessionCheckIntervalNs atomic.Int64
+
+func init() { sessionCheckIntervalNs.Store(int64(10 * time.Second)) }
+
+func sessionCheckInterval() time.Duration { return time.Duration(sessionCheckIntervalNs.Load()) }
+
+// setSessionCheckInterval is for tests; it returns the function that restores the old value.
+func setSessionCheckInterval(d time.Duration) func() {
+	old := sessionCheckIntervalNs.Swap(int64(d))
+	return func() { sessionCheckIntervalNs.Store(old) }
+}
 
 const (
 	defaultExecIdleTimeout = 15 * time.Minute
@@ -66,7 +76,7 @@ func newGuard(parent context.Context, alive func() bool, idle, max time.Duration
 	started := time.Now()
 	g.lastSeen.Store(started.UnixNano())
 	go func() {
-		interval := sessionCheckInterval
+		interval := sessionCheckInterval()
 		for _, d := range []time.Duration{idle, max} {
 			if d > 0 && d/4 < interval && d/4 > 0 {
 				interval = d / 4

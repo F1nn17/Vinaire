@@ -234,14 +234,30 @@ func (h *Handler) registerCluster(ctx context.Context, r *http.Request, sc clust
 	}
 	entry.SetType(sc.Type)
 
-	stored, err := h.ClusterStore.Load(ctx)
-	if err != nil {
-		return nil, &regError{http.StatusInternalServerError, "failed to load existing clusters: " + err.Error()}
-	}
-	if err := h.ClusterStore.Save(ctx, append(stored, sc)); err != nil {
+	// Roadmap Phase 116: the registry is changed in one version-checked read-modify-write (a concurrent add or
+	// remove, here or on another replica, is never lost), and the local registry follows under the same lock the
+	// reconcile loop takes.
+	h.cfgsync.clusterMu.Lock()
+	defer h.cfgsync.clusterMu.Unlock()
+	if err := clusters.UpdateRegistry(ctx, h.ClusterStore, func(stored []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
+		for _, o := range stored {
+			if o.Name == sc.Name {
+				return nil, &regError{http.StatusConflict, "a cluster named " + sc.Name + " is already configured"}
+			}
+		}
+		return append(append([]clusters.StoredCluster(nil), stored...), sc), nil
+	}); err != nil {
+		var re *regError
+		if errors.As(err, &re) {
+			return nil, re
+		}
 		return nil, &regError{http.StatusInternalServerError, "failed to save cluster: " + err.Error()}
 	}
 
+	entry.Fingerprint = clusters.StoredFingerprint(sc)
+	if _, exists := h.Clusters.Get(sc.Name); exists {
+		h.Clusters.Remove(sc.Name) // never two live sets of informers for one name
+	}
 	h.Clusters.AddDynamic(entry)
 	// Server, type and origin — never a credential.
 	h.auditLog(r, "add_cluster", "", sc.Name, "server", sc.Server, "type", sc.Type, "origin", sc.Origin)
@@ -481,22 +497,22 @@ func (h *Handler) SetClusterType(w http.ResponseWriter, r *http.Request) {
 
 	persisted := false
 	if entry.Removable && h.ClusterStore != nil {
-		stored, err := h.ClusterStore.Load(r.Context())
+		h.cfgsync.clusterMu.Lock()
+		defer h.cfgsync.clusterMu.Unlock()
+		err := clusters.UpdateRegistry(r.Context(), h.ClusterStore, func(stored []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
+			persisted = false
+			next := append([]clusters.StoredCluster(nil), stored...)
+			for i := range next {
+				if next[i].Name == name {
+					next[i].Type = req.Type
+					persisted = true
+				}
+			}
+			return next, nil
+		})
 		if err != nil {
-			respondError(w, http.StatusInternalServerError, "failed to load existing clusters: "+err.Error())
+			respondError(w, http.StatusInternalServerError, "failed to save clusters: "+err.Error())
 			return
-		}
-		for i := range stored {
-			if stored[i].Name == name {
-				stored[i].Type = req.Type
-				persisted = true
-			}
-		}
-		if persisted {
-			if err := h.ClusterStore.Save(r.Context(), stored); err != nil {
-				respondError(w, http.StatusInternalServerError, "failed to save clusters: "+err.Error())
-				return
-			}
 		}
 	}
 	entry.SetType(req.Type)
@@ -529,18 +545,17 @@ func (h *Handler) RemoveCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stored, err := h.ClusterStore.Load(r.Context())
-	if err != nil {
-		respondError(w, http.StatusInternalServerError, "failed to load existing clusters: "+err.Error())
-		return
-	}
-	kept := make([]clusters.StoredCluster, 0, len(stored))
-	for _, sc := range stored {
-		if sc.Name != name {
-			kept = append(kept, sc)
+	h.cfgsync.clusterMu.Lock()
+	defer h.cfgsync.clusterMu.Unlock()
+	if err := clusters.UpdateRegistry(r.Context(), h.ClusterStore, func(stored []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
+		kept := make([]clusters.StoredCluster, 0, len(stored))
+		for _, sc := range stored {
+			if sc.Name != name {
+				kept = append(kept, sc)
+			}
 		}
-	}
-	if err := h.ClusterStore.Save(r.Context(), kept); err != nil {
+		return kept, nil
+	}); err != nil {
 		respondError(w, http.StatusInternalServerError, "failed to save clusters: "+err.Error())
 		return
 	}
@@ -627,11 +642,29 @@ func (h *Handler) RotateClusterCredentials(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	stored[idx] = updated
-	if err := h.ClusterStore.Save(r.Context(), stored); err != nil {
+	var final clusters.StoredCluster
+	h.cfgsync.clusterMu.Lock()
+	defer h.cfgsync.clusterMu.Unlock()
+	if err := clusters.UpdateRegistry(r.Context(), h.ClusterStore, func(now []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
+		next := append([]clusters.StoredCluster(nil), now...)
+		for i := range next { // the list as it is now: only this cluster's token changes
+			if next[i].Name == name && next[i].Kubeconfig == "" {
+				next[i].Token = req.Token
+				final = next[i]
+				return next, nil
+			}
+		}
+		return nil, &regError{http.StatusNotFound, "no such cluster"}
+	}); err != nil {
+		var re *regError
+		if errors.As(err, &re) {
+			respondError(w, re.status, re.msg)
+			return
+		}
 		respondError(w, http.StatusInternalServerError, "failed to save clusters: "+err.Error())
 		return
 	}
+	entry.Fingerprint = clusters.StoredFingerprint(final)
 	entry.SetType(old.Type())
 	h.Clusters.Remove(name)
 	h.Clusters.AddDynamic(entry)

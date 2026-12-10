@@ -44,7 +44,13 @@ func TestOriginGuard(t *testing.T) {
 		{"curl: no browser headers", "POST", "/api/v1/x", nil, "vinaire.example.com", 200},
 		{"safe method is never checked", "GET", "/api/v1/x", map[string]string{"Origin": "https://evil.example"}, "vinaire.example.com", 200},
 		{"preflight", "OPTIONS", "/api/v1/x", map[string]string{"Origin": "https://evil.example"}, "vinaire.example.com", 200},
-		{"port-forward proxy is exempt", "POST", "/proxy/c/ns/pod/8080/save", map[string]string{"Origin": "null"}, "vinaire.example.com", 200},
+		{"port-forward proxy: the sandboxed page itself", "POST", "/proxy/c/ns/pod/8080/save", map[string]string{"Origin": "null"}, "vinaire.example.com", 200},
+		{"port-forward proxy: sandboxed page, fetch metadata", "POST", "/proxy/c/ns/pod/8080/save", map[string]string{"Origin": "null", "Sec-Fetch-Site": "cross-site"}, "vinaire.example.com", 200},
+		{"port-forward proxy: same origin", "POST", "/proxy/c/ns/pod/8080/save", map[string]string{"Origin": "https://vinaire.example.com", "Sec-Fetch-Site": "same-origin"}, "vinaire.example.com", 200},
+		{"port-forward proxy: no browser headers", "POST", "/proxy/c/ns/pod/8080/save", nil, "vinaire.example.com", 200},
+		{"port-forward proxy: another site", "POST", "/proxy/c/ns/pod/8080/save", map[string]string{"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}, "vinaire.example.com", 403},
+		{"port-forward proxy: another site, old browser", "POST", "/proxy/c/ns/pod/8080/save", map[string]string{"Origin": "https://evil.example"}, "vinaire.example.com", 403},
+		{"port-forward proxy: cross-site without Origin", "POST", "/proxy/c/ns/pod/8080/save", map[string]string{"Sec-Fetch-Site": "same-site"}, "vinaire.example.com", 403},
 		{"garbage origin", "POST", "/api/v1/x", map[string]string{"Origin": "::::"}, "vinaire.example.com", 403},
 	}
 	for _, c := range cases {
@@ -274,5 +280,18 @@ func TestMetricsAndGatewayClientsUseTheCallersToken(t *testing.T) {
 		if auth != "Bearer viewer" {
 			t.Errorf("a request used %q instead of the caller's own token — it would bypass the caller's RBAC", auth)
 		}
+	}
+}
+
+// With a SameSite=None cookie the sandboxed page's "null" origin can't be told from a hostile frame: refused on /proxy/ too.
+func TestOriginGuardRefusesNullProxyOriginWhenTheCookieIsSameSiteNone(t *testing.T) {
+	h := OriginGuard(nil, WithoutNullProxyOrigin())(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	r := httptest.NewRequest("POST", "/proxy/c/ns/pod/8080/save", nil)
+	r.Host = "vinaire.example.com"
+	r.Header.Set("Origin", "null")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status %d, want 403", w.Code)
 	}
 }

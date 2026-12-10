@@ -340,7 +340,7 @@ func (m *Manager) HandleTokenLogin(w http.ResponseWriter, r *http.Request) {
 
 	// a pasted token is a password: never over plain http (same rule as every other credential-taking route)
 	if !m.SecureTransport(r) {
-		respondError(w, http.StatusBadRequest, "a token may only be sent over HTTPS — open Vinaire through a TLS URL (or set PROVISION_ALLOW_INSECURE=true for local development)")
+		respondError(w, http.StatusBadRequest, "a token may only be sent over HTTPS — open Vinaire through a TLS URL (on a trusted home network without TLS the operator can set AUTH_ALLOW_INSECURE_TOKEN_LOGIN=true)")
 		return
 	}
 

@@ -24,6 +24,13 @@ authMode: token
 cookie:
   secure: false
 
+# Since 1.5.0 a pasted token is refused over plain http (a token is a password), so http://vinaire.k3s.home
+# answers "a token may only be sent over HTTPS". This switch accepts it anyway, for THIS sign-in only.
+# RISK: anyone on the LAN who can sniff the traffic reads the token and the session cookie. Use only on a trusted
+# home network; put TLS in front (examples/values-production.yaml) for anything else.
+auth:
+  allowInsecureTokenLogin: true
+
 # k3s ships Traefik. Add `192.168.x.y vinaire.k3s.home` to your hosts file (or DNS)
 # so the name resolves, then browse to http://vinaire.k3s.home
 ingress:

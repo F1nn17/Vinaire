@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -224,6 +225,7 @@ func TestWorkflowsInstallNothingUnpinned(t *testing.T) {
 		{regexp.MustCompile(`@latest\b`), "installs a tool at @latest"},
 		{regexp.MustCompile(`raw\.githubusercontent\.com/[^/\s]+/[^/\s]+/(main|master|HEAD)/`), "fetches a file from a moving branch"},
 		{regexp.MustCompile(`get-helm-3`), "uses the unpinned Helm install script"},
+		{regexp.MustCompile(`\bnpm\s+install\b`), "uses npm install (it rewrites the lockfile) - use npm ci"},
 	}
 	for _, f := range files {
 		b, err := os.ReadFile(f)
@@ -241,6 +243,97 @@ func TestWorkflowsInstallNothingUnpinned(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Roadmap Phase 116: the Helm CLI comes from .github/scripts/install-tools.sh (pinned version, sha256-checked), not from
+// whatever the runner image happens to carry. A job that runs `helm <command>` must install it in the same job.
+func TestWorkflowJobsThatUseHelmInstallThePinnedOne(t *testing.T) {
+	files, err := filepath.Glob("../.github/workflows/*.yml")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no workflows found: %v", err)
+	}
+	jobStart := regexp.MustCompile(`^  ([A-Za-z0-9_-]+):\s*$`)
+	helmUse := regexp.MustCompile(`(^|[\s;(&|])helm\s+(lint|template|install|upgrade|status|package|push|registry|version|repo|pull|show)\b`)
+	installsHelm := regexp.MustCompile(`install-tools\.sh\b.*\bhelm\b`)
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inJobs, job := false, ""
+		uses := map[string]string{} // job -> first line that runs helm
+		installs := map[string]bool{}
+		for i, line := range strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n") {
+			if strings.HasPrefix(line, "jobs:") {
+				inJobs = true
+				continue
+			}
+			if !inJobs {
+				continue
+			}
+			if m := jobStart.FindStringSubmatch(line); m != nil {
+				job = m[1]
+				continue
+			}
+			if strings.HasPrefix(strings.TrimSpace(line), "#") {
+				continue
+			}
+			if installsHelm.MatchString(line) {
+				installs[job] = true
+			}
+			if helmUse.MatchString(line) && uses[job] == "" {
+				uses[job] = fmt.Sprintf("%d: %s", i+1, strings.TrimSpace(line))
+			}
+		}
+		for j, where := range uses {
+			if !installs[j] {
+				t.Errorf("%s: job %q runs helm (line %s) without `.github/scripts/install-tools.sh ... helm`", filepath.Base(f), j, where)
+			}
+		}
+	}
+}
+
+// Roadmap Phase 116: a release is signed with the workflow's identity, so the workflow checks first that the commit is on main
+// and that Security and CI passed for exactly that commit, and the job that publishes depends on that gate. The image is scanned
+// (Trivy) before it is pushed. There is no input that skips the gate.
+func TestReleaseWorkflowIsGatedAndScansBeforePush(t *testing.T) {
+	b, err := os.ReadFile("../.github/workflows/release.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(b), "\r\n", "\n")
+	gate := strings.Index(text, "\n  gate:")
+	image := strings.Index(text, "\n  image:")
+	if gate < 0 || image < 0 || gate > image {
+		t.Fatal("release.yml: the `gate` job must exist and come before the publishing `image` job")
+	}
+	gateJob, imageJob := text[gate:image], text[image:]
+	for _, want := range []string{
+		"git merge-base --is-ancestor \"$GITHUB_SHA\" origin/main",
+		"actions/runs?head_sha=$GITHUB_SHA",
+		"security.yml", "ci.yml",
+		`"$conclusion" != "success"`,
+		"fetch-depth: 0",
+		"actions: read",
+	} {
+		if !strings.Contains(gateJob, want) {
+			t.Errorf("release.yml gate job lacks %q", want)
+		}
+	}
+	if !regexp.MustCompile(`(?m)^    needs:\s*\[?\s*gate\b`).MatchString(imageJob) {
+		t.Error("release.yml: the `image` job must have `needs: gate`")
+	}
+	if strings.Contains(text, "skip_gate") || strings.Contains(text, "skip-gate") {
+		t.Error("release.yml: the gate must not have a bypass input")
+	}
+	scan := strings.Index(imageJob, "aquasecurity/trivy-action@")
+	push := strings.Index(imageJob, "push: true")
+	if scan < 0 || push < 0 || scan > push {
+		t.Error("release.yml: the image must be scanned with Trivy before the step that pushes it")
+	}
+	if i := strings.Index(imageJob, "ignore-unfixed: true"); i < 0 || !strings.Contains(imageJob, `exit-code: "1"`) {
+		t.Error("release.yml: the Trivy scan must fail the release (exit-code 1)")
 	}
 }
 

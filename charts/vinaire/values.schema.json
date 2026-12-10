@@ -101,6 +101,13 @@
       "enum": ["token", "oidc", "disabled"],
       "description": "token (default): paste a ServiceAccount token. oidc: log in through Keycloak/another OIDC provider. disabled: no login at all — local development only."
     },
+    "auth": {
+      "type": "object",
+      "properties": {
+        "allowInsecureTokenLogin": { "type": "boolean" },
+        "iUnderstandNoAuthentication": { "type": "boolean" }
+      }
+    },
     "keycloak": {
       "type": "object",
       "properties": {
@@ -131,7 +138,16 @@
         "sameSite": {
           "type": "string",
           "enum": ["strict", "lax", "none"]
-        }
+        },
+        "allowSameSiteNone": { "type": "boolean" }
+      },
+      "if": {
+        "properties": { "sameSite": { "const": "none" } },
+        "required": ["sameSite"]
+      },
+      "then": {
+        "properties": { "allowSameSiteNone": { "const": true } },
+        "required": ["allowSameSiteNone"]
       }
     },
     "sessionMaxTTL": {
@@ -145,6 +161,17 @@
       "items": { "type": "string", "minLength": 1 },
       "maxItems": 64,
       "description": "Reverse proxies (addresses or CIDRs) whose X-Forwarded-Proto: https is believed. Empty: nobody."
+    },
+    "configSyncInterval": {
+      "type": "string",
+      "pattern": "^[0-9]+(s|m)$",
+      "description": "How often each replica re-reads the saved settings (Go duration, 1s to 5m)."
+    },
+    "egressAllow": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+      "maxItems": 64,
+      "description": "Networks (addresses or CIDRs) Vinaire's GitOps and Keycloak/OIDC outbound requests may reach. Empty: no extra restriction."
     },
     "ingress": {
       "type": "object",

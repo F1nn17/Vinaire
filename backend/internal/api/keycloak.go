@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
+	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/keycloak"
 	"github.com/f1nn17/vinaire/backend/internal/netguard"
 	"github.com/f1nn17/vinaire/backend/internal/oidcbroker"
@@ -80,7 +81,7 @@ func (h *Handler) authDocsAvailable(w http.ResponseWriter) bool {
 }
 
 func (h *Handler) oidcHTTPClient() *http.Client {
-	return netguard.Client(netguard.Options{AllowLoopback: h.OIDCAllowInsecure, AllowHTTPOnPrivate: h.OIDCAllowHTTPPrivate, Timeout: 30 * time.Second})
+	return netguard.Client(netguard.Options{AllowLoopback: h.OIDCAllowInsecure, AllowHTTPOnPrivate: h.OIDCAllowHTTPPrivate, Timeout: 30 * time.Second, EgressAllow: netguard.EgressAllowlist()})
 }
 
 func (h *Handler) loadStoredOIDC(ctx context.Context) (*storedOIDC, error) {
@@ -129,41 +130,13 @@ func (h *Handler) RestoreOIDC(ctx context.Context) {
 			}
 		}
 	}
-	try := func() error {
-		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		defer cancel()
-		h.Auth.SetIdentityBroker(h.brokerFor(s.mode(), s.LegacyAdoptIssuer))
-		return h.Auth.ConfigureOIDC(cctx, h.oidcHTTPClient(), s.Issuer, s.ClientID, s.ClientSecret, s.RedirectURL, s.AllowToken)
-	}
-	if err := try(); err == nil {
+	// The settings are applied by the same reconcile pass that keeps every replica in step with the saved
+	// document (configsync.go); a Keycloak that doesn't answer yet is retried there, while signing in with a
+	// token keeps working in the meantime.
+	h.ReconcileOIDC(ctx)
+	if on, _ := h.Auth.SignInMethods(); on {
 		slog.Info("keycloak sign-in restored", "issuer", s.Issuer)
-		return
-	} else {
-		h.keycloak.mu.Lock()
-		h.keycloak.pendingErr = err.Error()
-		h.keycloak.mu.Unlock()
-		slog.Warn("keycloak sign-in is saved but Keycloak didn't answer — retrying; signing in with a token still works", "issuer", s.Issuer, "error", err)
 	}
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(30 * time.Second):
-			}
-			if err := try(); err != nil {
-				h.keycloak.mu.Lock()
-				h.keycloak.pendingErr = err.Error()
-				h.keycloak.mu.Unlock()
-				continue
-			}
-			h.keycloak.mu.Lock()
-			h.keycloak.pendingErr = ""
-			h.keycloak.mu.Unlock()
-			slog.Info("keycloak sign-in restored", "issuer", s.Issuer)
-			return
-		}
-	}()
 }
 
 // KeycloakStatus is GET /api/v1/auth/keycloak.
@@ -443,6 +416,9 @@ func (h *Handler) KeycloakSetup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// switch it on — discovery proves the realm and the secret work before anything is saved
+	// (the reconcile loop must not apply the old saved settings between this switch and the save)
+	h.cfgsync.oidcMu.Lock()
+	defer h.cfgsync.oidcMu.Unlock()
 	previousBroker := h.Auth.IdentityBroker()
 	// Reconfiguring keeps the pinned issuer of the accounts made before the issuer counted.
 	adopt := ""
@@ -459,16 +435,19 @@ func (h *Handler) KeycloakSetup(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusBadGateway, "Keycloak was set up, but Vinaire couldn't start using it: "+err.Error()+" — the URL Vinaire reaches Keycloak on must be the one the realm's issuer reports")
 		return
 	}
-	doc, _ := json.Marshal(storedOIDC{ // #nosec G117 -- sealed by the store, see above
+	saved := storedOIDC{
 		KeycloakURL: strings.TrimRight(p.BaseURL, "/"), Realm: p.Realm, Issuer: res.IssuerURL, ClientID: res.ClientID,
 		ClientSecret: res.ClientSecret.Reveal(), RedirectURL: redirect, AllowToken: b.AllowTokenLogin, IdentityMode: mode, KeyedBy: keyedByIssuerSubject, LegacyAdoptIssuer: adopt,
 		SetUpBy: callerName(r), SetUpAt: time.Now().UTC(),
-	})
+	}
+	doc, _ := json.Marshal(saved) // #nosec G117 -- sealed by the store, see above
 	if err := h.AuthDocs.SaveDoc(r.Context(), authDocName, doc); err != nil {
-		h.Auth.DisableOIDC() // never leave a setting on that wouldn't survive a restart
+		h.Auth.DisableOIDC()           // never leave a setting on that wouldn't survive a restart
+		h.cfgsync.oidc = oidcApplied{} // the reconcile loop re-applies what is really saved
 		respondError(w, http.StatusInternalServerError, "couldn't save the settings: "+err.Error())
 		return
 	}
+	h.markOIDCApplied(doc, &saved)
 	h.keycloak.mu.Lock()
 	h.keycloak.pendingErr = ""
 	h.keycloak.mu.Unlock()
@@ -594,6 +573,8 @@ func (h *Handler) KeycloakTokenLogin(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusBadRequest, `request body must be {"allow": true|false}`)
 		return
 	}
+	h.cfgsync.oidcMu.Lock()
+	defer h.cfgsync.oidcMu.Unlock()
 	s, err := h.loadStoredOIDC(r.Context())
 	if err != nil || s == nil {
 		respondError(w, http.StatusConflict, "Keycloak sign-in isn't set up")
@@ -603,13 +584,24 @@ func (h *Handler) KeycloakTokenLogin(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusConflict, err.Error())
 		return
 	}
-	s.AllowToken = b.Allow
-	doc, _ := json.Marshal(s) // #nosec G117 -- the document is handed to the sealed store (it refuses an unencrypted one); it never reaches a response
-	if err := h.AuthDocs.SaveDoc(r.Context(), authDocName, doc); err != nil {
+	// one version-checked read-modify-write of the document: only the flag changes, whatever else was saved meanwhile
+	var doc []byte
+	if err := clusters.UpdateDocument(r.Context(), h.AuthDocs, authDocName, func(plain []byte) ([]byte, bool, error) {
+		var cur storedOIDC
+		if err := json.Unmarshal(plain, &cur); err != nil || cur.Issuer == "" {
+			return nil, false, errors.New("Keycloak sign-in isn't set up")
+		}
+		cur.AllowToken = b.Allow
+		s = &cur
+		out, err := json.Marshal(cur) // #nosec G117 -- the document is handed to the sealed store (it refuses an unencrypted one); it never reaches a response
+		doc = out
+		return out, err == nil, err
+	}); err != nil {
 		_ = h.Auth.SetTokenLogin(!b.Allow)
 		respondError(w, http.StatusInternalServerError, "couldn't save the setting: "+err.Error())
 		return
 	}
+	h.markOIDCApplied(doc, s)
 	h.auditLog(r, "keycloak-token-login", "", s.Realm, "allow", b.Allow)
 	respondJSON(w, map[string]bool{"tokenLogin": b.Allow})
 }
@@ -624,12 +616,15 @@ func (h *Handler) KeycloakDisable(w http.ResponseWriter, r *http.Request) {
 	if !h.authDocsAvailable(w) {
 		return
 	}
+	h.cfgsync.oidcMu.Lock()
+	defer h.cfgsync.oidcMu.Unlock()
 	s, _ := h.loadStoredOIDC(r.Context())
 	if err := h.AuthDocs.SaveDoc(r.Context(), authDocName, []byte("null")); err != nil {
 		respondError(w, http.StatusInternalServerError, "couldn't save the setting: "+err.Error())
 		return
 	}
 	h.Auth.DisableOIDC()
+	h.markOIDCApplied([]byte("null"), nil)
 	realm := ""
 	if s != nil {
 		realm = s.Realm

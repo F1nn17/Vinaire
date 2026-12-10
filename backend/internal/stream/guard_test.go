@@ -8,9 +8,7 @@ import (
 )
 
 func shortChecks(t *testing.T) {
-	old := sessionCheckInterval
-	sessionCheckInterval = 10 * time.Millisecond
-	t.Cleanup(func() { sessionCheckInterval = old })
+	t.Cleanup(setSessionCheckInterval(10 * time.Millisecond))
 }
 
 func waitDone(t *testing.T, ctx context.Context, what string) {

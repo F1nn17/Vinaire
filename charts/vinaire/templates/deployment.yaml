@@ -50,6 +50,13 @@ spec:
               value: {{ default .Release.Name .Values.clusterName | quote }}
             - name: AUTH_MODE
               value: {{ .Values.authMode | quote }}
+            {{- if and (eq .Values.authMode "disabled") (or .Values.ingress.enabled (ne .Values.service.type "ClusterIP")) (not .Values.auth.iUnderstandNoAuthentication) }}
+            {{- fail "authMode=disabled runs every request with Vinaire's own broad ServiceAccount; with ingress.enabled=true or a NodePort/LoadBalancer Service that opens the cluster to anyone who can reach it. Use authMode=token or oidc, or set auth.iUnderstandNoAuthentication=true if this is a disposable cluster" }}
+            {{- end }}
+            {{- if .Values.auth.allowInsecureTokenLogin }}
+            - name: AUTH_ALLOW_INSECURE_TOKEN_LOGIN
+              value: "true"
+            {{- end }}
             {{- if eq .Values.authMode "oidc" }}
             - name: OIDC_ISSUER_URL
               value: {{ .Values.oidc.issuerURL | quote }}
@@ -80,6 +87,9 @@ spec:
               value: {{ .Values.audit.persistence.enabled | default false | quote }}
             - name: INSTALL_NETWORK_POLICY
               value: {{ .Values.networkPolicy.enabled | default false | quote }}
+            # how many replicas there are: the audit viewer shows one replica's file and says so when there are several
+            - name: INSTALL_REPLICAS
+              value: {{ .Values.replicaCount | default 1 | quote }}
             # ... and whether that policy lets any source in (ingressFrom empty)
             - name: INSTALL_NETWORK_POLICY_OPEN
               value: {{ and .Values.networkPolicy.enabled (not .Values.networkPolicy.ingressFrom) | default false | quote }}
@@ -152,6 +162,12 @@ spec:
             - name: TRUSTED_PROXIES
               value: {{ join "," .Values.trustedProxies | quote }}
             {{- end }}
+            - name: CONFIG_SYNC_INTERVAL
+              value: {{ .Values.configSyncInterval | quote }}
+            {{- if .Values.egressAllow }}
+            - name: EGRESS_ALLOW_CIDRS
+              value: {{ join "," .Values.egressAllow | quote }}
+            {{- end }}
             {{- if .Values.keycloak.serviceAccountSignIn.enabled }}
             - name: OIDC_USER_NAMESPACE
               value: {{ include "vinaire.userNamespace" . | quote }}
@@ -185,10 +201,21 @@ spec:
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-          readinessProbe:
+          # Startup does blocking work (key provider unwrap, loading the registry, restoring sign-in): the liveness
+          # probe only starts once /healthz has answered, and a slow start has up to 3 minutes (36 x 5 s).
+          startupProbe:
             httpGet:
               path: /healthz
               port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          # Readiness is /readyz: alive but unable to read the shared sessions or reach its Kubernetes API gets no traffic.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
           livenessProbe:
             httpGet:
               path: /healthz

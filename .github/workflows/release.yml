@@ -22,6 +22,12 @@ name: Release
 # is why tagging is part of this one rather than a separate step.) Pushing a v* tag by hand still
 # works and does the same.
 #
+# The gate (Roadmap Phase 116): nothing is built, signed or published unless the commit is on main and
+# the Security and CI workflows have PASSED for exactly this commit (the `gate` job; it waits up to 30 minutes
+# for runs still in progress and fails closed otherwise). There is deliberately no "skip the gate" input: an
+# emergency is handled by fixing main, not by bypassing the control. The freshly built image is also scanned with
+# Trivy before it is pushed.
+#
 # Third-party actions are pinned by commit, as in security.yml; Dependabot moves them.
 on:
   push:
@@ -37,8 +43,71 @@ permissions:
   contents: read
 
 jobs:
+  # Roadmap Phase 116: a release is signed with this workflow's identity, so what it signs must have been
+  # checked. (a) the commit is reachable from main (a tag pushed by hand on a side branch is refused);
+  # (b) the Security and CI workflows ran for this very commit on main and concluded success. Their jobs
+  # that only run on pull requests (integration, e2e, chaos) were already green on the PR that was merged.
+  gate:
+    name: Gate - on main, Security and CI passed for this commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read # list the workflow runs of this commit
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0 # the history, so "is an ancestor of main" can be answered
+
+      - name: The commit is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_SHA is not reachable from main - a release is made from a commit that went through main"
+            exit 1
+          fi
+
+      - name: Security and CI succeeded for exactly this commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          deadline=$(( $(date +%s) + 1800 ))
+          while :; do
+            runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100" \
+              --jq '.workflow_runs[] | [.path, .status, (.conclusion // "none"), .created_at, .html_url] | @tsv')
+            pending=0
+            failed=0
+            for wf in security.yml ci.yml; do
+              # the newest run of that workflow for this commit
+              line=$(printf '%s\n' "$runs" | awk -F'\t' -v p=".github/workflows/$wf" 'index($1, p) == 1' | sort -t"$(printf '\t')" -k4,4r | sed -n 1p)
+              if [ -z "$line" ]; then
+                echo "$wf: no run for $GITHUB_SHA yet"
+                pending=1
+                continue
+              fi
+              IFS=$'\t' read -r _ status conclusion _ url <<< "$line"
+              if [ "$status" != "completed" ]; then
+                echo "$wf: $status ($url)"
+                pending=1
+              elif [ "$conclusion" != "success" ]; then
+                echo "::error::$wf concluded '$conclusion' for $GITHUB_SHA: $url"
+                failed=1
+              else
+                echo "$wf: success ($url)"
+              fi
+            done
+            if [ "$failed" = 1 ]; then exit 1; fi
+            if [ "$pending" = 0 ]; then exit 0; fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::Security and CI did not finish successfully for $GITHUB_SHA within 30 minutes - wait for them on main, then run the release again"
+              exit 1
+            fi
+            sleep 30
+          done
+
   image:
     name: Build, push, sign, attest, release
+    needs: gate
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the GitHub Release
@@ -92,6 +161,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Roadmap Phase 116: the image is built into the local Docker daemon and scanned BEFORE anything is
+      # pushed (the same Trivy action and settings as security.yml's image job). The push below reuses
+      # these layers from the builder's cache, so it is the same image.
+      - name: Build the image for scanning (not pushed)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: vinaire:release-scan
+      - name: Trivy - fixable HIGH/CRITICAL fail the release
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: vinaire:release-scan
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
       - name: Build and push
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -125,6 +213,8 @@ jobs:
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
 
+      - name: Install Helm (pinned, sha256-checked)
+        run: .github/scripts/install-tools.sh helm
       - name: Package and push the Helm chart
         id: chart
         run: |

@@ -413,8 +413,11 @@ of Vinaire is shown in the user menu and at the top of Settings.
 When TLS ends at your ingress controller or reverse proxy, Vinaire itself sees plain HTTP. It believes the proxy's
 `X-Forwarded-Proto: https` **only from an address you name**, because any client that can reach Vinaire directly could send
 that header too. The default is nobody, so a **password, a token or an SSH key sent through such a proxy is refused**
-("may only be sent over HTTPS") until you list the proxy — the refusal tells you which address Vinaire saw. Signing in with a
-pasted token is not affected.
+("may only be sent over HTTPS") until you list the proxy — the refusal tells you which address Vinaire saw. **Signing in with a
+pasted token is affected too** (since 1.5.0): over plain HTTP it answers `400` unless it arrives over TLS, from a listed proxy or from
+loopback. A home server reached over plain HTTP with no TLS anywhere can opt out for the token sign-in only with `auth.allowInsecureTokenLogin=true`
+(env `AUTH_ALLOW_INSECURE_TOKEN_LOGIN`; `charts/vinaire/examples/values-local.yaml` sets it) — anyone who can sniff the network reads the token, so use it
+only on a trusted home network. It does not relax any other credential route.
 
 ```yaml
 trustedProxies:

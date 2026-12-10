@@ -210,9 +210,7 @@ func nodeRowFor(name string) api.NodeRow { return api.NodeRow{Name: name} }
 // An open live-update socket ends when its session is ended (sign-out, revoke) and a session signed in to another
 // cluster is not given a stream of this one.
 func TestStreamEndsWithTheSessionAndIsBoundToItsCluster(t *testing.T) {
-	old := sessionCheckInterval
-	sessionCheckInterval = 20 * time.Millisecond
-	defer func() { sessionCheckInterval = old }()
+	defer setSessionCheckInterval(20 * time.Millisecond)()
 
 	var asked atomic.Int32
 	fake := fakeAPIServer(t, &asked)

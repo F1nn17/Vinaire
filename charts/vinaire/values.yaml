@@ -63,6 +63,9 @@ sessions:
 # at /audit. It is a ReadWriteOnce volume with one writer, so it needs replicaCount: 1 (the Deployment
 # is then replaced rather than rolled, because the new pod can't mount it while the old one holds it),
 # and the claim is kept when the release is uninstalled.
+# Each replica keeps its own audit file, and the audit viewer shows only the replica that answered (it says so when
+# replicaCount > 1). For a complete trail with several replicas, ship every pod's stdout (where each action is also logged)
+# to your log system / SIEM.
 audit:
   persistence:
     enabled: false
@@ -127,6 +130,22 @@ clusterName: ""
 # OIDC issuer).
 authMode: token
 
+# Sign-in switches that relax a guard. Both are off by default; read the risk before turning one on.
+auth:
+  # Pasted-token sign-in (authMode=token) refuses plain http: a token is a password. It is accepted over TLS
+  # (here or ended by a proxy named in trustedProxies, which must send X-Forwarded-Proto: https) or from loopback.
+  # A home server reached over plain http (http://vinaire.k3s.home through Traefik, examples/values-local.yaml)
+  # is neither, so sign-in answers 400. Setting this to true (env AUTH_ALLOW_INSECURE_TOKEN_LOGIN) lets the
+  # sign-in accept the token over http. RISK: anyone who can read traffic on the network path can read the token
+  # and the session cookie. Only for a trusted home network. It relaxes the token sign-in ONLY: cluster
+  # credentials, kubeconfigs, SSH logins and a Keycloak administrator's password still need TLS. Vinaire
+  # logs a warning at start and Settings -> Security lists it as a finding.
+  allowInsecureTokenLogin: false
+  # authMode=disabled runs EVERY request with Vinaire's own ServiceAccount, which this chart gives broad rights.
+  # Combined with an Ingress or a NodePort/LoadBalancer Service that is a cluster open to whoever can reach it,
+  # so the chart refuses that combination unless this is true. Leave it false except on a disposable cluster.
+  iUnderstandNoAuthentication: false
+
 oidc:
   issuerURL: ""
   clientID: ""
@@ -172,8 +191,12 @@ cookie:
   secure: true
   # strict: the session cookie is never sent on a cross-site request. Use "lax"
   # only if something legitimately links into Vinaire from another site, and
-  # "none" only for a deployment where the UI and the API are on different sites.
+  # "none" only for a deployment where the UI and the API are on different sites —
+  # and then only together with allowSameSiteNone: true (the chart refuses "none" otherwise,
+  # because a cookie sent on cross-site requests leaves CSRF defence to the Origin check alone).
   sameSite: strict
+  # The explicit extra step that "sameSite: none" needs. Leave false.
+  allowSameSiteNone: false
 
 # How long a login lasts at most, whatever the token's own lifetime (a
 # ServiceAccount token can be valid for a year). A Go duration.
@@ -200,6 +223,21 @@ trustForwardedFor: false
 #   trustedProxies:
 #     - 10.42.0.15/32
 trustedProxies: []
+
+# Optional allowlist for the outbound requests Vinaire makes on a person's behalf to GitOps repositories and to the
+# Keycloak/OIDC server (EGRESS_ALLOW_CIDRS): addresses or CIDRs. Empty (the default) changes nothing — private networks
+# are reachable, loopback/link-local/metadata never are. When set, a destination outside the list is refused, checked on
+# the address actually connected to (so DNS can't redirect it) and again on every redirect. It only narrows: listing
+# loopback or 169.254.0.0/16 does not unblock them. Use it to stop someone with gitops/auth rights from pointing Vinaire
+# at your internal https services.
+#   egressAllow:
+#     - 10.20.0.0/16
+egressAllow: []
+
+# How often every replica re-reads what the Settings page saved in the Secret (the cluster registry, Keycloak sign-in,
+# GitOps sources) and makes itself match it, so a change made on one replica takes effect on all of them. A Go
+# duration, 1s to 5m. Only matters with more than one replica.
+configSyncInterval: "5s"
 
 # Optional, independent proxies to an already-running observability
 # stack (Vinaire never installs or evaluates these itself) — see

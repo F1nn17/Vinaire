@@ -52,8 +52,8 @@ jobs:
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
-      - name: npm install
-        run: npm install
+      - name: npm ci
+        run: npm ci
 
       - name: eslint
         run: npm run lint
@@ -170,9 +170,9 @@ jobs:
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
-      - name: npm install
+      - name: npm ci
         working-directory: frontend
-        run: npm install
+        run: npm ci
 
       - name: Install Playwright browsers
         working-directory: frontend
@@ -233,8 +233,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Install k3d
-        run: .github/scripts/install-tools.sh k3d
+      - name: Install k3d and Helm
+        run: .github/scripts/install-tools.sh k3d helm
 
       - name: Install kubectl
         uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
@@ -256,7 +256,7 @@ jobs:
           echo "gateway: $gw"
           docker run -d --name keycloak -p 8180:8080 \
             -e KEYCLOAK_ADMIN=admin -e KEYCLOAK_ADMIN_PASSWORD="$KC_ADMIN_PASSWORD" \
-            quay.io/keycloak/keycloak:26.0 start-dev
+            quay.io/keycloak/keycloak:26.0@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858 start-dev
           for i in $(seq 1 90); do
             curl -sf "http://$gw:8180/realms/master" > /dev/null && break
             sleep 3
@@ -330,6 +330,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Helm (pinned, sha256-checked)
+        run: .github/scripts/install-tools.sh helm
 
       - name: helm lint (defaults and both example value files)
         run: |
@@ -465,8 +468,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install k3d
-        run: .github/scripts/install-tools.sh k3d
+      - name: Install k3d and Helm
+        run: .github/scripts/install-tools.sh k3d helm
 
       - name: Create a cluster
         run: k3d cluster create vinaire-upgrade --agents 0 --no-lb --wait --timeout 180s
