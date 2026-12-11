@@ -1353,6 +1353,8 @@
  "Sign in": "Войти",
  "Sign in to continue": "Войдите, чтобы продолжить",
  "Sign in with Keycloak": "Войти через Keycloak",
+ "This replica could not refresh its security settings. Try again shortly.": "Эта реплика не смогла обновить настройки безопасности. Повторите попытку чуть позже.",
+ "Token sign-in was turned off by an administrator and Keycloak is not reachable from this replica right now. Try again in a moment.": "Вход по токену выключен администратором, а Keycloak сейчас недоступен с этой реплики. Повторите попытку через минуту.",
  "Sign out": "Выйти",
  "Sign-in": "Вход",
  "Sign-in and identity server. Image `quay.io/keycloak/keycloak`, connected to a PostgreSQL that already exists.": "Сервер входа и учётных записей. Образ `quay.io/keycloak/keycloak`, подключается к уже существующему PostgreSQL.",

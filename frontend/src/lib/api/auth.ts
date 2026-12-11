@@ -7,6 +7,10 @@ export type AuthConfig = {
   oidc?: boolean;
   // pasting a token is open
   tokenLogin?: boolean;
+  // an administrator turned pasting a token off and this replica cannot reach Keycloak right now: nobody can sign in here yet
+  tokenLoginBlockedByPolicy?: boolean;
+  // this replica could not refresh its security settings in time: new sign-ins are refused for the moment
+  settingsStale?: boolean;
 };
 
 // Not routed through apiFetch: this one call must succeed even when the

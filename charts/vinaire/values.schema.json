@@ -105,6 +105,7 @@
       "type": "object",
       "properties": {
         "allowInsecureTokenLogin": { "type": "boolean" },
+        "breakGlassTokenLogin": { "type": "boolean" },
         "iUnderstandNoAuthentication": { "type": "boolean" }
       }
     },
@@ -166,6 +167,11 @@
       "type": "string",
       "pattern": "^[0-9]+(s|m)$",
       "description": "How often each replica re-reads the saved settings (Go duration, 1s to 5m)."
+    },
+    "configMaxStaleness": {
+      "type": "string",
+      "pattern": "^$|^[0-9]+(s|m|h)$",
+      "description": "How long a replica may go without reading and applying the saved security settings before it leaves the Service and refuses new sign-ins (Go duration, at least 3x configSyncInterval, at most 1h). Empty: no limit."
     },
     "egressAllow": {
       "type": "array",
@@ -275,6 +281,25 @@
         "clusterManagement": {
           "type": "object",
           "properties": { "create": { "type": "boolean" } }
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535, "not": { "const": 8080 } },
+        "serviceMonitor": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "interval": { "type": "string" },
+            "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        },
+        "networkPolicy": {
+          "type": "object",
+          "properties": { "from": { "type": "array" } }
         }
       }
     },

@@ -3,6 +3,7 @@
 #
 # It installs the chart with two replicas into a scratch namespace of the cluster kubectl points at, then:
 #   1. a login on pod 1 is accepted by pod 2;
+#   1b. a setting (the GitOps mode) changed through pod 1 shows on pod 2 within CONFIG_SYNC_INTERVAL + 5 s, and back (Phase 117);
 #   2. pod 1 is deleted: the session still works on pod 2 and on the pod that replaces pod 1 — nobody signs in again;
 #   3. pod 2 is cut off from the Kubernetes API (an iptables rule on the k3d node drops what it sends to the node,
 #      connections that already exist included): within SESSION_STALE_LIMIT it keeps working, past it every session is refused (fail closed);
@@ -22,6 +23,7 @@ REL=chaos
 IMAGE_REPO="${IMAGE_REPO:-vinaire}"
 IMAGE_TAG="${IMAGE_TAG:-chaos}"
 LIMIT_SECONDS=20          # SESSION_STALE_LIMIT used by the test
+SYNC_INTERVAL_SECONDS=2   # configSyncInterval used by the test (CONFIG_SYNC_INTERVAL)
 P1=18081 P2=18082 P3=18083
 PIDS=()
 fails=0
@@ -72,7 +74,7 @@ say "install two replicas into $NS"
 kubectl create namespace "$NS" > /dev/null 2>&1 || true
 helm upgrade --install "$REL" "$(dirname "$0")/../charts/vinaire" -n "$NS" \
   --set image.repository="$IMAGE_REPO" --set image.tag="$IMAGE_TAG" --set image.pullPolicy=Never \
-  --set replicaCount=2 --set sessions.store=secret --set sessions.staleLimit="${LIMIT_SECONDS}s" \
+  --set replicaCount=2 --set configSyncInterval="${SYNC_INTERVAL_SECONDS}s" --set sessions.store=secret --set sessions.staleLimit="${LIMIT_SECONDS}s" \
   --set authMode=token --set cookie.secure=false \
   --wait --timeout 240s || { echo "install failed"; exit 1; }
 
@@ -97,6 +99,34 @@ KEEP=$(login $P1 "$VIEWER_TOKEN")
 check "admin session on pod 1" 200 "$(me $P1 "$ADMIN")"
 t=$(until_code $P2 "$VICTIM" 200 15); check "the viewer session reaches pod 2 (seconds)" "$t" "$t"
 [ "$t" = timeout ] && bad "pod 2 never learned the session"
+
+
+say "1b. a setting changed on pod 1 reaches pod 2 through the shared Secret (CONFIG_SYNC_INTERVAL=${SYNC_INTERVAL_SECONDS}s)"
+# Roadmap Phase 117 (audit VNR-13): a change handler writes the sealed Secret on the pod that got the request; the other pod must
+# pick it up on its next re-read. The setting used is the cluster's GitOps mode (stored in the sealed `gitops` document; "argocd"
+# starts no worker and touches nothing). It is changed through ONE pod and read through the OTHER, then put back the same way.
+gitops_mode() { # gitops_mode port cookie → the mode the pod reports, or "?"
+  curl -s --max-time 10 -H "Cookie: vinaire_session=$2" "http://localhost:$1/api/v1/gitops" | sed -n 's/.*"mode": *"\([a-z]*\)".*/\1/p' | head -1 | grep . || echo '?'
+}
+set_mode() { # set_mode port cookie mode → HTTP status
+  curl -s -o /dev/null -w '%{http_code}' --max-time 20 -X PUT -H "Cookie: vinaire_session=$2" -H 'Content-Type: application/json' \
+    -d "{\"mode\":\"$3\"}" "http://localhost:$1/api/v1/gitops/mode"
+}
+follows() { # follows pod port cookie want → waits up to SYNC_INTERVAL+5 s for the mode on that pod
+  local start=$SECONDS got="?"
+  while [ $((SECONDS-start)) -le $((SYNC_INTERVAL_SECONDS + 5)) ]; do
+    got=$(gitops_mode "$2" "$3")
+    if [ "$got" = "$4" ]; then ok "$1 reports gitops mode $4, $((SECONDS-start))s after the change on the other pod"; return 0; fi
+    sleep 1
+  done
+  bad "config sync: pod $1 still reports gitops mode '$got' (wanted '$4') $((SECONDS-start))s after the change was made on the other pod (limit $((SYNC_INTERVAL_SECONDS + 5))s)"
+  return 1
+}
+check "gitops mode starts as off on pod 2" off "$(gitops_mode $P2 "$ADMIN")"
+check "pod 1 accepts the change of the gitops mode" 200 "$(set_mode $P1 "$ADMIN" argocd)"
+follows "$POD2" $P2 "$ADMIN" argocd
+check "pod 2 accepts the change back (it must then show on pod 1)" 200 "$(set_mode $P2 "$ADMIN" off)"
+follows "$POD1" $P1 "$ADMIN" off
 
 say "2. pod 1 is deleted: nobody signs in again"
 kubectl -n "$NS" delete pod "$POD1" --wait=true > /dev/null

@@ -84,3 +84,30 @@ func TestReadyzIsReadyWithNoChecksAndIsOpen(t *testing.T) {
 		t.Fatalf("through the router without a session: %d", w.Code)
 	}
 }
+
+func TestReadinessFailsWhileTheSecuritySettingsAreStale(t *testing.T) {
+	stale := false
+	rd := newReadiness(configFreshnessCheck(func() (time.Time, bool) { return time.Unix(0, 0), stale }))
+	now := time.Unix(1000, 0)
+	rd.now = func() time.Time { return now }
+	get := func() int {
+		w := httptest.NewRecorder()
+		rd.handle(w, httptest.NewRequest("GET", "/readyz", nil))
+		return w.Code
+	}
+	if get() != 200 {
+		t.Fatal("not ready while fresh")
+	}
+	stale = true
+	now = now.Add(10 * time.Second) // past the probe cache
+	w := httptest.NewRecorder()
+	rd.handle(w, httptest.NewRequest("GET", "/readyz", nil))
+	if w.Code != 503 || strings.Contains(w.Body.String(), "settings") {
+		t.Fatalf("%d %s: 503 with a generic body expected", w.Code, w.Body)
+	}
+	stale = false
+	now = now.Add(10 * time.Second)
+	if get() != 200 {
+		t.Fatal("did not recover")
+	}
+}

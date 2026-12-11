@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/f1nn17/vinaire/backend/internal/config"
 	"github.com/f1nn17/vinaire/backend/internal/trustedproxy"
@@ -56,5 +57,33 @@ func TestAnOpenNetworkPolicyIsAFactOnlyWhenThePolicyIsOn(t *testing.T) {
 	t.Setenv("INSTALL_NETWORK_POLICY", "false")
 	if i := installationFacts(config.Config{}, trustedproxy.Set{}); i.NetworkPolicyOpen {
 		t.Fatalf("an open flag without a policy: %+v", i)
+	}
+}
+
+func TestBreakGlassTokenLoginAndTheStalenessLimitAreReportedAsFacts(t *testing.T) {
+	t.Setenv("AUTH_BREAK_GLASS_TOKEN_LOGIN", "true")
+	t.Setenv("CONFIG_MAX_STALENESS", "2m")
+	i := installationFacts(config.Config{AuthMode: "token"}, trustedproxy.Set{})
+	if strings.Join(i.DevOptOuts, ",") != "AUTH_BREAK_GLASS_TOKEN_LOGIN=true" || i.ConfigMaxStalenessSeconds != 120 {
+		t.Fatalf("%+v", i)
+	}
+	t.Setenv("AUTH_BREAK_GLASS_TOKEN_LOGIN", "")
+	t.Setenv("CONFIG_MAX_STALENESS", "")
+	if i := installationFacts(config.Config{AuthMode: "token"}, trustedproxy.Set{}); len(i.DevOptOuts) != 0 || i.ConfigMaxStalenessSeconds != 0 {
+		t.Fatalf("%+v", i)
+	}
+}
+
+func TestConfigMaxStalenessIsValidatedStrictly(t *testing.T) {
+	five := 5 * time.Second
+	for raw, want := range map[string]time.Duration{"": 0, "0": 0, "2m": 2 * time.Minute, "15s": 15 * time.Second, "1h": time.Hour} {
+		if d, err := parseConfigMaxStaleness(raw, five); err != nil || d != want {
+			t.Errorf("%q: %v %v", raw, d, err)
+		}
+	}
+	for _, raw := range []string{"14s", "61m", "soon", "-1m"} {
+		if _, err := parseConfigMaxStaleness(raw, five); err == nil {
+			t.Errorf("%q must be refused", raw)
+		}
 	}
 }

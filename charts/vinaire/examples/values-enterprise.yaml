@@ -31,6 +31,10 @@ sessions:
   store: secret
   staleLimit: 1m
 
+# The saved security settings (sign-in policy, Keycloak, GitOps) must reach every replica: one that cannot read or apply them for
+# two minutes leaves the Service (/readyz) and refuses new sign-ins until it can; existing sessions are not touched.
+configMaxStaleness: "2m"
+
 # Master key of the encrypted store wrapped by Vault/OpenBao Transit, so reading the Secrets of the namespace is not enough
 # (create the Transit key first: vault write -f transit/keys/vinaire). Remove this block to keep the default (local).
 keyProvider:

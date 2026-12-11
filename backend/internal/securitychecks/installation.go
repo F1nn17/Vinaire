@@ -20,6 +20,9 @@ type Installation struct {
 	// NetworkPolicyOpen: it is on but ingressFrom is empty, so it lets any source in (Roadmap Phase 103)
 	NetworkPolicyOpen bool
 
+	// ConfigMaxStalenessSeconds: CONFIG_MAX_STALENESS, 0 when off (Roadmap VAI-07).
+	ConfigMaxStalenessSeconds int
+
 	HTTPKeycloakAllowed bool     // OIDC_ALLOW_HTTP_PRIVATE_NETWORK
 	DevOptOuts          []string // names of the development-only switches that are on
 	StoreUnencrypted    bool     // the cluster registry is kept unencrypted
@@ -56,7 +59,7 @@ func init() {
 		Check{
 			ID: "inst-dev-optouts", Category: "This installation", Severity: High,
 			Title:       "A development-only switch is on",
-			Description: "One of the switches that turn off a safety check for local development is set (plain http for git, Keycloak, SSH credentials, Vault or a pasted sign-in token). They are never meant for a real deployment; a home network without TLS is the one accepted exception (AUTH_ALLOW_INSECURE_TOKEN_LOGIN), and it still shows as a warning here.",
+			Description: "One of the switches that turn off a safety check for local development is set (plain http for git, Keycloak, SSH credentials, Vault or a pasted sign-in token, or AUTH_BREAK_GLASS_TOKEN_LOGIN, which lets a pasted token in although an administrator turned that off). They are never meant for a real deployment; a home network without TLS is the one accepted exception (AUTH_ALLOW_INSECURE_TOKEN_LOGIN), and it still shows as a warning here.",
 			Remediation: "Remove the variable named below from the deployment's environment.",
 			Needs:       []string{"installation"},
 			Run: func(s *Snapshot) []Finding {
@@ -155,6 +158,16 @@ func init() {
 			Needs:       []string{"installation"},
 			Run: installationCheck(func(i *Installation) (string, bool) {
 				return "sessions.staleLimit is empty", i.SessionStore == "secret" && i.AuthMode != "disabled" && i.StaleLimitSeconds == 0
+			}),
+		},
+		Check{
+			ID: "inst-config-staleness-unbounded", Category: "This installation", Severity: Low,
+			Title:       "A replica that cannot refresh its saved security settings keeps running the old ones without a time limit",
+			Description: "configMaxStaleness is empty, so a replica that cannot read the sealed settings (or cannot apply them, for example a Keycloak it cannot reach) goes on with the last settings it applied for as long as the outage lasts: a sign-in policy changed meanwhile on another replica does not reach it. This is the availability-first default, not a fault.",
+			Remediation: "Set configMaxStaleness (e.g. 2m) in the chart's values where a policy change must hold everywhere: past it the replica leaves the Service (/readyz) and refuses new sign-ins until it can refresh; sessions that already exist are not touched.",
+			Needs:       []string{"installation"},
+			Run: installationCheck(func(i *Installation) (string, bool) {
+				return "configMaxStaleness is empty", i.AuthMode != "disabled" && i.ConfigMaxStalenessSeconds == 0
 			}),
 		},
 		Check{
