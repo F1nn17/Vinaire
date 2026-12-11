@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-11
+
 ### Security
 - **A disabled "paste a token" sign-in stays disabled on a replica that cannot reach Keycloak (audit VNR-12).** The policy is kept apart from the OIDC
   client: a replica whose Keycloak is down no longer reopens token sign-in; it answers 403 and the sign-in page says why. The emergency way in is the new

@@ -40,7 +40,7 @@ The interface is available in English and Russian.
 On any cluster with `kubectl` and [Helm](https://helm.sh/docs/intro/install/):
 
 ```bash
-helm upgrade --install vinaire oci://ghcr.io/f1nn17/charts/vinaire --version 1.5.2 \
+helm upgrade --install vinaire oci://ghcr.io/f1nn17/charts/vinaire --version 1.6.0 \
   --namespace vinaire --create-namespace
 
 kubectl -n vinaire port-forward svc/vinaire 8080:8080      # then open http://localhost:8080
@@ -55,7 +55,7 @@ Every release image and the chart are signed (keyless, with cosign) and carry an
 attestation. To verify before you run:
 
 ```bash
-cosign verify ghcr.io/f1nn17/vinaire:1.5.2 \
+cosign verify ghcr.io/f1nn17/vinaire:1.6.0 \
   --certificate-identity-regexp 'https://github.com/F1nn17/Vinaire/\.github/workflows/release\.yml@.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -228,7 +228,7 @@ it through your Ingress controller (the example uses Traefik; use `nginx` etc. a
 has). The released chart and image are public on GitHub's registry:
 
 ```bash
-helm upgrade --install vinaire oci://ghcr.io/f1nn17/charts/vinaire --version 1.5.2   --namespace vinaire --create-namespace   --set ingress.enabled=true --set ingress.className=traefik   --set 'ingress.hosts[0].host=vinaire.example.com'
+helm upgrade --install vinaire oci://ghcr.io/f1nn17/charts/vinaire --version 1.6.0   --namespace vinaire --create-namespace   --set ingress.enabled=true --set ingress.className=traefik   --set 'ingress.hosts[0].host=vinaire.example.com'
 ```
 
 To run a build of your own instead, push the image and use the chart from a checkout:
@@ -470,6 +470,8 @@ a replica that has had no traffic for longer than the limit refuses everyone if 
 defaults, and never replaces one you set. Upgrading to **1.3.0** with it failed with
 `nil pointer evaluating interface {}.create` — for that one step use `--reset-then-reuse-values` (or pass your values file
 with `-f`). Releases are checked by CI by upgrading earlier ones with `--reuse-values`.
+
+**Upgrading to 1.6.0 — nothing you have to do; four things to know** (full list in the [changelog](./CHANGELOG.md)). (1) A disabled "paste a token" sign-in now stays disabled even on a replica that cannot reach Keycloak (it answers 403); the emergency way in is `auth.breakGlassTokenLogin` (off by default, logged as an error). (2) New, off by default: `configMaxStaleness` (a replica that could not refresh its settings for longer leaves the Service and refuses new sign-ins; `examples/values-enterprise.yaml` sets `2m`) and `metrics.enabled` (Prometheus metrics of Vinaire itself on a separate port, optional ServiceMonitor). (3) With more than one replica, a slow Kubernetes API no longer blocks the add/remove cluster handlers. (4) Releases are now gated on a full verification run of the exact commit and built as one image that is scanned, pushed, signed and verified by digest; BuildKit's own registry SBOM/provenance were replaced by the signed CycloneDX SBOM and GitHub's provenance attestation.
 
 **Upgrading to 1.5.2 — four things to check** (full list in the [changelog](./CHANGELOG.md)). (1) With more than one replica, a change made in Settings (clusters, Keycloak sign-in, GitOps) now reaches every replica within `configSyncInterval` (5s). (2) A homelab behind an **http** Ingress: pasted-token sign-in needs `auth.allowInsecureTokenLogin: true` (set in `examples/values-local.yaml`; off by default; token sign-in only). (3) `authMode: disabled` with an Ingress or a NodePort/LoadBalancer Service, and `cookie.sameSite: none`, are refused by the chart unless you confirm them (`auth.iUnderstandNoAuthentication`, `cookie.allowSameSiteNone`). (4) The readiness probe is now `/readyz` and there is a `startupProbe`; nothing to set. Optional: `egressAllow` restricts where GitOps and Keycloak requests may go.
 
