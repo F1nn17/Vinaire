@@ -1052,6 +1052,10 @@ resource name it doesn't know at build time — these pages instead read
 
 ## Conventions
 
+### Commits and pull requests
+
+- **Do not add a `Co-Authored-By: Claude …` trailer to a commit message** (owner's rule, 2026-12-11). The line `🤖 Generated with [Claude Code](https://claude.com/claude-code)` at the end of a pull request description may stay.
+
 ### Go (`/backend`)
 
 - Format with `gofmt` (tabs, standard Go style) before committing.
