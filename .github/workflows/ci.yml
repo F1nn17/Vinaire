@@ -84,7 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: "npm"
@@ -145,7 +145,7 @@ jobs:
       # Roadmap Phase 78: the lifecycle scenarios (install -> recreate the pod -> dump -> restore ->
       # delete, for PostgreSQL and Redis) install exactly what the "Install from an image" wizard
       # builds, so its code renders the manifests (frontend/scripts/render-image-fixtures.ts).
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "20"
           cache: "npm"
@@ -203,7 +203,7 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://localhost:8080/healthz && exit 0; sleep 1; done
           echo "backend never became healthy"; cat backend-e2e.log; exit 1
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "20"
           cache: "npm"
@@ -320,7 +320,7 @@ jobs:
           kubectl create clusterrolebinding e2e-admin --clusterrole=cluster-admin --serviceaccount=default:e2e-admin
           echo "E2E_ADMIN_TOKEN=$(kubectl create token e2e-admin -n default --duration=40m)" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "20"
           cache: "npm"
