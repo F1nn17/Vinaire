@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -78,6 +79,8 @@ type Manager struct {
 
 	lastHash [32]byte // of the stored document this replica last applied (Sync)
 	haveHash bool
+	// gen is bumped by every applyLocked (every local change of the configuration); see Sync.
+	gen atomic.Uint64
 }
 
 type runtime struct {
@@ -144,37 +147,49 @@ func parseConfig(raw []byte) (storedConfig, error) {
 // Sync makes this replica's view of the configuration the stored one (Roadmap Phase 116). The sealed document is
 // the single source of truth: with several replicas a source added, removed or switched on another one must
 // reach this one too, above all the leader, which is the only one that polls. It is cheap when nothing
-// changed (one read, a hash), and a read or parse failure keeps what is running. The workers of sources that
+// changed (one read, a hash), and a read or parse failure keeps what is running (and returns false). The workers of sources that
 // are unchanged are not disturbed; a source that disappeared is stopped and never applied again.
-func (m *Manager) Sync(ctx context.Context) {
+func (m *Manager) Sync(ctx context.Context) bool {
 	if m.store == nil {
-		return
+		return true
 	}
+	// The read is done WITHOUT m.mu (Roadmap VNR-13): a slow Kubernetes API must not hold up the handlers that add or remove
+	// a source. gen counts the local changes; a read that began before one is dropped, so a late, old read never rolls a
+	// newer write back (the next pass reads again).
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.root == nil {
-		return // not started
+	started := m.root != nil
+	m.mu.Unlock()
+	if !started {
+		return true // not started
 	}
+	gen := m.gen.Load()
 	raw, err := m.store.LoadDoc(ctx, docName)
 	if err != nil {
 		slog.Warn("gitops: couldn't re-read the saved configuration, keeping what is running", "error", err)
-		return
+		return false
+	}
+	cfg, perr := parseConfig(raw)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.gen.Load() != gen {
+		return true // a local change happened meanwhile; this read may be older than it
 	}
 	if m.haveHash && sha256.Sum256(raw) == m.lastHash {
-		return
+		return true
 	}
-	cfg, err := parseConfig(raw)
-	if err != nil {
-		slog.Warn("gitops: the saved configuration can't be read, keeping what is running", "error", err)
-		return
+	if perr != nil {
+		slog.Warn("gitops: the saved configuration can't be read, keeping what is running", "error", perr)
+		return false
 	}
 	m.applyLocked(cfg, raw)
+	return true
 }
 
 // applyLocked makes the running state match cfg (the document whose bytes are raw): sources that are gone are
 // stopped and forgotten, new or changed ones get a worker, modes are replaced, and each worker runs only while
 // its cluster is native.
 func (m *Manager) applyLocked(cfg storedConfig, raw []byte) {
+	m.gen.Add(1)
 	m.lastHash, m.haveHash = sha256.Sum256(raw), true
 	m.modes = map[string]Mode{}
 	for c, mode := range cfg.Modes {

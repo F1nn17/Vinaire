@@ -45,7 +45,16 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+            {{- if .Values.metrics.enabled }}
+            - name: metrics
+              containerPort: {{ int .Values.metrics.port }}
+              protocol: TCP
+            {{- end }}
           env:
+            {{- if .Values.metrics.enabled }}
+            - name: METRICS_ADDR
+              value: {{ printf ":%d" (int .Values.metrics.port) | quote }}
+            {{- end }}
             - name: CLUSTER_NAME
               value: {{ default .Release.Name .Values.clusterName | quote }}
             - name: AUTH_MODE
@@ -55,6 +64,10 @@ spec:
             {{- end }}
             {{- if .Values.auth.allowInsecureTokenLogin }}
             - name: AUTH_ALLOW_INSECURE_TOKEN_LOGIN
+              value: "true"
+            {{- end }}
+            {{- if .Values.auth.breakGlassTokenLogin }}
+            - name: AUTH_BREAK_GLASS_TOKEN_LOGIN
               value: "true"
             {{- end }}
             {{- if eq .Values.authMode "oidc" }}
@@ -164,6 +177,10 @@ spec:
             {{- end }}
             - name: CONFIG_SYNC_INTERVAL
               value: {{ .Values.configSyncInterval | quote }}
+            {{- if .Values.configMaxStaleness }}
+            - name: CONFIG_MAX_STALENESS
+              value: {{ .Values.configMaxStaleness | quote }}
+            {{- end }}
             {{- if .Values.egressAllow }}
             - name: EGRESS_ALLOW_CIDRS
               value: {{ join "," .Values.egressAllow | quote }}

@@ -136,6 +136,15 @@ own; every grant audited; removal on leaving the group) and a new entry in AGENT
 - **No emergency bypass of the release gate.** A fix goes to `main` first.
 - **Not done, left to the owner:** a shared limiter for failed sign-ins (the budget is per replica), moving `/proxy/` to its own origin, own Prometheus metrics, a load test.
 
+## Audit of 2026-12-11 (v1.5.2) — Roadmap Phase 117
+
+- **A disabled token sign-in fails closed, with a break-glass (owner to confirm).** Locking people out while Keycloak is down is the intended price of "Keycloak/MFA only"; `AUTH_BREAK_GLASS_TOKEN_LOGIN` is the logged way back in.
+- **The settings age limit is opt-in** (`configMaxStaleness`), so the availability-first default stays; the enterprise example turns it on. A single cluster entry that cannot be built does not make a replica stale (otherwise one bad entry would take every replica out of the Service).
+- **A release needs full verification on its own commit by default.** The only way around is the explicit, logged `fullVerification=false`. Nothing may be merged to `main` between the verification run and the release.
+- **The image is built once; BuildKit's registry SBOM/provenance are dropped** in favour of the signed CycloneDX SBOM and GitHub's provenance attestation, so that the scanned image is the pushed one.
+- **Metrics are hand-written, on their own unauthenticated port, off by default** — no Prometheus client dependency, nothing from a request in a label. Left out: `sessions_active` (the store has no cheap count) and an audit counter.
+- **Still not done, left to the owner:** a shared limiter for failed sign-ins, `/proxy/` on its own origin, a load test, the rest of the frontend (files Node cannot import without `.ts` extensions are untested).
+
 ## Working with agents
 
 - Work through phases one after another in a session until the context fills, then continue in a new one. Each phase ends with a commit, a CHANGELOG.md entry and a short summary (done / checked / left).

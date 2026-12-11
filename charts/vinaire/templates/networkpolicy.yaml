@@ -25,6 +25,14 @@ spec:
       from:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+    {{- if and .Values.metrics.enabled .Values.metrics.networkPolicy.from }}
+    # Roadmap Phase 117: the metrics port (no sign-in) only from the peers named under metrics.networkPolicy.from.
+    - ports:
+        - port: {{ int .Values.metrics.port }}
+          protocol: TCP
+      from:
+        {{- toYaml .Values.metrics.networkPolicy.from | nindent 8 }}
+    {{- end }}
   egress:
     # DNS
     - ports:

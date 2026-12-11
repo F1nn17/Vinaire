@@ -416,6 +416,16 @@ kubectl create clusterrolebinding shiraku-admin --clusterrole=cluster-admin \
 `auth.allowInsecureTokenLogin=true` (переменная `AUTH_ALLOW_INSECURE_TOKEN_LOGIN`; её включает `charts/vinaire/examples/values-local.yaml`) —
 кто видит трафик сети, читает токен, поэтому только для доверенной домашней сети. Остальные маршруты с учётными данными это не ослабляет.
 
+**Для установок в организации** (всё выключено по умолчанию; первые два значения включает `charts/vinaire/examples/values-enterprise.yaml`):
+`configMaxStaleness: 2m` (переменная `CONFIG_MAX_STALENESS`) ограничивает, как долго реплика может жить с настройками, которые не смогла обновить: позже
+реплика выходит из Service (`/readyz` отвечает 503) и отказывает *новым* входам, пока обновление не удастся (действующие сеансы ограничивает
+`sessions.staleLimit`). Если администратор выключил вход по вставленному токену, он **остаётся выключенным на каждой реплике, даже на той, что не достаёт до Keycloak**
+(страница входа так и говорит); аварийный вход — `auth.breakGlassTokenLogin=true` (`AUTH_BREAK_GLASS_TOKEN_LOGIN`, пишется в лог как ошибка, показан в
+Настройки → Безопасность), включайте его только пока чините Keycloak. `metrics.enabled=true` открывает **второй порт** (9090) с `GET /metrics` для Prometheus
+**без входа** (только фиксированные имена метрик и шаблоны маршрутов — ни пользователя, ни namespace, ни имени объекта, ни адреса); при `networkPolicy.enabled`
+назовите сборщик в `metrics.networkPolicy.from`, иначе никто не достанет; `metrics.serviceMonitor.enabled` добавляет ServiceMonitor, если есть CRD
+prometheus-operator. Перед релизом мейнтейнер прогоняет полный CI на коммите релиза (см. `docs/releasing.md`).
+
 ```yaml
 trustedProxies:
   - 10.42.0.15/32        # адрес, с которого прокси подключается к Vinaire, а не его публичное имя

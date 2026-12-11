@@ -146,6 +146,10 @@ type Config struct {
 	// X-Forwarded-Proto: https is believed (Roadmap Phase 96). Empty: nobody — only Vinaire's own TLS counts.
 	TrustedProxies string
 
+	// MetricsAddr (METRICS_ADDR, e.g. ":9090"): where the optional Prometheus endpoint listens, on its OWN listener
+	// (never the main port; Roadmap Phase 117). Empty: off.
+	MetricsAddr string
+
 	// DiscoveryKubeconfigPaths (DISCOVERY_KUBECONFIG_PATHS, comma-separated)
 	// are extra kubeconfig files local discovery should look at, besides
 	// $KUBECONFIG, ~/.kube/config and /etc/rancher/k3s/k3s.yaml.
@@ -238,6 +242,7 @@ func Load() Config {
 		SessionStaleLimitErr:     staleLimitErr,
 		TrustForwardedFor:        os.Getenv("TRUST_FORWARDED_FOR") == "true",
 		TrustedProxies:           os.Getenv("TRUSTED_PROXIES"),
+		MetricsAddr:              strings.TrimSpace(os.Getenv("METRICS_ADDR")),
 		DiscoveryKubeconfigPaths: splitCSV(os.Getenv(envDiscoveryPaths)),
 	}
 }

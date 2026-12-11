@@ -1,13 +1,16 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Roadmap Phase 36: properties that a grep can enforce, enforced on every build.
@@ -328,13 +331,196 @@ func TestReleaseWorkflowIsGatedAndScansBeforePush(t *testing.T) {
 		t.Error("release.yml: the gate must not have a bypass input")
 	}
 	scan := strings.Index(imageJob, "aquasecurity/trivy-action@")
-	push := strings.Index(imageJob, "push: true")
+	push := strings.Index(imageJob, "docker push ")
 	if scan < 0 || push < 0 || scan > push {
 		t.Error("release.yml: the image must be scanned with Trivy before the step that pushes it")
 	}
 	if i := strings.Index(imageJob, "ignore-unfixed: true"); i < 0 || !strings.Contains(imageJob, `exit-code: "1"`) {
 		t.Error("release.yml: the Trivy scan must fail the release (exit-code 1)")
 	}
+
+	// Roadmap Phase 117 (VAI-08): full verification of the exact commit, on by default; the escape is an explicit, logged input.
+	for _, want := range []string{
+		"verify-gate.sh \"$GITHUB_SHA\"",
+		"fullVerification",
+		"::warning::fullVerification=false",
+	} {
+		if !strings.Contains(gateJob, want) {
+			t.Errorf("release.yml gate job lacks %q", want)
+		}
+	}
+	if !regexp.MustCompile(`(?s)fullVerification:\s*\n(\s+\w+:.*\n)*?\s+default: true\s*\n\s+type: boolean`).MatchString(text[:gate]) {
+		t.Error("release.yml: the fullVerification input must be a boolean that defaults to true")
+	}
+	if !strings.Contains(imageJob, "needs.gate.outputs.fullVerification") || !strings.Contains(imageJob, "Published without full verification") {
+		t.Error("release.yml: a release published without full verification must say so in its notes")
+	}
+
+	// Build once: scanned image == pushed image. No second build step (`push: true`) and one digest used by sign, attest, verify.
+	if strings.Contains(imageJob, "push: true") {
+		t.Error("release.yml: the image must not be built a second time with push: true - scan and push the same local image")
+	}
+	if n := strings.Count(imageJob, "docker/build-push-action@"); n != 1 {
+		t.Errorf("release.yml: the image must be built exactly once, found %d build steps", n)
+	}
+	if strings.Contains(imageJob, "steps.build.outputs.digest") {
+		t.Error("release.yml: the digest must come from the push step, resolved once")
+	}
+	for _, want := range []string{
+		`cosign sign --yes "$IMAGE@$IMAGE_DIGEST"`,
+		`cosign attest --yes --type cyclonedx --predicate vinaire-sbom.cdx.json "$IMAGE@$IMAGE_DIGEST"`,
+		`cosign verify "$IMAGE@$IMAGE_DIGEST"`,
+		`cosign verify-attestation "$IMAGE@$IMAGE_DIGEST" --type cyclonedx`,
+		"--certificate-identity",
+		"--certificate-oidc-issuer",
+		"GITHUB_WORKFLOW_REF",
+	} {
+		if !strings.Contains(imageJob, want) {
+			t.Errorf("release.yml image job lacks %q", want)
+		}
+	}
+	if strings.Contains(imageJob, "certificate-identity-regexp") {
+		t.Error("release.yml: cosign verify must pin the identity exactly, not by regexp")
+	}
+	if v, a := strings.Index(imageJob, `cosign verify "$IMAGE@`), strings.Index(imageJob, "gh release create"); v < 0 || a < 0 || v > a {
+		t.Error("release.yml: the image must be verified before the GitHub Release (and the tag) is created")
+	}
+}
+
+// Roadmap Phase 117: the CI workflow can be run by hand on a commit and ends with the one job the release gate looks for. That
+// job must need exactly the five expensive jobs and the guard, run always on a manual run, and fail unless all succeeded.
+func TestCIFullVerificationWorkflow(t *testing.T) {
+	b, err := os.ReadFile("../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(b), "\r\n", "\n")
+	for _, want := range []string{
+		"workflow_dispatch:",
+		"name: Full verification passed",
+		"needs: [guard, integration, keycloak-e2e, chart-upgrade, ha-chaos, ha-keycloak]",
+		`!= "success"`,
+		"git merge-base --is-ancestor \"$INPUT_SHA\" origin/main",
+		`"$INPUT_SHA" != "$GITHUB_SHA"`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("ci.yml lacks %q", want)
+		}
+	}
+	// the five heavy jobs run on pull requests and on a manual run - never on a push
+	for _, job := range []string{"integration", "keycloak-e2e", "ha-chaos", "ha-keycloak", "chart-upgrade"} {
+		i := strings.Index(text, "\n  "+job+":")
+		if i < 0 {
+			t.Errorf("ci.yml: job %s is missing", job)
+			continue
+		}
+		rest := text[i+1:]
+		if j := regexp.MustCompile(`\n  [a-z-]+:\n`).FindStringIndex(rest[1:]); j != nil {
+			rest = rest[:j[0]+1]
+		}
+		if !strings.Contains(rest, "needs: guard") || !strings.Contains(rest, "github.event_name == 'pull_request'") || !strings.Contains(rest, "github.event_name == 'workflow_dispatch'") {
+			t.Errorf("ci.yml: job %s must need guard and run on pull_request and workflow_dispatch only", job)
+		}
+	}
+}
+
+// The decision of the release gate about full verification (.github/scripts/verify-gate.sh), run on fixture JSON: only a completed,
+// successful, manual run of ci.yml for EXACTLY this commit whose "Full verification passed" job succeeded passes.
+func TestVerifyGateScriptDecisions(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not available")
+	}
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("jq is not available")
+	}
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	const other = "fedcba9876543210fedcba9876543210fedcba98"
+	run := func(id int, head, event, status, conclusion, created string) map[string]any {
+		var c any = conclusion
+		if conclusion == "" {
+			c = nil
+		}
+		return map[string]any{"id": id, "head_sha": head, "event": event, "status": status, "conclusion": c,
+			"created_at": created, "path": ".github/workflows/ci.yml", "html_url": fmt.Sprintf("https://example.test/runs/%d", id)}
+	}
+	job := func(runID int, name, status, conclusion string) map[string]any {
+		return map[string]any{"run_id": runID, "name": name, "status": status, "conclusion": conclusion}
+	}
+	const summary = "Full verification passed"
+	cases := []struct {
+		name    string
+		runs    []map[string]any
+		jobs    []map[string]any
+		pass    bool
+		timeout bool
+		msg     string
+	}{
+		{"success", []map[string]any{run(1, sha, "workflow_dispatch", "completed", "success", "2026-12-11T10:00:00Z")},
+			[]map[string]any{job(1, summary, "completed", "success"), job(1, "other", "completed", "skipped")}, true, false, ""},
+		{"no run at all", nil, nil, false, false, "no full-verification run"},
+		{"run of another commit", []map[string]any{run(1, other, "workflow_dispatch", "completed", "success", "2026-12-11T10:00:00Z")},
+			[]map[string]any{job(1, summary, "completed", "success")}, false, false, "no full-verification run"},
+		{"only a push run (heavy jobs skipped)", []map[string]any{run(1, sha, "push", "completed", "success", "2026-12-11T10:00:00Z")},
+			[]map[string]any{job(1, summary, "completed", "success")}, false, false, "no full-verification run"},
+		{"run failed", []map[string]any{run(1, sha, "workflow_dispatch", "completed", "failure", "2026-12-11T10:00:00Z")},
+			[]map[string]any{job(1, summary, "completed", "failure")}, false, false, "concluded 'failure'"},
+		{"run cancelled", []map[string]any{run(1, sha, "workflow_dispatch", "completed", "cancelled", "2026-12-11T10:00:00Z")},
+			[]map[string]any{job(1, summary, "completed", "cancelled")}, false, false, "concluded 'cancelled'"},
+		{"run skipped", []map[string]any{run(1, sha, "workflow_dispatch", "completed", "skipped", "2026-12-11T10:00:00Z")},
+			nil, false, false, "concluded 'skipped'"},
+		{"run green but the summary job skipped", []map[string]any{run(1, sha, "workflow_dispatch", "completed", "success", "2026-12-11T10:00:00Z")},
+			[]map[string]any{job(1, summary, "completed", "skipped")}, false, false, "completed/skipped"},
+		{"run green but no summary job", []map[string]any{run(1, sha, "workflow_dispatch", "completed", "success", "2026-12-11T10:00:00Z")},
+			[]map[string]any{job(1, "Backend (Go)", "completed", "success")}, false, false, "has no job named"},
+		{"the summary job belongs to another run", []map[string]any{run(1, sha, "workflow_dispatch", "completed", "success", "2026-12-11T10:00:00Z")},
+			[]map[string]any{job(2, summary, "completed", "success")}, false, false, "has no job named"},
+		{"the newest run failed after an older success", []map[string]any{
+			run(1, sha, "workflow_dispatch", "completed", "success", "2026-12-11T10:00:00Z"),
+			run(2, sha, "workflow_dispatch", "completed", "failure", "2026-12-11T11:00:00Z")},
+			[]map[string]any{job(1, summary, "completed", "success")}, false, false, "concluded 'failure'"},
+		{"in progress: waits, then times out", []map[string]any{run(1, sha, "workflow_dispatch", "in_progress", "", "2026-12-11T10:00:00Z")},
+			nil, false, true, "did not finish within"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for f, v := range map[string]any{"runs.json": c.runs, "jobs.json": c.jobs} {
+				raw, _ := json.Marshal(v)
+				if string(raw) == "null" {
+					raw = []byte("[]")
+				}
+				if err := os.WriteFile(filepath.Join(dir, f), raw, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command(bash, "../.github/scripts/verify-gate.sh", sha)
+			cmd.Env = append(os.Environ(), "GATE_FIXTURE_DIR="+dir, "GATE_TIMEOUT_SECONDS=2", "GATE_POLL_SECONDS=1", "GATE_REPO=o/r")
+			start := time.Now()
+			out, err := cmd.CombinedOutput()
+			if c.pass {
+				if err != nil {
+					t.Fatalf("expected the gate to pass: %v\n%s", err, out)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("expected the gate to fail:\n%s", out)
+			}
+			if !strings.Contains(string(out), c.msg) {
+				t.Errorf("message lacks %q:\n%s", c.msg, out)
+			}
+			if c.timeout && time.Since(start) < 2*time.Second {
+				t.Errorf("an in-progress run must be waited for, but it failed after %v", time.Since(start))
+			}
+		})
+	}
+	t.Run("a sha that is not 40 hex characters", func(t *testing.T) {
+		out, err := exec.Command(bash, "../.github/scripts/verify-gate.sh", "main").CombinedOutput()
+		if err == nil {
+			t.Fatalf("expected a refusal:\n%s", out)
+		}
+	})
 }
 
 // Supply chain: every `uses:` of a workflow is pinned to a full commit SHA (a tag can be moved, a SHA cannot), and every workflow

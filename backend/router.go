@@ -30,6 +30,8 @@ type routerDeps struct {
 	provisionStream http.HandlerFunc
 	writeLimiter    *api.WriteRateLimiter
 	ready           *readiness // nil: always ready (tests)
+	// metrics, when set (METRICS_ADDR), measures every request by route pattern (internal/metrics). nil: off.
+	metrics func(http.Handler) http.Handler
 }
 
 func newRouter(d routerDeps) *chi.Mux {
@@ -37,6 +39,9 @@ func newRouter(d routerDeps) *chi.Mux {
 	streamHandler, logsHandler, execHandler, provisionStream, writeLimiter := d.streamHandler, d.logsHandler, d.execHandler, d.provisionStream, d.writeLimiter
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
+	if d.metrics != nil {
+		r.Use(d.metrics)
+	}
 	r.Use(requestLogger)
 	r.Use(middleware.Recoverer)
 	r.Use(securityHeaders)

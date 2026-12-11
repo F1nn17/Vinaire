@@ -141,6 +141,12 @@ auth:
   # credentials, kubeconfigs, SSH logins and a Keycloak administrator's password still need TLS. Vinaire
   # logs a warning at start and Settings -> Security lists it as a finding.
   allowInsecureTokenLogin: false
+  # Break-glass (env AUTH_BREAK_GLASS_TOKEN_LOGIN). When an administrator turned pasting a token OFF (Settings -> Sign-in)
+  # that stays off on every replica, even on one that cannot reach Keycloak right now: nobody signs in there until Keycloak
+  # answers (the sign-in page says so). Setting this to true lets a pasted token in anyway, so an administrator can get back
+  # in while Keycloak is down. RISK: it bypasses "Keycloak/MFA only" for as long as it is set. Vinaire logs an error at
+  # start and Settings -> Security lists it as a finding. Turn it off again once Keycloak is back.
+  breakGlassTokenLogin: false
   # authMode=disabled runs EVERY request with Vinaire's own ServiceAccount, which this chart gives broad rights.
   # Combined with an Ingress or a NodePort/LoadBalancer Service that is a cluster open to whoever can reach it,
   # so the chart refuses that combination unless this is true. Leave it false except on a disposable cluster.
@@ -238,6 +244,13 @@ egressAllow: []
 # GitOps sources) and makes itself match it, so a change made on one replica takes effect on all of them. A Go
 # duration, 1s to 5m. Only matters with more than one replica.
 configSyncInterval: "5s"
+
+# Bounded freshness of the APPLIED security settings (env CONFIG_MAX_STALENESS; empty = off, today's behaviour: a replica that
+# cannot read or apply the saved settings keeps running the last ones it applied). A Go duration, at least three times
+# configSyncInterval and at most 1h, e.g. "2m". Past it the replica answers 503 on /readyz (it leaves the Service) and refuses
+# NEW sign-ins with 503 until a pass reads and applies everything again; sessions that already exist are not touched (their own
+# limit is sessions.staleLimit). A Keycloak sign-in that is saved but cannot be switched on counts as not applied.
+configMaxStaleness: ""
 
 # Optional, independent proxies to an already-running observability
 # stack (Vinaire never installs or evaluates these itself) — see
@@ -360,6 +373,31 @@ networkPolicy:
   #     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}}]
   #       ports: [{port: 9090, protocol: TCP}]
   extraEgress: []
+
+# Prometheus metrics of Vinaire itself (Roadmap Phase 117). OFF by default. When on, the process listens on a SEPARATE
+# port (metrics.port) and serves GET /metrics there - never on the port the UI and API use.
+# /metrics is UNAUTHENTICATED BY DESIGN (Prometheus scrapes without a session): it must be reachable only by the
+# monitoring system. It carries counts and timings under fixed names and route patterns (e.g. /api/v1/pods/{namespace}/{name}) -
+# never a user, namespace, object name, address or token. Keep the Service ClusterIP (it is), do not put it behind the
+# Ingress, and with networkPolicy.enabled name who may scrape under metrics.networkPolicy.from (default: nobody extra,
+# so nothing can scrape until you say who).
+metrics:
+  enabled: false
+  port: 9090
+  # A prometheus-operator ServiceMonitor for the metrics Service. Rendered only when metrics.enabled is true AND the
+  # cluster serves monitoring.coreos.com/v1 (a chart install on a cluster without the CRD never fails because of it).
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    # labels the operator's Prometheus selects ServiceMonitors by, e.g. {release: kube-prometheus-stack}
+    labels: {}
+  networkPolicy:
+    # Who may reach the metrics port when networkPolicy.enabled, as NetworkPolicyPeers (like networkPolicy.ingressFrom).
+    # Empty = nobody. Example:
+    #   from:
+    #     - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+    #       podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+    from: []
 
 nodeSelector: {}
 tolerations: []

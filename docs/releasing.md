@@ -25,8 +25,14 @@ forget and no tag to push by hand.
    install and verify commands (`README.md`, `README.ru.md`; not for a pre-release) to the one being cut. It refuses an empty
    `[Unreleased]` — there would be nothing to release.
 2. **Review and merge** the pull request. The checks (CI, Security) must pass; `main` is protected.
-3. **Release** — Actions → **Release** → *Run workflow*, branch `main`, version `1.0.1`; or
-   `gh workflow run release.yml --ref main -f version=1.0.1`.
+3. **Verify the merge commit in full** — Actions → **CI** → *Run workflow*, branch `main`, `sha` = the full 40-character id of
+   the commit at the head of `main` (`git rev-parse origin/main`); or
+   `gh workflow run ci.yml --ref main -f sha=$(git rev-parse origin/main)`. This runs what a push to `main` skips — integration +
+   e2e on k3d, the Keycloak browser test, the Helm upgrade from earlier releases and both HA chaos drills — and ends with one job,
+   **Full verification passed**, that succeeds only if every one of them did. It takes roughly half an hour.
+4. **Release** — Actions → **Release** → *Run workflow*, branch `main`, version `1.0.1`; or
+   `gh workflow run release.yml --ref main -f version=1.0.1`. Do not merge anything else into `main` between steps 3 and 4: the
+   evidence belongs to one commit, and the release is of the head of `main`.
 
 The workflow refuses to run from any other branch, for a version that is not the chart's, for a version
 without a changelog section, and for a tag that already exists (a released version is never replaced). The
@@ -39,8 +45,30 @@ to `main`; jobs that only run on pull requests were green on the merged PR). A r
 minutes; a missing run, a failure or a timeout stops the release before anything is published (fail closed). So after merging
 the release pull request, **wait for Security and CI on `main` to finish** (or just start the release — it waits, but a red
 check fails it and you must fix `main` and run it again). There is no input to skip the gate; an emergency release is a fix on
-`main` first. The image is also scanned with Trivy (fixable HIGH/CRITICAL) **before** it is pushed. A tag pushed by hand is
-held to the same rules.
+`main` first. A tag pushed by hand is held to the same rules.
+
+**Full verification (the second half of the gate).** The push runs above prove little about the merge commit itself, because the
+five expensive CI jobs run on pull requests only. So, by default, the gate also requires a **manual run of `ci.yml` for exactly
+this commit** (step 3): `.github/scripts/verify-gate.sh` finds it through the API by workflow and `head_sha`, takes the newest such
+run, and requires the run *and* its job **Full verification passed** to be `completed`/`success`. A run still going is waited for
+(up to 30 minutes); no run for this commit (a run for another commit never counts), a run that failed, was cancelled or skipped, a
+missing or skipped summary job, or the timeout fails the release with a message that says which — start the run for that commit
+first. The run itself refuses a `sha` that is not the head of the branch it was started on or is not reachable from `main`
+(`guard` job) — which is why it is started on `main` and not from a side branch.
+
+**`fullVerification=false`** (a checkbox of the Release workflow, `-f fullVerification=false` on the CLI) skips only this second
+half. It is an explicit, logged exception: the gate prints a `::warning::`, the run's summary says so, and the GitHub Release's
+notes carry the line *Published without full verification*. Everything else (commit on `main`, Security and CI green, Trivy,
+signing) still applies. A tag pushed by hand has no such input and is always held to full verification.
+
+**What the release job does with the image.** It is built **once** into the local Docker daemon and scanned with Trivy
+(fixable HIGH/CRITICAL fail the release) **before** anything is pushed; `docker push` then pushes that same image, and its
+digest is read from the registry's answer **once** and used for the signature, the CycloneDX SBOM, the attestations and the
+release notes. A step then runs `cosign verify` and `cosign verify-attestation --type cyclonedx` against that digest (and
+`cosign verify` for the chart) with the signer's identity pinned **exactly** to this workflow file at the ref it runs from
+(`https://github.com/<owner>/<repo>/.github/workflows/release.yml@refs/heads/main`) and GitHub's OIDC issuer — if a signature or
+attestation does not verify, the release fails before the GitHub Release and the tag are created. (A locally loaded build cannot
+carry BuildKit's own SBOM/provenance attestations; the signed SBOM and GitHub's build-provenance attestation cover the pushed digest.)
 
 Why one workflow instead of "tag, and a tag starts the release": a tag created by the default
 `GITHUB_TOKEN` does **not** start other workflows. Creating the tag in the release workflow itself needs no
