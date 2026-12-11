@@ -1,0 +1,70 @@
+# Signing in through a company's single sign-on
+
+[По-русски](./sso.ru.md)
+
+Vinaire speaks **OpenID Connect (OIDC)**. It does not speak SAML or LDAP itself. A company's SSO is connected one of two ways; pick by
+what you control.
+
+| | A. Through Keycloak (Vinaire's own wizard) | B. Your OIDC provider directly (`authMode: oidc`) |
+|---|---|---|
+| Works with | anything Keycloak can federate: SAML, LDAP / Active Directory, another OIDC provider | an OIDC provider you already run: Entra ID, Okta, Google, Dex, … |
+| Kubernetes API server must trust the provider | **no** — Vinaire hands each person a ServiceAccount token | **yes** — the cluster receives the ID token itself |
+| Provider may be plain http | yes, on a private network (`keycloak.allowHttpPrivateNetwork`) | no — the API server only accepts an `https` issuer |
+| Groups become rights | not by Vinaire (decision, see [decisions.md](./decisions.md)); bind roles per person | yes, through the API server's own `--oidc-groups-claim` |
+| Session renewal while the person stays enabled | yes (refresh token) | no — a session lasts as long as the ID token |
+| Who sets it up | an administrator, in Settings → Sign-in | the operator, in the chart values and the API server's flags |
+
+## A. Through Keycloak
+
+Run a Keycloak (or use the one Vinaire can install from Settings → Sign-in), set up the sign-in from Vinaire's Settings, and in the Keycloak
+realm add your company's SSO under **Identity providers** (SAML v2, OpenID Connect or User federation → LDAP). People sign in at the
+company's page; Keycloak vouches for them to Vinaire. Everything after that is Vinaire's Keycloak sign-in: see the README's section on
+signing in through Keycloak. Nothing about the API server needs to change.
+
+## B. Your own OIDC provider, directly
+
+1. **Register Vinaire as a client** at the provider: a confidential client, Authorization Code flow with PKCE, redirect URI
+   `https://<vinaire-host>/api/v1/auth/oidc/callback`. Vinaire asks for the scopes `openid profile email`.
+2. **Set the chart values** (the secret may come from an existing Secret, `oidc.existingSecret`):
+
+   ```yaml
+   authMode: oidc
+   oidc:
+     issuerURL: https://sso.example.com/realms/corp   # must serve /.well-known/openid-configuration
+     clientID: vinaire
+     clientSecret: "…"                                  # or oidc.existingSecret
+     redirectURL: https://vinaire.example.com/api/v1/auth/oidc/callback
+   ```
+3. **Make the Kubernetes API server trust the same issuer.** Vinaire sends the person's ID token to the cluster as their bearer token, so the
+   cluster must accept it. On a cluster you run (kubeadm, k3s) these are the API server's flags:
+
+   ```text
+   --oidc-issuer-url=https://sso.example.com/realms/corp
+   --oidc-client-id=vinaire
+   --oidc-username-claim=email        # or another claim that is unique and stable
+   --oidc-username-prefix=oidc:
+   --oidc-groups-claim=groups         # if the provider puts groups in the ID token
+   --oidc-groups-prefix=oidc:
+   ```
+
+   (k3s: `kube-apiserver-arg` in `/etc/rancher/k3s/config.yaml`.) The issuer must be `https` with a certificate the API server trusts
+   (`--oidc-ca-file` for a private CA). A managed cluster (EKS, GKE, AKS) has its own way to register an OIDC provider; follow the
+   provider's documentation. `client-id` must equal the ID token's audience — Vinaire's client ID.
+4. **Bind rights** to the people or the groups as you would for any Kubernetes OIDC user, for example
+   `kubectl create clusterrolebinding … --user='oidc:alice@example.com'` or `--group='oidc:platform-admins'`. Without a binding a person
+   signs in and every cluster call answers `403`. If the API server does **not** trust the issuer they answer `401` and the UI signs the person out.
+
+## What was verified, and what was not
+
+Checked on 2026-12-11 against **Dex v2.41.1** (one static user) with a Vinaire built from `main`, `AUTH_MODE=oidc`, the issuer on plain
+`http://localhost` (this only works in direct mode on a development machine; use https for anything real):
+
+- Sign-in works end to end: discovery, the Dex login page, the code exchange, the ID token verified, a session cookie issued.
+- A cluster call right after that answered `401 Unauthorized`, as it should when the API server has not been told about the issuer.
+- With Dex, `GET /api/v1/auth/me` returned an **empty user name**: Vinaire reads `preferred_username`, which Dex does not send. The sign-in
+  itself is not affected, but the name in the user menu and the audit log is then empty (the cluster's own user is still the one the
+  API server derives from the token).
+
+Not verified: the API server actually accepting an issuer (the positive path of step 3), Entra ID, Okta, SAML or LDAP through Keycloak,
+refresh tokens in direct mode. Known limits: Vinaire requests only `openid profile email` (no `offline_access`), so in direct mode a session
+ends when the ID token does; there is no setting for another user-name claim.

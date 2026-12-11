@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+- **Signing in through a company's SSO** ([docs/sso.md](./docs/sso.md), [sso.ru.md](./docs/sso.ru.md)): the two ways (through Keycloak, which can federate SAML/LDAP/OIDC; or an OIDC provider directly, where the Kubernetes API server must trust the issuer), the chart values and API-server flags, and what was verified against Dex v2.41.1 (sign-in works; the user name is empty when the provider sends no `preferred_username`).
+
 ## [1.6.0] - 2026-12-11
 
 ### Security

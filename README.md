@@ -402,6 +402,8 @@ The name is `oidc-` plus the user name (the user menu shows it); later roles can
 page. If Keycloak is down nothing in the cluster is affected — only new sign-ins wait, and pasting a token still works.
 Keycloak groups are not carried over (a ServiceAccount token has none) — by decision, not by omission: honouring them would make Vinaire grant rights on its own authority (see [docs/decisions.md](docs/decisions.md)). Bind roles per account, or use https and the API server's own OIDC, where groups work natively.
 
+Connecting a company's own single sign-on (SAML/LDAP through Keycloak, or an OIDC provider directly, with what the API server must trust): [docs/sso.md](./docs/sso.md).
+
 The Keycloak sign-in page can look like Vinaire's own: the wizard offers a login theme (`vinaire`) — mounted
 automatically in a Keycloak that Vinaire installed, a zip or a ConfigMap to download for another one. A session is
 renewed while Keycloak still vouches for the person (the credential lasts `sessionTokenTTL`, the session
