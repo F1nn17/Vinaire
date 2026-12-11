@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -98,5 +99,16 @@ func kubernetesAPICheck(registry *clusters.Registry) readyCheck {
 			return nil // intentionally absent: Vinaire can run with no cluster and says so in the UI
 		}
 		return d.Clientset.Discovery().RESTClient().Get().AbsPath("/version").Do(ctx).Error()
+	}}
+}
+
+// configFreshnessCheck (CONFIG_MAX_STALENESS, Roadmap VAI-07): a replica whose applied security settings could not be
+// refreshed within the limit is alive but must not receive traffic. The body of /readyz stays generic; the log says why.
+func configFreshnessCheck(freshness func() (time.Time, bool)) readyCheck {
+	return readyCheck{name: "security settings", run: func(ctx context.Context) error {
+		if last, stale := freshness(); stale {
+			return fmt.Errorf("the saved settings were last read and applied at %s", last.UTC().Format(time.RFC3339))
+		}
+		return nil
 	}}
 }

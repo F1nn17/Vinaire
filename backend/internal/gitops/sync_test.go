@@ -137,3 +137,70 @@ func TestSyncKeepsWhatRunsWhenTheStoreCannotBeRead(t *testing.T) {
 		t.Fatal("an unreadable document wiped the running configuration")
 	}
 }
+
+// ---- VNR-13: the read is done without the lock, and an old read never rolls a newer write back -----------------
+
+type gateKey struct{}
+
+// gatedStore blocks a LoadDoc made with a ctx carrying gateKey AFTER taking its snapshot, like a slow API server whose
+// answer is older than a write made meanwhile.
+type gatedStore struct {
+	*fakeStore
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (g *gatedStore) LoadDoc(ctx context.Context, name string) ([]byte, error) {
+	v, err := g.fakeStore.LoadDoc(ctx, name)
+	if ctx.Value(gateKey{}) != nil {
+		g.entered <- struct{}{}
+		<-g.release
+	}
+	return v, err
+}
+
+func TestASlowSyncReadDoesNotBlockAWriteAndDoesNotRollItBack(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStore()
+	git := &fakeGit{commit: "c0ffee1", files: map[string][]byte{}}
+	a := newReplica(t, store, git, false)
+	gate := &gatedStore{fakeStore: store, entered: make(chan struct{}, 1), release: make(chan struct{})}
+	a.store = gate
+
+	done := make(chan bool)
+	go func() { done <- a.Sync(context.WithValue(ctx, gateKey{}, true)) }() // reads the empty document, then waits
+	<-gate.entered
+	finished := make(chan error, 1)
+	go func() { finished <- a.SetMode(ctx, "dev", ModeNative) }()
+	select {
+	case err := <-finished:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("SetMode waited for a slow Sync read")
+	}
+	close(gate.release)
+	if !<-done {
+		t.Fatal("a dropped stale read must not count as a failed one")
+	}
+	if a.Mode("dev") != ModeNative {
+		t.Fatal("a late, old read rolled the newer write back")
+	}
+	if !a.Sync(ctx) || a.Mode("dev") != ModeNative {
+		t.Fatal("the next read lost the mode")
+	}
+}
+
+func TestSyncSaysWhetherTheConfigurationCouldBeReadAndParsed(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStore()
+	a := newReplica(t, store, &fakeGit{commit: "c0ffee1", files: map[string][]byte{}}, false)
+	if !a.Sync(ctx) {
+		t.Fatal("a readable document is a fresh read")
+	}
+	_ = store.SaveDoc(ctx, docName, []byte("{not json"))
+	if a.Sync(ctx) {
+		t.Fatal("an unparsable document is not a fresh read")
+	}
+}

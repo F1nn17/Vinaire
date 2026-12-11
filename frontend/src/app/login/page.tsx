@@ -49,6 +49,20 @@ export default function LoginPage() {
         <div className="mb-1 font-mono text-lg font-semibold">Vinaire</div>
         <div className="mb-6 text-sm text-text-muted">Sign in to continue</div>
 
+        {config?.settingsStale === true && (
+          <div role="alert" className="mb-4 text-xs text-err">
+            This replica could not refresh its security settings. Try again
+            shortly.
+          </div>
+        )}
+
+        {config?.tokenLoginBlockedByPolicy === true && (
+          <div role="alert" className="mb-4 text-xs text-err">
+            Token sign-in was turned off by an administrator and Keycloak is not
+            reachable from this replica right now. Try again in a moment.
+          </div>
+        )}
+
         {oidcOn && (
           <a
             href={oidcLoginURL()}

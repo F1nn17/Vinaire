@@ -30,6 +30,7 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
 	"github.com/f1nn17/vinaire/backend/internal/keyprovider"
 	"github.com/f1nn17/vinaire/backend/internal/leader"
+	"github.com/f1nn17/vinaire/backend/internal/metrics"
 	"github.com/f1nn17/vinaire/backend/internal/netguard"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 	"github.com/f1nn17/vinaire/backend/internal/stream"
@@ -57,6 +58,11 @@ func main() {
 	cfg := config.Load()
 	if cfg.SessionStaleLimitErr != "" {
 		slog.Error("invalid configuration", "error", cfg.SessionStaleLimitErr)
+		os.Exit(1)
+	}
+	configMaxStaleness, err := parseConfigMaxStaleness(os.Getenv("CONFIG_MAX_STALENESS"), configSyncInterval())
+	if err != nil {
+		slog.Error("invalid configuration", "error", err)
 		os.Exit(1)
 	}
 	if err := config.ValidateCORSOrigins(cfg.CORSAllowedOrigins); err != nil {
@@ -110,6 +116,11 @@ func main() {
 		// network without TLS; PROVISION_ALLOW_INSECURE keeps unlocking it as it did before. It relaxes nothing else:
 		// requireSecureTransport (cluster credentials, SSH, kubeconfig, Keycloak admin) is not affected.
 		auth.AllowInsecureLogin = os.Getenv("AUTH_ALLOW_INSECURE_TOKEN_LOGIN") == "true" || os.Getenv("PROVISION_ALLOW_INSECURE") == "true"
+		// Emergency way back in when an administrator turned pasting a token off and Keycloak is down. Off by default.
+		auth.BreakGlassTokenLogin = os.Getenv("AUTH_BREAK_GLASS_TOKEN_LOGIN") == "true"
+		if auth.BreakGlassTokenLogin {
+			slog.Error("AUTH_BREAK_GLASS_TOKEN_LOGIN=true: signing in with a pasted token is allowed even where an administrator turned it off (Keycloak/MFA only is NOT enforced). Remove it once Keycloak is back")
+		}
 		if os.Getenv("AUTH_ALLOW_INSECURE_TOKEN_LOGIN") == "true" {
 			slog.Warn("AUTH_ALLOW_INSECURE_TOKEN_LOGIN=true: a pasted token is accepted over plain http; anyone who can sniff the network can read it. Use only on a trusted home network")
 		}
@@ -260,6 +271,14 @@ func main() {
 	if err := workloadsHandler.GitOps.Start(ctx); err != nil {
 		slog.Error("gitops: couldn't load its configuration — it stays off", "error", err)
 	}
+	// Roadmap VAI-07: with CONFIG_MAX_STALENESS a replica that cannot refresh its saved security settings leaves the Service
+	// and refuses new sign-ins until it can (sessions that already exist are not touched).
+	workloadsHandler.ConfigMaxStaleness = configMaxStaleness
+	if configMaxStaleness > 0 {
+		auth.SettingsStale = workloadsHandler.ConfigStale
+		readyChecks = append(readyChecks, configFreshnessCheck(workloadsHandler.ConfigFreshness))
+		slog.Info("CONFIG_MAX_STALENESS is set: a replica that cannot refresh its security settings leaves the Service and refuses new sign-ins", "limit", configMaxStaleness)
+	}
 	workloadsHandler.RestoreOIDC(ctx) // Roadmap Phase 47: a saved Keycloak sign-in comes back after a restart
 	// Roadmap Phase 116: with several replicas the saved settings (clusters, Keycloak sign-in, GitOps) are re-read
 	// on a timer, so a change made through one replica reaches the others.
@@ -320,11 +339,29 @@ func main() {
 		execHandler = stream.ServeExec(registry, auth, cfg.CORSAllowedOrigins, workloadsHandler.AuditBackground)
 	}
 
+	// The optional Prometheus endpoint (METRICS_ADDR, Roadmap Phase 117): off unless the operator sets it; always its own
+	// listener, never the public one; it reports counts and timings by fixed names and route patterns only.
+	ready := newReadiness(readyChecks...)
+	var metricsMW func(http.Handler) http.Handler
+	var metricsServer *http.Server
+	if cfg.MetricsAddr != "" {
+		if err := metrics.ValidateAddr(cfg.MetricsAddr, cfg.Port); err != nil {
+			slog.Error("invalid metrics address", "error", err)
+			os.Exit(1)
+		}
+		metricsApp := metrics.NewApp(versionFromEnv())
+		metricsApp.AddReadiness(func() bool { return ready.evaluate(context.Background()) })
+		metricsApp.AddConfigFreshness(workloadsHandler.ConfigFreshness)
+		auth.Hooks = authn.Hooks{Login: metricsApp.ObserveLogin, Renewal: metricsApp.ObserveRenewal}
+		metricsMW = metricsApp.Middleware
+		metricsServer = metrics.NewServer(cfg.MetricsAddr, metricsApp)
+	}
+
 	r := newRouter(routerDeps{
 		cfg: cfg, auth: auth, h: workloadsHandler,
 		streamHandler: streamHandler, logsHandler: logsHandler, execHandler: execHandler,
 		provisionStream: provisionStream, writeLimiter: writeLimiter,
-		ready: newReadiness(readyChecks...),
+		ready: ready, metrics: metricsMW,
 	})
 
 	server := &http.Server{
@@ -345,11 +382,24 @@ func main() {
 		}
 	}()
 
+	if metricsServer != nil {
+		go func() {
+			slog.Info("metrics listening (GET /metrics, no sign-in: reachable only by the monitoring system)", "addr", metricsServer.Addr)
+			if err := metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				slog.Error("metrics server error", "error", err)
+				stop()
+			}
+		}()
+	}
+
 	<-ctx.Done()
 	slog.Info("shutdown signal received, draining connections")
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
+	if metricsServer != nil {
+		_ = metricsServer.Shutdown(shutdownCtx)
+	}
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		slog.Error("graceful shutdown failed", "error", err)
 		os.Exit(1)

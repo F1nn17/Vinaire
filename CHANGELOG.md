@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **A disabled "paste a token" sign-in stays disabled on a replica that cannot reach Keycloak (audit VNR-12).** The policy is kept apart from the OIDC
+  client: a replica whose Keycloak is down no longer reopens token sign-in; it answers 403 and the sign-in page says why. The emergency way in is the new
+  `auth.breakGlassTokenLogin` / `AUTH_BREAK_GLASS_TOKEN_LOGIN` (off by default, logged as an error, listed in Settings → Security; it does not relax the TLS
+  rule). An unreadable Secret keeps the last known policy.
+- **Bounded freshness of the applied settings (audit VAI-07).** New `configMaxStaleness` / `CONFIG_MAX_STALENESS` (off by default; 3× the sync interval … 1 h;
+  the enterprise example sets `2m`). A replica that could not read or apply its settings for longer leaves the Service (`/readyz` 503), refuses new sign-ins
+  with 503 and logs an error once a minute; it recovers by itself. A saved Keycloak that cannot be switched on counts as not fresh; a single bad cluster entry does not.
+  A new security check tells when the limit is off.
+- **No lock is held across a network read (audit VNR-13).** The registry and GitOps re-reads happen before the lock and a generation counter discards a read
+  that a local write overtook, so a slow Kubernetes API no longer blocks the add/remove handlers.
+- **The release needs full verification on its own commit (audit VAI-08).** CI can be started by hand for an exact commit (`sha`; job *Full verification passed*:
+  integration/e2e, chart upgrade, Keycloak browser, both HA drills); the release gate requires it by default (`fullVerification=false` is a logged exception).
+  The image is built once, scanned and pushed as the same image, signed, and `cosign verify` / `verify-attestation` run against the pushed digest before the
+  release is created. BuildKit's own registry SBOM/provenance were dropped in favour of the signed CycloneDX SBOM and GitHub's provenance attestation.
+
+### Added
+- **Optional Prometheus metrics of Vinaire itself** (`metrics.enabled`, `METRICS_ADDR`; off by default): a separate listener serving only `GET /metrics`, no
+  sign-in, no new dependency; labels come only from fixed values or the matched route pattern and are capped. Chart: metrics Service, optional ServiceMonitor,
+  NetworkPolicy rule only for the peers named in `metrics.networkPolicy.from`.
+- The HA drill checks that a setting changed on one pod reaches the other within the sync interval.
+- 72 more frontend unit tests (schema form, metrics settings, Keycloak theme zip, browser state, built-in dashboards, i18n dictionaries).
+
 ## [1.5.2] - 2026-12-10
 
 ### Security
