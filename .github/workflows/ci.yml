@@ -125,7 +125,7 @@ jobs:
         run: .github/scripts/install-tools.sh k3d
 
       - name: Install kubectl
-        uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
 
       - name: Create k3d cluster
         run: k3d cluster create vinaire-ci --agents 0 --wait --timeout 120s
@@ -277,7 +277,7 @@ jobs:
         run: .github/scripts/install-tools.sh k3d helm
 
       - name: Install kubectl
-        uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
 
       - name: Build the image from this checkout
         run: docker build -t vinaire:ci .
@@ -433,7 +433,7 @@ jobs:
         run: .github/scripts/install-tools.sh k3d helm
 
       - name: Install kubectl
-        uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
 
       - name: Build the image from this checkout
         run: docker build -t vinaire:chaos .
@@ -471,7 +471,7 @@ jobs:
         run: .github/scripts/install-tools.sh k3d helm
 
       - name: Install kubectl
-        uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
 
       - name: Build the image from this checkout
         run: docker build -t vinaire:chaos .
