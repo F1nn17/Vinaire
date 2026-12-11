@@ -1,0 +1,22 @@
+{{- $_ := include "vinaire.defaults" . -}}
+{{- if .Values.metrics.enabled }}
+# Roadmap Phase 117: the Prometheus endpoint's own Service - ClusterIP only, a separate port from the UI. /metrics has no
+# sign-in; never expose this Service through an Ingress, NodePort or LoadBalancer.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "vinaire.fullname" . }}-metrics
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "vinaire.labels" . | nindent 4 }}
+    app.kubernetes.io/component: metrics
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ int .Values.metrics.port }}
+      targetPort: metrics
+      protocol: TCP
+      name: metrics
+  selector:
+    {{- include "vinaire.selectorLabels" . | nindent 4 }}
+{{- end }}

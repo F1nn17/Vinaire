@@ -181,7 +181,7 @@ func (m *Manager) renewCoordinated(ctx context.Context, coord RenewalCoordinator
 }
 
 // renew does the work; nil means the session has been ended.
-func (m *Manager) renew(ctx context.Context, sess *Session) *Session {
+func (m *Manager) doRenew(ctx context.Context, sess *Session) *Session {
 	oc := m.getOIDC()
 	if oc == nil {
 		return sess // the sign-in was switched off: nothing to ask; the credential just runs out

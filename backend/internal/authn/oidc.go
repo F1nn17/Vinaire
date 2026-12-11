@@ -84,6 +84,10 @@ func (m *Manager) HandleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusBadRequest, "oidc login is not enabled")
 		return
 	}
+	if m.settingsStale() {
+		respondError(w, http.StatusServiceUnavailable, settingsStaleMessage)
+		return
+	}
 
 	state := uuid.NewString()
 	verifier := oauth2.GenerateVerifier()
@@ -119,10 +123,14 @@ func (m *Manager) HandleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 // Roadmap Phase 80) the bearer is a ServiceAccount token of the person's own
 // instead, which needs nothing from the API server. Either way Vinaire itself
 // never evaluates permissions; the K8s API does, on every call, same as token mode.
-func (m *Manager) HandleOIDCCallback(w http.ResponseWriter, r *http.Request) {
+func (m *Manager) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	oc := m.getOIDC()
 	if m.Mode == ModeDisabled || oc == nil {
 		respondError(w, http.StatusBadRequest, "oidc login is not enabled")
+		return
+	}
+	if m.settingsStale() {
+		respondError(w, http.StatusServiceUnavailable, settingsStaleMessage)
 		return
 	}
 

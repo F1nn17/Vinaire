@@ -28,6 +28,12 @@ name: Release
 # emergency is handled by fixing main, not by bypassing the control. The freshly built image is also scanned with
 # Trivy before it is pushed.
 #
+# Full verification (Roadmap Phase 117, audit VAI-08): on a push to main the five expensive CI jobs are skipped (they run on
+# pull requests), so the push runs prove little about the merge commit itself. By default the gate therefore ALSO requires a
+# manual run of ci.yml for this exact commit (`gh workflow run ci.yml --ref main -f sha=<sha>`) whose job "Full verification
+# passed" succeeded (.github/scripts/verify-gate.sh). The `fullVerification` input can turn that off - an explicit, logged choice
+# that ends up in the release notes. A tag pushed by hand is always held to it.
+#
 # Third-party actions are pinned by commit, as in security.yml; Dependabot moves them.
 on:
   push:
@@ -38,6 +44,11 @@ on:
         description: "Version to release, e.g. 1.0.1 (must equal the chart version on main)"
         required: true
         type: string
+      fullVerification:
+        description: "Require a passed full-verification run of CI (integration, e2e, Keycloak, chart upgrade, HA drills) for this exact commit. Turn off only knowingly: the release is then marked as published without it."
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -54,6 +65,8 @@ jobs:
     permissions:
       contents: read
       actions: read # list the workflow runs of this commit
+    outputs:
+      fullVerification: ${{ steps.fullverification.outputs.mode }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -104,6 +117,25 @@ jobs:
             fi
             sleep 30
           done
+
+      # Roadmap Phase 117: the evidence the push runs above cannot give. Strict by default: only a manual run with
+      # fullVerification=false skips it (a tag pushed by hand has no such input, so it is always checked).
+      - name: Full verification passed for exactly this commit
+        id: fullverification
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          FULL_VERIFICATION: ${{ inputs.fullVerification }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$FULL_VERIFICATION" = "false" ]; then
+            echo "::warning::fullVerification=false - this release is published WITHOUT the full-verification run (integration, e2e, Keycloak, chart upgrade, HA drills) for $GITHUB_SHA"
+            echo "### Published without full verification" >> "$GITHUB_STEP_SUMMARY"
+            echo "fullVerification was set to false for $GITHUB_SHA. The release notes say so." >> "$GITHUB_STEP_SUMMARY"
+            echo "mode=skipped" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bash .github/scripts/verify-gate.sh "$GITHUB_SHA"
+          echo "mode=passed" >> "$GITHUB_OUTPUT"
 
   image:
     name: Build, push, sign, attest, release
@@ -161,57 +193,75 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Roadmap Phase 116: the image is built into the local Docker daemon and scanned BEFORE anything is
-      # pushed (the same Trivy action and settings as security.yml's image job). The push below reuses
-      # these layers from the builder's cache, so it is the same image.
-      - name: Build the image for scanning (not pushed)
+      # Roadmap Phase 117: the image is built ONCE, into the local Docker daemon, under its final name; Trivy scans that very
+      # image BEFORE anything is pushed (the same action and settings as security.yml's image job), and `docker push` below
+      # pushes that same local image - so what was scanned is what is published, not a second build that happens to reuse
+      # the cache. (A build that is loaded into the daemon cannot carry BuildKit's own SBOM/provenance attestations; the
+      # signed CycloneDX SBOM and the GitHub build-provenance attestation further down cover them, against the pushed digest.)
+      - name: Build the image once (loaded locally, not pushed)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           load: true
           push: false
-          tags: vinaire:release-scan
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
       - name: Trivy - fixable HIGH/CRITICAL fail the release
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
         with:
-          image-ref: vinaire:release-scan
+          image-ref: ${{ env.IMAGE }}:${{ env.VERSION }}
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
           format: table
 
-      - name: Build and push
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          push: true
-          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
-          # BuildKit's own SBOM and provenance, stored next to the image in the registry
-          sbom: true
-          provenance: mode=max
+      # The digest is resolved ONCE, here, from the registry's answer to the push, and used for the signature, the SBOM, the
+      # attestations, the verification and the release notes.
+      - name: Push the scanned image and resolve its digest
+        id: push
+        run: |
+          docker push "$IMAGE:$VERSION" | tee push-image.log
+          digest=$(sed -n 's/^.*digest: \(sha256:[0-9a-f]\{64\}\).*$/\1/p' push-image.log | tail -1)
+          if ! printf '%s' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::could not read the pushed image's digest from docker push"; exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "IMAGE_DIGEST=$digest" >> "$GITHUB_ENV"
+          echo "pushed $IMAGE@$digest"
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign the image by digest
-        run: cosign sign --yes "$IMAGE@${{ steps.build.outputs.digest }}"
+        run: cosign sign --yes "$IMAGE@$IMAGE_DIGEST"
 
       - name: SBOM (CycloneDX) of the image
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          image: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
           format: cyclonedx-json
           output-file: vinaire-sbom.cdx.json
           upload-artifact: true
 
       - name: Attach the SBOM as a signed attestation
-        run: cosign attest --yes --type cyclonedx --predicate vinaire-sbom.cdx.json "$IMAGE@${{ steps.build.outputs.digest }}"
+        run: cosign attest --yes --type cyclonedx --predicate vinaire-sbom.cdx.json "$IMAGE@$IMAGE_DIGEST"
 
       - name: GitHub build-provenance attestation
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.build.outputs.digest }}
+          subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+
+      # Roadmap Phase 117: prove, from the registry, what was just signed - keyless, the identity pinned to THIS workflow file
+      # at the ref it is running from, the issuer GitHub's. A signature or attestation that doesn't verify fails the release
+      # before the GitHub Release (and the tag) exists.
+      - name: Verify the image signature and the SBOM attestation (cosign verify)
+        run: |
+          identity="https://github.com/${GITHUB_WORKFLOW_REF}"
+          issuer="https://token.actions.githubusercontent.com"
+          cosign verify "$IMAGE@$IMAGE_DIGEST" \
+            --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" > /dev/null
+          cosign verify-attestation "$IMAGE@$IMAGE_DIGEST" --type cyclonedx \
+            --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" > /dev/null
+          echo "verified $IMAGE@$IMAGE_DIGEST as $identity"
 
       - name: Install Helm (pinned, sha256-checked)
         run: .github/scripts/install-tools.sh helm
@@ -224,17 +274,31 @@ jobs:
           echo "digest=$(sed -n 's/^Digest: //p' push.log)" >> "$GITHUB_OUTPUT"
       - name: Sign the chart by digest
         run: cosign sign --yes "${CHART_REPO#oci://}/vinaire@${{ steps.chart.outputs.digest }}"
+      - name: Verify the chart signature (cosign verify)
+        run: |
+          cosign verify "${CHART_REPO#oci://}/vinaire@${{ steps.chart.outputs.digest }}" \
+            --certificate-identity "https://github.com/${GITHUB_WORKFLOW_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
 
       # The notes are the CHANGELOG's own section for this version. On a manual run the tag does not
       # exist yet: `gh release create` makes it, on exactly the commit that was built.
       - name: GitHub Release (and the tag)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FULL_VERIFICATION: ${{ needs.gate.outputs.fullVerification }}
         run: |
           awk -v h="## [$VERSION]" '
             index($0, h) == 1 { on = 1; next }
             on && index($0, "## [") == 1 { exit }
             on { print }' CHANGELOG.md > release-notes.md
+          {
+            echo
+            echo "Image: \`$IMAGE@$IMAGE_DIGEST\` (signed and verified with cosign; digest resolved once at the push)."
+            if [ "$FULL_VERIFICATION" = "skipped" ]; then
+              echo
+              echo "**Published without full verification** (\`fullVerification=false\`): the integration, e2e, Keycloak, chart-upgrade and HA-drill jobs were not required to pass for commit $GITHUB_SHA."
+            fi
+          } >> release-notes.md
           flags=""
           case "$VERSION" in *-*) flags="--prerelease" ;; esac
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then

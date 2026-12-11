@@ -541,6 +541,14 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 - **`/proxy/` writes are `Origin`-checked** (`null` only without `SameSite=None`); don't exempt the path again.
 - **The Release workflow's `gate` job is not bypassed**; Helm in any workflow job comes from `install-tools.sh`; no `npm install` in workflows.
 
+## Phase 117 rules (audit of 2026-12-11)
+
+- **The token sign-in policy is the saved document's, independent of the OIDC client** (`Manager.SetTokenLoginPolicy`); an unreadable or unparsable document keeps the last policy. `AUTH_BREAK_GLASS_TOKEN_LOGIN` is the only way round it and, like the other switch, `requireSecureTransport` never reads it.
+- **A reconcile read never holds a shared lock**; a generation counter discards a read that a local write overtook (`clusterGen`, `gitops.Manager.gen`).
+- **`CONFIG_MAX_STALENESS` stale means**: `/readyz` 503, new sign-ins 503, existing sessions untouched. A new piece of saved configuration must report fresh/not fresh in `ReconcileConfig`.
+- **`/metrics` lives only on the `METRICS_ADDR` listener** (never the main port, never a session, `GET` only). A metric label comes only from a fixed enum or the matched route pattern — never request data — and each metric keeps its label-set cap. The authn hooks receive fixed words only.
+- **A release needs a passed `Full verification passed` run for its exact commit** (`.github/scripts/verify-gate.sh`); the image is built once and signed, attested and verified by its pushed digest.
+
 ## Documentation in every phase
 
 A phase is not finished until what it changed is written down where a person will look — in the **same branch**, not

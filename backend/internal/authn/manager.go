@@ -58,6 +58,7 @@ const defaultTokenSessionTTL = time.Hour
 type Manager struct {
 	Mode           Mode
 	Sessions       Store
+	Hooks          Hooks              // optional observers (hooks.go); nil funcs are skipped
 	renewals       singleflight.Group // one renewal of a session at a time in this process (renew.go)
 	CookieSecure   bool
 	CookieSameSite http.SameSite
@@ -90,6 +91,14 @@ type Manager struct {
 	// connection's own address (Roadmap Phase 102).
 	TrustedProxies trustedproxy.Set
 
+	// BreakGlassTokenLogin (AUTH_BREAK_GLASS_TOKEN_LOGIN) lets a pasted token sign in even though an administrator turned
+	// that off (an emergency way back in when Keycloak is down). Off by default; reported by the installation checks.
+	BreakGlassTokenLogin bool
+	// SettingsStale, when set, says that this replica could not refresh its saved security settings within the
+	// configured limit (CONFIG_MAX_STALENESS): every NEW sign-in is then refused with 503. Sessions that already exist are
+	// not touched. nil: never.
+	SettingsStale func() bool
+
 	limiter *loginLimiter
 	// oidc is the OIDC client: set at startup when Mode == ModeOIDC, or switched on
 	// and off at run time by the Keycloak setup (Roadmap Phase 47) in token mode.
@@ -97,8 +106,18 @@ type Manager struct {
 	oidc   *oidcClient
 	// broker, when set, gives OIDC sessions a ServiceAccount token instead of the ID token (broker.go)
 	broker        IdentityBroker
-	tokenLoginOff bool // token sign-in turned off while OIDC is active
+	// tokenLoginOff is the saved policy "pasting a token is turned off". It is kept independently of whether the OIDC
+	// client is running here: a replica that could not switch Keycloak on must not reopen what an administrator closed.
+	tokenLoginOff bool
 }
+
+// settingsStaleMessage is the 503 a replica gives to a new sign-in while its settings are stale.
+const settingsStaleMessage = "this replica could not refresh its security settings - try again shortly"
+
+func (m *Manager) settingsStale() bool { return m.SettingsStale != nil && m.SettingsStale() }
+
+// SettingsStaleNow reports whether new sign-ins are being refused because the replica's settings are stale.
+func (m *Manager) SettingsStaleNow() bool { return m.Mode != ModeDisabled && m.settingsStale() }
 
 // defaultMaxSessionTTL is how long a login lasts at most unless configured.
 const defaultMaxSessionTTL = 12 * time.Hour
@@ -252,7 +271,13 @@ func (m *Manager) Middleware(next http.Handler) http.Handler {
 // login screen to show.
 func (m *Manager) HandleConfig(w http.ResponseWriter, r *http.Request) {
 	oidcOn, tokenOn := m.SignInMethods()
-	respondJSON(w, map[string]any{"mode": string(m.Mode), "oidc": oidcOn, "tokenLogin": tokenOn})
+	respondJSON(w, map[string]any{
+		"mode": string(m.Mode), "oidc": oidcOn, "tokenLogin": tokenOn,
+		// token sign-in was turned off by an administrator and this replica has no Keycloak to offer instead
+		"tokenLoginBlockedByPolicy": m.TokenLoginBlockedByPolicy(),
+		// this replica could not refresh its settings in time: new sign-ins are refused for now
+		"settingsStale": m.SettingsStaleNow(),
+	})
 }
 
 // UseStore replaces the (in-memory) session store — done once at start, before any
@@ -276,8 +301,19 @@ func (m *Manager) SignInMethods() (oidcOn, tokenOn bool) {
 	m.oidcMu.RLock()
 	off := m.tokenLoginOff
 	m.oidcMu.RUnlock()
-	tokenOn = m.Mode == ModeToken && !(oidcOn && off)
+	tokenOn = m.Mode == ModeToken && (!off || m.BreakGlassTokenLogin)
 	return oidcOn, tokenOn
+}
+
+// TokenLoginBlockedByPolicy: an administrator turned pasting a token off, and this replica is not running the Keycloak
+// sign-in that was meant to replace it (it could not reach Keycloak yet). Nobody can sign in here until it can.
+func (m *Manager) TokenLoginBlockedByPolicy() bool {
+	if m.Mode != ModeToken || m.BreakGlassTokenLogin {
+		return false
+	}
+	m.oidcMu.RLock()
+	defer m.oidcMu.RUnlock()
+	return m.tokenLoginOff && m.oidc == nil
 }
 
 // ConfigureOIDC discovers the provider through hc and switches OIDC sign-in on in
@@ -296,6 +332,19 @@ func (m *Manager) ConfigureOIDC(ctx context.Context, hc *http.Client, issuer, cl
 	m.oidc, m.tokenLoginOff = c, !allowToken
 	m.oidcMu.Unlock()
 	return nil
+}
+
+// SetTokenLoginPolicy records the saved policy of "pasting a token" whether or not the OIDC client is running (the
+// reconcile loop calls it from the saved document, even when Keycloak could not be switched on). Unlike SetTokenLogin
+// it does not refuse to turn it off without OIDC: the document is the administrator's decision, and failing open would
+// bypass it.
+func (m *Manager) SetTokenLoginPolicy(allow bool) {
+	if m.Mode != ModeToken {
+		return
+	}
+	m.oidcMu.Lock()
+	m.tokenLoginOff = !allow
+	m.oidcMu.Unlock()
 }
 
 // DisableOIDC switches run-time OIDC sign-in off again (token sign-in comes back).
@@ -328,12 +377,20 @@ type tokenLoginRequest struct {
 // a pasted Kubernetes ServiceAccount token, creates a session for it, and
 // sets the session cookie. The token itself is never echoed back or
 // logged — see AGENTS.md's core rule on treating it like a password.
-func (m *Manager) HandleTokenLogin(w http.ResponseWriter, r *http.Request) {
+func (m *Manager) handleTokenLogin(w http.ResponseWriter, r *http.Request) {
 	if m.Mode != ModeToken {
 		respondError(w, http.StatusBadRequest, "token login is not enabled (AUTH_MODE="+string(m.Mode)+")")
 		return
 	}
+	if m.settingsStale() {
+		respondError(w, http.StatusServiceUnavailable, settingsStaleMessage)
+		return
+	}
 	if _, tokenOn := m.SignInMethods(); !tokenOn {
+		if m.TokenLoginBlockedByPolicy() {
+			respondError(w, http.StatusForbidden, "token sign-in was turned off by an administrator and Keycloak is not reachable from this replica right now")
+			return
+		}
 		respondError(w, http.StatusForbidden, "signing in with a pasted token is turned off — sign in through Keycloak")
 		return
 	}

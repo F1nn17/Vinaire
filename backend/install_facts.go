@@ -16,6 +16,7 @@ var devOptOuts = []string{
 	"GITOPS_ALLOW_INSECURE_GIT",
 	"VAULT_ALLOW_INSECURE",
 	"AUTH_ALLOW_INSECURE_TOKEN_LOGIN", // a pasted token over plain http (home network without TLS)
+	"AUTH_BREAK_GLASS_TOKEN_LOGIN",    // a pasted token even where an administrator turned that off (emergency way in)
 }
 
 // installationFacts is what Vinaire says about its own installation (Roadmap Phase 86). The Helm chart sets
@@ -30,6 +31,9 @@ func installationFacts(cfg config.Config, proxies trustedproxy.Set) *securityche
 		HTTPKeycloakAllowed: os.Getenv("OIDC_ALLOW_HTTP_PRIVATE_NETWORK") == "true",
 		BroadTrustedProxies: proxies.Broad(),
 		ForwardedForIgnored: cfg.TrustForwardedFor && proxies.Empty(),
+	}
+	if d, err := parseConfigMaxStaleness(os.Getenv("CONFIG_MAX_STALENESS"), configSyncInterval()); err == nil {
+		inst.ConfigMaxStalenessSeconds = int(d.Seconds())
 	}
 	for _, name := range devOptOuts {
 		if os.Getenv(name) == "true" {

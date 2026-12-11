@@ -237,8 +237,7 @@ func (h *Handler) registerCluster(ctx context.Context, r *http.Request, sc clust
 	// Roadmap Phase 116: the registry is changed in one version-checked read-modify-write (a concurrent add or
 	// remove, here or on another replica, is never lost), and the local registry follows under the same lock the
 	// reconcile loop takes.
-	h.cfgsync.clusterMu.Lock()
-	defer h.cfgsync.clusterMu.Unlock()
+	defer h.lockClusters()()
 	if err := clusters.UpdateRegistry(ctx, h.ClusterStore, func(stored []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
 		for _, o := range stored {
 			if o.Name == sc.Name {
@@ -497,8 +496,7 @@ func (h *Handler) SetClusterType(w http.ResponseWriter, r *http.Request) {
 
 	persisted := false
 	if entry.Removable && h.ClusterStore != nil {
-		h.cfgsync.clusterMu.Lock()
-		defer h.cfgsync.clusterMu.Unlock()
+		defer h.lockClusters()()
 		err := clusters.UpdateRegistry(r.Context(), h.ClusterStore, func(stored []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
 			persisted = false
 			next := append([]clusters.StoredCluster(nil), stored...)
@@ -545,8 +543,7 @@ func (h *Handler) RemoveCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.cfgsync.clusterMu.Lock()
-	defer h.cfgsync.clusterMu.Unlock()
+	defer h.lockClusters()()
 	if err := clusters.UpdateRegistry(r.Context(), h.ClusterStore, func(stored []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
 		kept := make([]clusters.StoredCluster, 0, len(stored))
 		for _, sc := range stored {
@@ -643,8 +640,7 @@ func (h *Handler) RotateClusterCredentials(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	var final clusters.StoredCluster
-	h.cfgsync.clusterMu.Lock()
-	defer h.cfgsync.clusterMu.Unlock()
+	defer h.lockClusters()()
 	if err := clusters.UpdateRegistry(r.Context(), h.ClusterStore, func(now []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
 		next := append([]clusters.StoredCluster(nil), now...)
 		for i := range next { // the list as it is now: only this cluster's token changes

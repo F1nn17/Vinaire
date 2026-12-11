@@ -131,6 +131,9 @@ type Handler struct {
 	AuthDocs          clusters.DocStore
 	OIDCAllowInsecure bool
 	keycloak          keycloakState
+	// ConfigMaxStaleness (CONFIG_MAX_STALENESS, Roadmap VAI-07): how long the applied security settings may go without a
+	// successful refresh before the replica refuses new sign-ins and reports not ready. 0: no limit (the default).
+	ConfigMaxStaleness time.Duration
 	// Roadmap Phase 116: what the reconcile loop shares with the handlers that change saved settings.
 	cfgsync configSyncState
 }
