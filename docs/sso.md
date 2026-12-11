@@ -11,7 +11,7 @@ what you control.
 | Kubernetes API server must trust the provider | **no** — Vinaire hands each person a ServiceAccount token | **yes** — the cluster receives the ID token itself |
 | Provider may be plain http | yes, on a private network (`keycloak.allowHttpPrivateNetwork`) | no — the API server only accepts an `https` issuer |
 | Groups become rights | not by Vinaire (decision, see [decisions.md](./decisions.md)); bind roles per person | yes, through the API server's own `--oidc-groups-claim` |
-| Session renewal while the person stays enabled | yes (refresh token) | no — a session lasts as long as the ID token |
+| Session renewal while the person stays enabled | yes (refresh token) | only with `oidc.offlineAccess: true` and a provider that then issues a refresh token; otherwise a session lasts as long as the ID token |
 | Who sets it up | an administrator, in Settings → Sign-in | the operator, in the chart values and the API server's flags |
 
 ## A. Through Keycloak
@@ -35,7 +35,15 @@ signing in through Keycloak. Nothing about the API server needs to change.
      clientSecret: "…"                                  # or oidc.existingSecret
      redirectURL: https://vinaire.example.com/api/v1/auth/oidc/callback
      usernameClaim: ""                                  # optional, see below
+     offlineAccess: false                               # optional, see below
    ```
+
+   **Renewing a session.** With `oidc.offlineAccess: true` (`OIDC_OFFLINE_ACCESS`) Vinaire also asks for the scope `offline_access`. Dex, Entra ID and
+   Okta issue a refresh token only for it; with one, a session lasts up to the maximum session time and its ID token is renewed in the background while the
+   provider still vouches for the person (a disabled person, or a revoked session at the provider, ends the Vinaire session at the next renewal; a provider
+   that cannot be reached is tolerated for an hour). The API server must still trust the issuer, and the ID token's lifetime is what the cluster sees.
+   Off by default: a provider that does not know the scope may refuse the sign-in, and some providers keep an offline token alive after the person's
+   single-sign-on session ends — disabling the person at the provider is what ends it.
 
    **The name shown for a person** (user menu, audit log — never an identity; that is issuer + subject) is the claim named by
    `oidc.usernameClaim` (`OIDC_USERNAME_CLAIM`), else `preferred_username` (Keycloak), else `name` (Dex), else `email`. Set it when none of
@@ -72,5 +80,5 @@ Checked on 2026-12-11 against **Dex v2.41.1** (one static user) with a Vinaire b
   custom claim. Not re-run against Dex itself after the fix.
 
 Not verified: the API server actually accepting an issuer (the positive path of step 3), Entra ID, Okta, SAML or LDAP through Keycloak,
-refresh tokens in direct mode. Known limit: Vinaire requests only `openid profile email` (no `offline_access`), so in direct mode a session
-ends when the ID token does.
+the background renewal against a real provider (it is covered by a test with a signing fake), Google (it asks for a refresh token another way, `access_type=offline`, which Vinaire
+does not send). With `oidc.offlineAccess` on, Dex accepted the scope and the sign-in worked.

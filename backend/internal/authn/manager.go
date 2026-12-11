@@ -174,6 +174,8 @@ type ManagerConfig struct {
 	OIDCRedirectURL  string
 	// OIDCUsernameClaim: see Manager.UsernameClaim.
 	OIDCUsernameClaim string
+	// OIDCOfflineAccess asks the provider for the scope offline_access (AUTH_MODE=oidc); see OfflineScope.
+	OIDCOfflineAccess bool
 	// SessionMaxTTL and TrustForwardedFor: see Manager.
 	SessionMaxTTL     time.Duration
 	SessionTokenTTL   time.Duration
@@ -223,6 +225,9 @@ func NewManager(ctx context.Context, cfg ManagerConfig) (*Manager, error) {
 		client, err := NewOIDCClient(ctx, cfg.OIDCIssuerURL, cfg.OIDCClientID, cfg.OIDCClientSecret, cfg.OIDCRedirectURL)
 		if err != nil {
 			return nil, err
+		}
+		if cfg.OIDCOfflineAccess {
+			client.oauth2Config.Scopes = append(client.oauth2Config.Scopes, OfflineScope)
 		}
 		m.oidc = client
 	default:
