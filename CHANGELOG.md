@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **The name shown for a person can come from another claim** (`oidc.usernameClaim` / `OIDC_USERNAME_CLAIM`, empty by default). Without it Vinaire now tries `preferred_username`,
+  then `name`, then `email` — so a provider that does not send `preferred_username` (Dex) no longer gives an empty name. The name is display and audit only, never an identity;
+  it is cleaned (no control characters, 128 characters at most) and an invalid claim name stops the pod at start.
+
 ### Documentation
 - **Signing in through a company's SSO** ([docs/sso.md](./docs/sso.md), [sso.ru.md](./docs/sso.ru.md)): the two ways (through Keycloak, which can federate SAML/LDAP/OIDC; or an OIDC provider directly, where the Kubernetes API server must trust the issuer), the chart values and API-server flags, and what was verified against Dex v2.41.1 (sign-in works; the user name is empty when the provider sends no `preferred_username`).
 

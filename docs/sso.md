@@ -34,7 +34,13 @@ signing in through Keycloak. Nothing about the API server needs to change.
      clientID: vinaire
      clientSecret: "…"                                  # or oidc.existingSecret
      redirectURL: https://vinaire.example.com/api/v1/auth/oidc/callback
+     usernameClaim: ""                                  # optional, see below
    ```
+
+   **The name shown for a person** (user menu, audit log — never an identity; that is issuer + subject) is the claim named by
+   `oidc.usernameClaim` (`OIDC_USERNAME_CLAIM`), else `preferred_username` (Keycloak), else `name` (Dex), else `email`. Set it when none of
+   those is the name you want, for example `upn` or a namespaced claim such as `https://example.com/name`. It is cleaned (no control
+   characters, at most 128 characters) and a value that is not a plain claim name stops the pod at start.
 3. **Make the Kubernetes API server trust the same issuer.** Vinaire sends the person's ID token to the cluster as their bearer token, so the
    cluster must accept it. On a cluster you run (kubeadm, k3s) these are the API server's flags:
 
@@ -61,10 +67,10 @@ Checked on 2026-12-11 against **Dex v2.41.1** (one static user) with a Vinaire b
 
 - Sign-in works end to end: discovery, the Dex login page, the code exchange, the ID token verified, a session cookie issued.
 - A cluster call right after that answered `401 Unauthorized`, as it should when the API server has not been told about the issuer.
-- With Dex, `GET /api/v1/auth/me` returned an **empty user name**: Vinaire reads `preferred_username`, which Dex does not send. The sign-in
-  itself is not affected, but the name in the user menu and the audit log is then empty (the cluster's own user is still the one the
-  API server derives from the token).
+- With Dex, `GET /api/v1/auth/me` returned an **empty user name**: Vinaire then read only `preferred_username`, which Dex does not send. That
+  is fixed (the fallbacks above, and `oidc.usernameClaim`); a unit test signs in against a provider that sends only `name`, only `email` or a
+  custom claim. Not re-run against Dex itself after the fix.
 
 Not verified: the API server actually accepting an issuer (the positive path of step 3), Entra ID, Okta, SAML or LDAP through Keycloak,
-refresh tokens in direct mode. Known limits: Vinaire requests only `openid profile email` (no `offline_access`), so in direct mode a session
-ends when the ID token does; there is no setting for another user-name claim.
+refresh tokens in direct mode. Known limit: Vinaire requests only `openid profile email` (no `offline_access`), so in direct mode a session
+ends when the ID token does.

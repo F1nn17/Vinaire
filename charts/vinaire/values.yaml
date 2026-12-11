@@ -161,6 +161,10 @@ oidc:
   existingSecret: ""
   existingSecretKey: clientSecret
   redirectURL: ""
+  # The ID-token claim shown as the person's name (user menu, audit log; never an identity). Empty = preferred_username, then
+  # name, then email: Keycloak sends the first, Dex the second, most providers the third. Set e.g. upn or a namespaced claim
+  # such as https://example.com/name when none of those is the name you want (letters, digits and . _ : / - only).
+  usernameClaim: ""
 
 # Signing in through Keycloak set up from Vinaire's Settings -> Sign-in tab normally needs https:
 # Vinaire talks to a Keycloak, and accepts its administrator's password, over TLS only. A home

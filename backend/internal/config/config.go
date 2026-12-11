@@ -59,6 +59,9 @@ type Config struct {
 	OIDCClientID     string
 	OIDCClientSecret string
 	OIDCRedirectURL  string
+	// OIDCUsernameClaim names the ID-token claim shown as the person's name (display and audit only, never an identity); empty
+	// means preferred_username, then name, then email.
+	OIDCUsernameClaim string
 
 	// StaticDir, if set and the directory exists, is served as the
 	// frontend's static export (Roadmap Phase 10's single combined image —
@@ -177,6 +180,7 @@ const (
 	envOIDCClientID         = "OIDC_CLIENT_ID"
 	envOIDCClientSecret     = "OIDC_CLIENT_SECRET"
 	envOIDCRedirectURL      = "OIDC_REDIRECT_URL"
+	envOIDCUsernameClaim    = "OIDC_USERNAME_CLAIM"
 	envStaticDir            = "STATIC_DIR"
 	envClusterContexts      = "CLUSTER_CONTEXTS"
 	envClusterName          = "CLUSTER_NAME"
@@ -224,6 +228,7 @@ func Load() Config {
 		OIDCClientID:       getEnv(envOIDCClientID, defaultOIDCClientID),
 		OIDCClientSecret:   os.Getenv(envOIDCClientSecret),
 		OIDCRedirectURL:    getEnv(envOIDCRedirectURL, defaultOIDCRedirectURL),
+		OIDCUsernameClaim:  os.Getenv(envOIDCUsernameClaim),
 		StaticDir:          os.Getenv(envStaticDir),
 		ClusterContexts:    splitCSV(os.Getenv(envClusterContexts)),
 		ClusterName:        os.Getenv(envClusterName),

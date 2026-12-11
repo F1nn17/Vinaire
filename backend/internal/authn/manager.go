@@ -105,7 +105,11 @@ type Manager struct {
 	oidcMu sync.RWMutex
 	oidc   *oidcClient
 	// broker, when set, gives OIDC sessions a ServiceAccount token instead of the ID token (broker.go)
-	broker        IdentityBroker
+	broker IdentityBroker
+
+	// UsernameClaim is the ID-token claim the operator named (OIDC_USERNAME_CLAIM) for the name a person is shown under; empty means
+	// preferred_username, then name, then email (username.go).
+	UsernameClaim string
 	// tokenLoginOff is the saved policy "pasting a token is turned off". It is kept independently of whether the OIDC
 	// client is running here: a replica that could not switch Keycloak on must not reopen what an administrator closed.
 	tokenLoginOff bool
@@ -168,6 +172,8 @@ type ManagerConfig struct {
 	OIDCClientID     string
 	OIDCClientSecret string
 	OIDCRedirectURL  string
+	// OIDCUsernameClaim: see Manager.UsernameClaim.
+	OIDCUsernameClaim string
 	// SessionMaxTTL and TrustForwardedFor: see Manager.
 	SessionMaxTTL     time.Duration
 	SessionTokenTTL   time.Duration
@@ -199,6 +205,7 @@ func NewManager(ctx context.Context, cfg ManagerConfig) (*Manager, error) {
 		CookieSecure:   cfg.CookieSecure,
 		CookieSameSite: parseSameSite(cfg.CookieSameSite),
 		FrontendURL:    cfg.FrontendURL,
+		UsernameClaim:  cfg.OIDCUsernameClaim,
 
 		MaxSessionTTL:     cfg.SessionMaxTTL,
 		TokenTTL:          cfg.SessionTokenTTL,

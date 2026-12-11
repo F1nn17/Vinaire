@@ -65,6 +65,10 @@ func main() {
 		slog.Error("invalid configuration", "error", err)
 		os.Exit(1)
 	}
+	if !authn.ValidUsernameClaim(cfg.OIDCUsernameClaim) {
+		slog.Error("invalid configuration", "error", "OIDC_USERNAME_CLAIM must be a claim name: letters, digits and . _ : / - only, at most 64 characters")
+		os.Exit(1)
+	}
 	if err := config.ValidateCORSOrigins(cfg.CORSAllowedOrigins); err != nil {
 		slog.Error("invalid configuration", "error", err)
 		os.Exit(1)
@@ -79,14 +83,15 @@ func main() {
 	// is fatal at boot — this phase's own risk note: fail loudly here, not
 	// silently break every login later.
 	auth, err := authn.NewManager(ctx, authn.ManagerConfig{
-		AuthMode:         cfg.AuthMode,
-		CookieSecure:     cfg.CookieSecure,
-		CookieSameSite:   cfg.CookieSameSite,
-		FrontendURL:      cfg.FrontendURL,
-		OIDCIssuerURL:    cfg.OIDCIssuerURL,
-		OIDCClientID:     cfg.OIDCClientID,
-		OIDCClientSecret: cfg.OIDCClientSecret,
-		OIDCRedirectURL:  cfg.OIDCRedirectURL,
+		AuthMode:          cfg.AuthMode,
+		CookieSecure:      cfg.CookieSecure,
+		CookieSameSite:    cfg.CookieSameSite,
+		FrontendURL:       cfg.FrontendURL,
+		OIDCIssuerURL:     cfg.OIDCIssuerURL,
+		OIDCClientID:      cfg.OIDCClientID,
+		OIDCClientSecret:  cfg.OIDCClientSecret,
+		OIDCRedirectURL:   cfg.OIDCRedirectURL,
+		OIDCUsernameClaim: cfg.OIDCUsernameClaim,
 
 		SessionMaxTTL:     cfg.SessionMaxTTL,
 		SessionTokenTTL:   cfg.SessionTokenTTL,

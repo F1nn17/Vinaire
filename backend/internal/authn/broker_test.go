@@ -21,6 +21,12 @@ import (
 // any code with an ID token for subject "sub-123" / user "shiraku".
 func signingProvider(t *testing.T) (*httptest.Server, string) {
 	t.Helper()
+	return signingProviderWithClaims(t, map[string]any{"preferred_username": "shiraku"})
+}
+
+// signingProviderWithClaims is signingProvider with the extra claims of the ID token chosen by the test.
+func signingProviderWithClaims(t *testing.T, claims map[string]any) (*httptest.Server, string) {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +40,7 @@ func signingProvider(t *testing.T) (*httptest.Server, string) {
 		raw, err := jwt.Signed(sig).Claims(jwt.Claims{
 			Issuer: srv.URL + "/realms/vinaire", Subject: "sub-123", Audience: jwt.Audience{"vinaire"},
 			IssuedAt: jwt.NewNumericDate(time.Now()), Expiry: jwt.NewNumericDate(time.Now().Add(5 * time.Minute)),
-		}).Claims(map[string]any{"preferred_username": "shiraku"}).Serialize()
+		}).Claims(claims).Serialize()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -184,5 +190,34 @@ func TestSignInRedirectsToThePathItWasToldAndToTheRootByDefault(t *testing.T) {
 		if w.Code != http.StatusFound || w.Header().Get("Location") != tc.want {
 			t.Errorf("FrontendURL %q: %d -> %q, want %q", tc.frontend, w.Code, w.Header().Get("Location"), tc.want)
 		}
+	}
+}
+
+// A provider that sends no preferred_username (Dex sends name and email) still gives the person a name; the operator can name another claim.
+func TestTheNameComesFromTheClaimTheOperatorNamedOrAFallback(t *testing.T) {
+	cases := []struct {
+		name   string
+		claims map[string]any
+		claim  string
+		want   string
+	}{
+		{"no preferred_username: name", map[string]any{"name": "admin", "email": "admin@example.com"}, "", "admin"},
+		{"only email", map[string]any{"email": "bob@example.com"}, "", "bob@example.com"},
+		{"the named claim", map[string]any{"preferred_username": "alice", "upn": "alice@corp.local"}, "upn", "alice@corp.local"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p, _ := signingProviderWithClaims(t, c.claims)
+			m := newTokenManager(t)
+			m.UsernameClaim = c.claim
+			if err := m.ConfigureOIDC(context.Background(), http.DefaultClient, p.URL+"/realms/vinaire", "vinaire", "s", "https://v/cb", true); err != nil {
+				t.Fatal(err)
+			}
+			w := signIn(t, m)
+			s := sessionFrom(t, m, w)
+			if s == nil || s.Username != c.want {
+				t.Fatalf("session = %+v, want the name %q", s, c.want)
+			}
+		})
 	}
 }
