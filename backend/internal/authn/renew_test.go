@@ -499,3 +499,53 @@ func TestARenewalIsNotCancelledWithTheRequestThatStartedIt(t *testing.T) {
 		t.Fatalf("the rotated refresh token was not saved: %+v", stored)
 	}
 }
+
+// Direct OIDC (no broker, the ID token is the credential): a refresh token — which OIDC_OFFLINE_ACCESS asks for — keeps the session going
+// with a new ID token while the provider vouches for the person, and ends it when the provider says no.
+func TestDirectModeRenewsTheIDTokenWithTheRefreshToken(t *testing.T) {
+	p, ctl := renewalProvider(t)
+	m := newTokenManager(t)
+	if err := m.ConfigureOIDC(context.Background(), http.DefaultClient, p.URL+"/realms/vinaire", "vinaire", "s", "https://v/cb", true); err != nil {
+		t.Fatal(err)
+	}
+	if m.IdentityBroker() != nil {
+		t.Fatal("this test is about the mode without a broker")
+	}
+	w := signIn(t, m)
+	var cookie *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == sessionCookie {
+			cookie = c
+		}
+	}
+	if cookie == nil {
+		t.Fatal("no session cookie")
+	}
+	cur, _ := m.Sessions.Get(cookie.Value)
+	if cur.RefreshToken != "rt-1" || cur.K8sToken == "" {
+		t.Fatalf("the session lacks the refresh token or the credential: %+v", cur)
+	}
+	cp := *cur
+	cp.TokenExpiresAt = time.Now().Add(time.Minute) // due
+	if err := m.Sessions.Update(&cp); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "/api/v1/pods", nil)
+	r.AddCookie(cookie)
+	sess, ok := m.Authenticate(r)
+	if !ok || ctl.refreshCalls.Load() != 1 || sess.RefreshToken != "rt-2" || time.Until(sess.TokenExpiresAt) < 3*time.Minute {
+		t.Fatalf("not renewed: ok=%v refreshes=%d session=%+v", ok, ctl.refreshCalls.Load(), sess)
+	}
+	// the provider refuses: the session ends
+	ctl.set(func(c *providerControl) { c.refresh = "invalid_grant" })
+	cp2 := *sess
+	cp2.TokenExpiresAt = time.Now().Add(time.Minute)
+	if err := m.Sessions.Update(&cp2); err != nil {
+		t.Fatal(err)
+	}
+	r2 := httptest.NewRequest("GET", "/api/v1/pods", nil)
+	r2.AddCookie(cookie)
+	if _, ok := m.Authenticate(r2); ok {
+		t.Fatal("a session the provider no longer vouches for was kept")
+	}
+}

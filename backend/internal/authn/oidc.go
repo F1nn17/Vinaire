@@ -37,6 +37,11 @@ func (c *oidcClient) ctx(ctx context.Context) context.Context {
 	return oidc.ClientContext(ctx, c.hc)
 }
 
+// OfflineScope is the OIDC scope that asks a provider for a refresh token. Vinaire sends it only when the operator turned it on
+// (OIDC_OFFLINE_ACCESS): with a refresh token a session is renewed while the provider still vouches for the person (renew.go) instead of ending with
+// the ID token. Keycloak (set up from Settings) and providers that issue refresh tokens without it do not need it.
+const OfflineScope = "offline_access"
+
 // NewOIDCClient discovers the OIDC provider and builds the Authorization
 // Code + PKCE client for it. Called once at startup when AUTH_MODE=oidc;
 // callers should treat a non-nil error as fatal (see main.go and this

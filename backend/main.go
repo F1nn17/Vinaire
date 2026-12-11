@@ -92,6 +92,7 @@ func main() {
 		OIDCClientSecret:  cfg.OIDCClientSecret,
 		OIDCRedirectURL:   cfg.OIDCRedirectURL,
 		OIDCUsernameClaim: cfg.OIDCUsernameClaim,
+		OIDCOfflineAccess: cfg.OIDCOfflineAccess,
 
 		SessionMaxTTL:     cfg.SessionMaxTTL,
 		SessionTokenTTL:   cfg.SessionTokenTTL,

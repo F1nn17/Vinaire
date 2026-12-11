@@ -221,3 +221,24 @@ func TestTheNameComesFromTheClaimTheOperatorNamedOrAFallback(t *testing.T) {
 		})
 	}
 }
+
+// offline_access is asked for only when the operator turned it on; everything else about the scopes is unchanged.
+func TestOfflineAccessIsAskedForOnlyWhenTurnedOn(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		p, _ := signingProvider(t)
+		m, err := NewManager(context.Background(), ManagerConfig{AuthMode: "oidc", OIDCIssuerURL: p.URL + "/realms/vinaire", OIDCClientID: "vinaire",
+			OIDCClientSecret: "s", OIDCRedirectURL: "https://v/cb", OIDCOfflineAccess: on})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		m.HandleOIDCLogin(w, httptest.NewRequest("GET", "/api/v1/auth/oidc/login", nil))
+		loc, err := url.Parse(w.Header().Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := loc.Query().Get("scope"), map[bool]string{false: "openid profile email", true: "openid profile email offline_access"}[on]; got != want {
+			t.Errorf("offlineAccess=%v: scope = %q, want %q", on, got, want)
+		}
+	}
+}

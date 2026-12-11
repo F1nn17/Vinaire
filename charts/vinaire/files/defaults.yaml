@@ -165,6 +165,11 @@ oidc:
   # name, then email: Keycloak sends the first, Dex the second, most providers the third. Set e.g. upn or a namespaced claim
   # such as https://example.com/name when none of those is the name you want (letters, digits and . _ : / - only).
   usernameClaim: ""
+  # Ask the provider for the scope offline_access (authMode=oidc), so that it issues a refresh token and a session is renewed while
+  # the provider still vouches for the person, instead of ending when the ID token does. Dex, Entra ID and Okta issue refresh tokens only
+  # with it; Keycloak does not need it, and a provider that does not know the scope may refuse the sign-in. Off by default. Note that
+  # some providers keep such a token alive after the person's single-sign-on session ends: disabling the person there is what ends it.
+  offlineAccess: false
 
 # Signing in through Keycloak set up from Vinaire's Settings -> Sign-in tab normally needs https:
 # Vinaire talks to a Keycloak, and accepts its administrator's password, over TLS only. A home

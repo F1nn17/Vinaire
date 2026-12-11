@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`oidc.offlineAccess` / `OIDC_OFFLINE_ACCESS`** (off by default; direct OIDC, `authMode: oidc`): also asks for the scope `offline_access`, so providers that issue refresh tokens only for it (Dex,
+  Entra ID, Okta) let a session be renewed in the background while the provider still vouches for the person, instead of ending with the ID token. Renewal itself was already there (Phase 84); a test now
+  covers it without a broker. Checked that Dex accepts the scope and the sign-in works.
 - **The name shown for a person can come from another claim** (`oidc.usernameClaim` / `OIDC_USERNAME_CLAIM`, empty by default). Without it Vinaire now tries `preferred_username`,
   then `name`, then `email` — so a provider that does not send `preferred_username` (Dex) no longer gives an empty name. The name is display and audit only, never an identity;
   it is cleaned (no control characters, 128 characters at most) and an invalid claim name stops the pod at start.

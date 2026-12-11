@@ -129,7 +129,8 @@
         "existingSecret": { "type": "string" },
         "existingSecretKey": { "type": "string" },
         "redirectURL": { "type": "string" },
-        "usernameClaim": { "type": "string", "pattern": "^[A-Za-z0-9._:/-]{0,64}$" }
+        "usernameClaim": { "type": "string", "pattern": "^[A-Za-z0-9._:/-]{0,64}$" },
+        "offlineAccess": { "type": "boolean" }
       }
     },
     "frontendURL": { "type": "string" },
