@@ -510,7 +510,9 @@ func TestVerifyGateScriptDecisions(t *testing.T) {
 			if !strings.Contains(string(out), c.msg) {
 				t.Errorf("message lacks %q:\n%s", c.msg, out)
 			}
-			if c.timeout && time.Since(start) < 2*time.Second {
+			// The script's deadline is in whole seconds (date +%s), so a 2 s limit can end after 1.0x s when the clock ticks
+			// between the two reads. What matters is that it polled at least once instead of failing at once.
+			if c.timeout && time.Since(start) < time.Second {
 				t.Errorf("an in-progress run must be waited for, but it failed after %v", time.Since(start))
 			}
 		})
