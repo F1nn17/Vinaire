@@ -172,10 +172,9 @@ func (m *Manager) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusBadGateway, "id_token verification failed: "+err.Error())
 		return
 	}
-	var claims struct {
-		PreferredUsername string `json:"preferred_username"`
-	}
-	_ = idToken.Claims(&claims)
+	var rawClaims map[string]any
+	_ = idToken.Claims(&rawClaims)
+	username := UsernameFromClaims(rawClaims, m.UsernameClaim)
 
 	// By default the ID token itself is the bearer for the cluster. With a broker (Roadmap Phase 80) Vinaire
 	// has verified the sign-in and the cluster is given an ordinary credential of the person's own instead,
@@ -187,7 +186,7 @@ func (m *Manager) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	renewable := token.RefreshToken != ""
 	bearer, kubeUser, tokenExpiry := rawIDToken, "", idToken.Expiry
 	if broker := m.IdentityBroker(); broker != nil {
-		id := Identity{Issuer: idToken.Issuer, Subject: idToken.Subject, Username: claims.PreferredUsername}
+		id := Identity{Issuer: idToken.Issuer, Subject: idToken.Subject, Username: username}
 		if renewable {
 			id.TokenTTL = m.tokenTTL()
 		}
@@ -208,7 +207,7 @@ func (m *Manager) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	sess := &Session{
 		ID:             NewSessionID(),
 		K8sToken:       bearer,
-		Username:       claims.PreferredUsername,
+		Username:       username,
 		KubernetesUser: kubeUser,
 		ExpiresAt:      expiry,
 		Subject:        idToken.Subject,
