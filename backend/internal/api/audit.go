@@ -18,9 +18,12 @@ import (
 // address; extra key/value pairs add action-specific context (e.g.
 // rollback's target revision, or reveal's key name).
 func (h *Handler) auditLog(r *http.Request, action, namespace, name string, extra ...any) {
-	username := ""
+	username, subject, kubeUser := "", "", ""
 	if sess, ok := authn.FromContext(r.Context()); ok {
 		username = sess.Username
+		// The display name is whatever the identity provider sent (and a person can often edit it); the stable identity — issuer + subject
+		// hashed, or a hash of the token — and the account the cluster sees are recorded next to it (Roadmap Phase 118, audit VNR-14).
+		subject, kubeUser = sess.OwnerKey(), sess.KubernetesUser
 		if username == "" {
 			// a pasted token that the cluster could not name: the stable (hashed) identity still says which
 			// credential acted, which an empty "who" would not
@@ -32,17 +35,25 @@ func (h *Handler) auditLog(r *http.Request, action, namespace, name string, extr
 	remote := h.TrustedProxies.ClientIP(r)
 
 	args := []any{"action", action, "namespace", namespace, "name", name, "user", username, "remote_addr", remote}
+	if subject != "" {
+		args = append(args, "subject", subject)
+	}
+	if kubeUser != "" {
+		args = append(args, "kubernetes_user", kubeUser)
+	}
 	args = append(args, extra...)
 	slog.Warn("audited action", args...)
 
 	if h.Audit != nil {
 		h.Audit.Write(audit.Entry{
-			Action:     action,
-			Namespace:  namespace,
-			Name:       name,
-			Identity:   username,
-			RemoteAddr: remote,
-			Detail:     extraToDetail(extra),
+			Action:         action,
+			Namespace:      namespace,
+			Name:           name,
+			Identity:       username,
+			Subject:        subject,
+			KubernetesUser: kubeUser,
+			RemoteAddr:     remote,
+			Detail:         extraToDetail(extra),
 		})
 	}
 }

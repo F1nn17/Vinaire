@@ -16,6 +16,7 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/remotecommand"
 
+	auditlog "github.com/f1nn17/vinaire/backend/internal/audit"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
 )
@@ -95,13 +96,21 @@ func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 			}
 			return g.Reason()
 		}
-		detail := map[string]any{
-			"namespace": namespace, "container": container, "cluster": r.URL.Query().Get("cluster"), "remote_addr": r.RemoteAddr,
+		// the stable identity next to the display name (Roadmap Phase 118, audit VNR-14); AuditBackground lifts these out of the detail
+		stable := func(m map[string]any) map[string]any {
+			m[auditlog.DetailSubject] = sess.OwnerKey()
+			if sess.KubernetesUser != "" {
+				m[auditlog.DetailKubernetesUser] = sess.KubernetesUser
+			}
+			return m
 		}
+		detail := stable(map[string]any{
+			"namespace": namespace, "container": container, "cluster": r.URL.Query().Get("cluster"), "remote_addr": r.RemoteAddr,
+		})
 		if audit != nil {
 			audit("exec", name, who, detail)
 			defer func() {
-				ended := map[string]any{"namespace": namespace, "container": container, "duration_s": int(time.Since(started).Seconds())}
+				ended := stable(map[string]any{"namespace": namespace, "container": container, "duration_s": int(time.Since(started).Seconds())})
 				if reason := guardReason(); reason != "" {
 					ended["closed_by"] = reason
 				}

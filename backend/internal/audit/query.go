@@ -21,6 +21,7 @@ import (
 type Filter struct {
 	Action    string // exact
 	Identity  string // substring, case-insensitive
+	Subject   string // exact: the stable identity (Entry.Subject)
 	Namespace string // exact
 	Name      string // substring, case-insensitive
 	Text      string // substring of the whole record (detail included), case-insensitive
@@ -56,6 +57,9 @@ func (f Filter) matches(e Entry, raw []byte) bool {
 		return false
 	}
 	if f.Identity != "" && !strings.Contains(strings.ToLower(e.Identity), strings.ToLower(f.Identity)) {
+		return false
+	}
+	if f.Subject != "" && e.Subject != f.Subject {
 		return false
 	}
 	if f.Name != "" && !strings.Contains(strings.ToLower(e.Name), strings.ToLower(f.Name)) {

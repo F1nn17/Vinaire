@@ -172,8 +172,8 @@
     },
     "configMaxStaleness": {
       "type": "string",
-      "pattern": "^$|^[0-9]+(s|m|h)$",
-      "description": "How long a replica may go without reading and applying the saved security settings before it leaves the Service and refuses new sign-ins (Go duration, at least 3x configSyncInterval, at most 1h). Empty: no limit."
+      "pattern": "^$|^0$|^auto$|^[0-9]+(s|m|h)$",
+      "description": "How long a replica may go without reading and applying the saved security settings before it leaves the Service and refuses new sign-ins (Go duration, at least 3x configSyncInterval, at most 1h). Empty: automatic (off with one replica, \"auto\" with more). \"0\": off. \"auto\": the longer of 2 minutes and 4 sync intervals."
     },
     "egressAllow": {
       "type": "array",

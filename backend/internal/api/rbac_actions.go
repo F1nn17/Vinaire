@@ -179,6 +179,10 @@ func (h *Handler) CreateBinding(w http.ResponseWriter, r *http.Request) {
 		Labels:      map[string]string{"app.kubernetes.io/managed-by": "vinaire"},
 		Annotations: map[string]string{"vinaire.io/created-by": callerLabel(r)},
 	}
+	// the display name above is whatever the identity provider sent; the stable key says which person it was (audit VNR-14)
+	if sess, ok := authn.FromContext(r.Context()); ok {
+		meta.Annotations["vinaire.io/created-by-subject"] = sess.OwnerKey()
+	}
 	ref := rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: b.RoleKind, Name: b.RoleName}
 	var err error
 	if b.Scope == "cluster" {

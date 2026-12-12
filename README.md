@@ -422,9 +422,9 @@ loopback. A home server reached over plain HTTP with no TLS anywhere can opt out
 only on a trusted home network. It does not relax any other credential route.
 
 **For enterprise installs** (all off by default; `charts/vinaire/examples/values-enterprise.yaml` sets the first two):
-`configMaxStaleness: 2m` (env `CONFIG_MAX_STALENESS`) bounds how long a replica may keep running Settings it could not refresh — past it the
+`configMaxStaleness` (env `CONFIG_MAX_STALENESS`; with more than one replica it is `auto` — 2 minutes or four sync intervals — unless you set it, `"0"` switches it off; the enterprise example sets `2m`) bounds how long a replica may keep running Settings it could not refresh — past it the
 replica leaves the Service (`/readyz` answers 503) and refuses *new* sign-ins until a refresh succeeds (existing sessions are limited by
-`sessions.staleLimit`). If an administrator turns pasted-token sign-in off, it **stays off on every replica, even one that cannot reach Keycloak**
+`sessions.staleLimit`). The same bound applies to **a cluster whose saved credentials were replaced elsewhere** and could not be applied on this replica: it runs on the old ones for at most that long, then is dropped on this replica — that cluster only — until the saved details can be applied. Readiness says whether a replica gets traffic; it is not an authorization check: a stream that is already open ends with its session (and is re-checked every ten seconds), not with the cluster being dropped. If an administrator turns pasted-token sign-in off, it **stays off on every replica, even one that cannot reach Keycloak**
 (the sign-in page says so); the emergency way in is `auth.breakGlassTokenLogin=true` (`AUTH_BREAK_GLASS_TOKEN_LOGIN`, logged as an error, listed in
 Settings → Security) — set it only while you fix Keycloak. `metrics.enabled=true` opens a **second port** (9090) that serves `GET /metrics` for Prometheus
 with **no sign-in** (fixed metric names and route patterns only — no user, namespace, object name or address); with `networkPolicy.enabled` name the

@@ -15,14 +15,26 @@ import (
 
 // Entry is one durable audit record.
 type Entry struct {
-	Time       time.Time      `json:"time"`
-	Action     string         `json:"action"`
-	Namespace  string         `json:"namespace"`
-	Name       string         `json:"name"`
-	Identity   string         `json:"identity"`
-	RemoteAddr string         `json:"remoteAddr"`
-	Detail     map[string]any `json:"detail,omitempty"`
+	Time      time.Time `json:"time"`
+	Action    string    `json:"action"`
+	Namespace string    `json:"namespace"`
+	Name      string    `json:"name"`
+	// Identity is the name a person is shown under (a claim of the identity provider: it can be edited by the person and is not unique).
+	// Subject and KubernetesUser are the stable ones (Roadmap Phase 118, audit VNR-14): Subject is Session.OwnerKey (a hash of issuer + subject,
+	// or of the token), KubernetesUser the account the cluster sees. Older records carry neither.
+	Identity       string         `json:"identity"`
+	Subject        string         `json:"subject,omitempty"`
+	KubernetesUser string         `json:"kubernetesUser,omitempty"`
+	RemoteAddr     string         `json:"remoteAddr"`
+	Detail         map[string]any `json:"detail,omitempty"`
 }
+
+// Reserved keys of the detail map that AuditBackground-style callers (which have no request) use to hand over the stable identity: they are
+// lifted into Entry.Subject / Entry.KubernetesUser and are not part of the durable detail.
+const (
+	DetailSubject        = "_subject"
+	DetailKubernetesUser = "_kubernetesUser"
+)
 
 // Logger appends audit Entries as JSON lines to a rotated log file.
 type Logger struct {
@@ -51,6 +63,13 @@ func NewLogger(path string) *Logger {
 		MaxAge:     maxAgeDays,
 		Compress:   compressOld,
 	}}
+}
+
+// Close releases the open log file (tests on Windows cannot remove a directory with an open file in it; a process may call it on shutdown).
+func (l *Logger) Close() {
+	if c, ok := l.out.(io.Closer); ok {
+		_ = c.Close()
+	}
 }
 
 // Write appends one audit entry. A write failure is logged but never

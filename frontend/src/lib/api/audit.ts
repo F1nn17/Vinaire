@@ -11,6 +11,9 @@ export type AuditEntry = {
   namespace: string;
   name: string;
   identity: string;
+  // the stable identity (a hash of issuer + subject, or of the token) and the account the cluster saw; absent on older records
+  subject?: string;
+  kubernetesUser?: string;
   remoteAddr: string;
   detail?: Record<string, unknown>;
 };
@@ -32,6 +35,7 @@ export type AuditResponse = {
 export type AuditFilter = {
   action: string;
   identity: string;
+  subject: string;
   namespace: string;
   name: string;
   q: string;

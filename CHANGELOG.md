@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **The audit trail names a person by a stable identity (audit VNR-14).** Every record now carries `subject` (a hash of issuer + subject, or of the token) and `kubernetesUser` next to the display name, which is
+  whatever the identity provider sent (editable, not unique — more so now that `name`/`email` are fallbacks). The viewer shows them under the name and can filter by `subject`; exec, GitOps/RBAC background records and a
+  RoleBinding's `created-by-subject` annotation carry it too. Older records are read as before.
+- **A credential that cannot be replaced is not used for ever (audit VAI-07, strict profile).** With `configMaxStaleness` set, a cluster whose saved credentials changed elsewhere and could not be built on a
+  replica is used on the old ones for at most that long, then dropped on that replica (that cluster only; the replica stays ready, the sign-in goes on) until the saved details can be applied. Without the limit nothing changes.
+- **`configMaxStaleness` is automatic with more than one replica** (`auto`: 2 minutes or four sync intervals, at most 1 h; `"0"` switches it off; one replica stays off). If you run several replicas and set nothing, a replica that
+  cannot read or apply the saved settings now leaves the Service and refuses new sign-ins after that time instead of carrying on for ever.
+
 ### Added
 - **`oidc.offlineAccess` / `OIDC_OFFLINE_ACCESS`** (off by default; direct OIDC, `authMode: oidc`): also asks for the scope `offline_access`, so providers that issue refresh tokens only for it (Dex,
   Entra ID, Okta) let a session be renewed in the background while the provider still vouches for the person, instead of ending with the ID token. Renewal itself was already there (Phase 84); a test now

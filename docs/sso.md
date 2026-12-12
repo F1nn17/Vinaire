@@ -45,7 +45,7 @@ signing in through Keycloak. Nothing about the API server needs to change.
    Off by default: a provider that does not know the scope may refuse the sign-in, and some providers keep an offline token alive after the person's
    single-sign-on session ends — disabling the person at the provider is what ends it.
 
-   **The name shown for a person** (user menu, audit log — never an identity; that is issuer + subject) is the claim named by
+   **The name shown for a person** (user menu, audit log — never an identity; that is issuer + subject, which the audit log records next to the name as `subject`, so two people with the same name stay apart) is the claim named by
    `oidc.usernameClaim` (`OIDC_USERNAME_CLAIM`), else `preferred_username` (Keycloak), else `name` (Dex), else `email`. Set it when none of
    those is the name you want, for example `upn` or a namespaced claim such as `https://example.com/name`. It is cleaned (no control
    characters, at most 128 characters) and a value that is not a plain claim name stops the pod at start.
