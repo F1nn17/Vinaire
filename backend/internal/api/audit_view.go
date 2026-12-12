@@ -55,7 +55,7 @@ func auditScope() map[string]any {
 	return map[string]any{"replica": replica, "replicas": n, "partial": n > 1}
 }
 
-// AuditLog handles GET /api/v1/audit?action=&identity=&namespace=&name=&q=&since=&until=&limit=.
+// AuditLog handles GET /api/v1/audit?action=&identity=&subject=&namespace=&name=&q=&since=&until=&limit=.
 func (h *Handler) AuditLog(w http.ResponseWriter, r *http.Request) {
 	if !h.requireVinaireRight(w, r, "audit", "get") {
 		return
@@ -81,14 +81,14 @@ func (h *Handler) AuditLog(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = min(n, maxAuditLimit)
 	}
-	for _, k := range []string{"action", "identity", "namespace", "name", "q"} {
+	for _, k := range []string{"action", "identity", "subject", "namespace", "name", "q"} {
 		if len(q.Get(k)) > 200 {
 			respondError(w, http.StatusBadRequest, k+" is too long")
 			return
 		}
 	}
 	res, err := h.Audit.Query(audit.Filter{
-		Action: q.Get("action"), Identity: q.Get("identity"), Namespace: q.Get("namespace"),
+		Action: q.Get("action"), Identity: q.Get("identity"), Subject: q.Get("subject"), Namespace: q.Get("namespace"),
 		Name: q.Get("name"), Text: q.Get("q"), Since: since, Until: until,
 	}, limit)
 	if err != nil {

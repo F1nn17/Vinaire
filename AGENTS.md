@@ -546,6 +546,12 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 - **The token sign-in policy is the saved document's, independent of the OIDC client** (`Manager.SetTokenLoginPolicy`); an unreadable or unparsable document keeps the last policy. `AUTH_BREAK_GLASS_TOKEN_LOGIN` is the only way round it and, like the other switch, `requireSecureTransport` never reads it.
 - **A reconcile read never holds a shared lock**; a generation counter discards a read that a local write overtook (`clusterGen`, `gitops.Manager.gen`).
 - **`CONFIG_MAX_STALENESS` stale means**: `/readyz` 503, new sign-ins 503, existing sessions untouched. A new piece of saved configuration must report fresh/not fresh in `ReconcileConfig`.
+
+## Phase 118 rules (audit of 2026-12-11, v1.6.0)
+
+- **An audit record names a person twice**: the display name (`Identity`, untrusted text) and the stable `Subject` (`Session.OwnerKey`) plus `KubernetesUser`. A new audit call site (`auditLog`, or `AuditBackground` with `audit.DetailSubject`/`DetailKubernetesUser` in the detail) must carry them; never use the display name as a key.
+- **A cluster whose saved credentials could not be applied is dropped on that replica after `CONFIG_MAX_STALENESS`** (`enforceRevokeBound`), only that cluster, and only when the limit is on; with several replicas the limit is `auto` unless set. Readiness is not authorization.
+- **`oidc.usernameClaim` / `OIDC_USERNAME_CLAIM` and `oidc.offlineAccess` / `OIDC_OFFLINE_ACCESS`** (direct OIDC): the name is display and audit only, cleaned and bounded (`UsernameFromClaims`); `offline_access` is asked for only when switched on.
 - **`/metrics` lives only on the `METRICS_ADDR` listener** (never the main port, never a session, `GET` only). A metric label comes only from a fixed enum or the matched route pattern — never request data — and each metric keeps its label-set cap. The authn hooks receive fixed words only.
 - **A release needs a passed `Full verification passed` run for its exact commit** (`.github/scripts/verify-gate.sh`); the image is built once and signed, attested and verified by its pushed digest.
 

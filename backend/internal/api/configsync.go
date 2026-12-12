@@ -43,6 +43,11 @@ type configSyncState struct {
 	warnMu sync.Mutex
 	warned map[string]time.Time
 
+	// When a cluster whose saved connection details changed elsewhere (a rotated or revoked credential) could not be rebuilt here, the old one
+	// keeps running: this is since when (guarded by clusterMu). With CONFIG_MAX_STALENESS set it is kept at most that long (Roadmap Phase 118,
+	// audit VAI-07), then the cluster is dropped on this replica until the saved details can be applied.
+	clusterBadSince map[string]time.Time
+
 	// Freshness of the APPLIED settings (Roadmap VAI-07, CONFIG_MAX_STALENESS): the end of the last pass in which every read
 	// succeeded and no saved setting failed to apply. now is replaceable in tests.
 	freshMu   sync.Mutex
@@ -101,7 +106,9 @@ type oidcApplied struct {
 }
 
 // warnEvery logs at most once a minute per key, so a store that is down doesn't fill the log every few seconds.
-func (h *Handler) warnEvery(key, msg string, args ...any) { h.logEvery(slog.LevelWarn, key, msg, args...) }
+func (h *Handler) warnEvery(key, msg string, args ...any) {
+	h.logEvery(slog.LevelWarn, key, msg, args...)
+}
 
 func (h *Handler) logEvery(level slog.Level, key, msg string, args ...any) {
 	st := &h.cfgsync
@@ -200,6 +207,11 @@ func (h *Handler) ReconcileClusters(ctx context.Context) bool {
 			slog.Info("cluster registry: a cluster removed elsewhere was dropped here", "cluster", name)
 		}
 	}
+	for name := range h.cfgsync.clusterBadSince {
+		if _, keep := want[name]; !keep {
+			delete(h.cfgsync.clusterBadSince, name)
+		}
+	}
 	if h.cfgsync.clusterFP == nil {
 		h.cfgsync.clusterFP = map[string]string{}
 	}
@@ -216,15 +228,19 @@ func (h *Handler) ReconcileClusters(ctx context.Context) bool {
 			continue
 		}
 		if h.cfgsync.clusterFP[sc.Name] == fp {
-			continue // it failed to build before and nothing changed since
+			// it failed to build before and nothing changed since; the old one may still be running on credentials replaced elsewhere
+			h.enforceRevokeBound(sc.Name, exists)
+			continue
 		}
 		entry, err := clusters.EntryFromStored(sc)
 		if err != nil {
 			h.cfgsync.clusterFP[sc.Name] = fp
 			slog.Warn("cluster registry: couldn't build a cluster saved elsewhere", "cluster", sc.Name, "error", err)
+			h.enforceRevokeBound(sc.Name, exists)
 			continue
 		}
 		delete(h.cfgsync.clusterFP, sc.Name)
+		delete(h.cfgsync.clusterBadSince, sc.Name)
 		if exists {
 			h.Clusters.Remove(sc.Name) // the credentials were replaced: the old clients and informers go
 			slog.Info("cluster registry: a cluster's credentials changed elsewhere, rebuilt here", "cluster", sc.Name)
@@ -234,6 +250,37 @@ func (h *Handler) ReconcileClusters(ctx context.Context) bool {
 		h.Clusters.AddDynamic(entry)
 	}
 	return true
+}
+
+// enforceRevokeBound is for a cluster whose saved connection details differ from the ones this replica runs and could not be built. exists says
+// whether the old entry is still running. Without CONFIG_MAX_STALENESS it keeps running (availability first: a cluster that is merely
+// misconfigured is not cut off). With it, the old credentials are used for at most that long after the first failed attempt; then the cluster is
+// dropped on this replica — only that cluster; the healthy ones and the sign-in are untouched — and comes back by itself when the saved details
+// can be applied. The caller holds clusterMu.
+func (h *Handler) enforceRevokeBound(name string, exists bool) {
+	st := &h.cfgsync
+	if !exists {
+		delete(st.clusterBadSince, name)
+		return
+	}
+	if st.clusterBadSince == nil {
+		st.clusterBadSince = map[string]time.Time{}
+	}
+	since, ok := st.clusterBadSince[name]
+	if !ok {
+		since = st.clock()
+		st.clusterBadSince[name] = since
+	}
+	if h.ConfigMaxStaleness <= 0 || st.clock().Sub(since) <= h.ConfigMaxStaleness {
+		return
+	}
+	h.Clusters.Remove(name)
+	delete(st.clusterBadSince, name)
+	statusMu.Lock()
+	delete(statusCache, name)
+	statusMu.Unlock()
+	slog.Error("cluster registry: the saved connection details of a cluster changed elsewhere and could not be applied here within CONFIG_MAX_STALENESS; it is unavailable on this replica until they can (the old credentials are no longer used)",
+		"cluster", name, "limit", h.ConfigMaxStaleness)
 }
 
 func hashDoc(raw []byte) [32]byte { return sha256.Sum256(raw) }

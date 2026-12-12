@@ -161,7 +161,7 @@ oidc:
   existingSecret: ""
   existingSecretKey: clientSecret
   redirectURL: ""
-  # The ID-token claim shown as the person's name (user menu, audit log; never an identity). Empty = preferred_username, then
+  # The ID-token claim shown as the person's name (user menu, audit log; never an identity — the audit log records the stable subject next to it). Empty = preferred_username, then
   # name, then email: Keycloak sends the first, Dex the second, most providers the third. Set e.g. upn or a namespaced claim
   # such as https://example.com/name when none of those is the name you want (letters, digits and . _ : / - only).
   usernameClaim: ""
@@ -254,11 +254,14 @@ egressAllow: []
 # duration, 1s to 5m. Only matters with more than one replica.
 configSyncInterval: "5s"
 
-# Bounded freshness of the APPLIED security settings (env CONFIG_MAX_STALENESS; empty = off, today's behaviour: a replica that
-# cannot read or apply the saved settings keeps running the last ones it applied). A Go duration, at least three times
-# configSyncInterval and at most 1h, e.g. "2m". Past it the replica answers 503 on /readyz (it leaves the Service) and refuses
-# NEW sign-ins with 503 until a pass reads and applies everything again; sessions that already exist are not touched (their own
-# limit is sessions.staleLimit). A Keycloak sign-in that is saved but cannot be switched on counts as not applied.
+# Bounded freshness of the APPLIED security settings (env CONFIG_MAX_STALENESS). Empty = automatic: off with ONE replica, and
+# "auto" with more than one (the longer of 2 minutes and four configSyncIntervals, at most 1h). "0" switches it off whatever the replica
+# count (a replica that cannot read or apply the saved settings then keeps running the last ones it applied); otherwise a Go duration,
+# at least three times configSyncInterval and at most 1h, e.g. "2m". Past it the replica answers 503 on /readyz (it leaves the Service)
+# and refuses NEW sign-ins with 503 until a pass reads and applies everything again; sessions that already exist are not touched (their
+# own limit is sessions.staleLimit). A Keycloak sign-in that is saved but cannot be switched on counts as not applied. The same bound
+# applies to a cluster whose saved credentials were replaced elsewhere and could not be applied on this replica: it is used with the old
+# ones for at most this long, then dropped on this replica (only that cluster) until the saved details can be applied.
 configMaxStaleness: ""
 
 # Optional, independent proxies to an already-running observability

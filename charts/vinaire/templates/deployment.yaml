@@ -185,9 +185,11 @@ spec:
             {{- end }}
             - name: CONFIG_SYNC_INTERVAL
               value: {{ .Values.configSyncInterval | quote }}
-            {{- if .Values.configMaxStaleness }}
+            {{- $maxStale := .Values.configMaxStaleness | toString }}
+            {{- if and (eq $maxStale "") (gt (int .Values.replicaCount) 1) }}{{ $maxStale = "auto" }}{{ end }}
+            {{- if and $maxStale (ne $maxStale "0") }}
             - name: CONFIG_MAX_STALENESS
-              value: {{ .Values.configMaxStaleness | quote }}
+              value: {{ $maxStale | quote }}
             {{- end }}
             {{- if .Values.egressAllow }}
             - name: EGRESS_ALLOW_CIDRS

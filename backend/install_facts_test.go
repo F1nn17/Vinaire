@@ -81,6 +81,12 @@ func TestConfigMaxStalenessIsValidatedStrictly(t *testing.T) {
 			t.Errorf("%q: %v %v", raw, d, err)
 		}
 	}
+	// "auto": two minutes, or four sync intervals when that is longer, never over an hour
+	for sync, want := range map[time.Duration]time.Duration{5 * time.Second: 2 * time.Minute, time.Minute: 4 * time.Minute, 5 * time.Minute: 20 * time.Minute, 30 * time.Minute: time.Hour} {
+		if d, err := parseConfigMaxStaleness("auto", sync); err != nil || d != want {
+			t.Errorf("auto with sync %s: %v %v, want %s", sync, d, err, want)
+		}
+	}
 	for _, raw := range []string{"14s", "61m", "soon", "-1m"} {
 		if _, err := parseConfigMaxStaleness(raw, five); err == nil {
 			t.Errorf("%q must be refused", raw)

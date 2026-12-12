@@ -6,6 +6,7 @@ import { friendlyErrorMessage } from "@/lib/api/errors";
 import { useAudit, type AuditEntry, type AuditFilter } from "@/lib/api/audit";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { ListSkeleton } from "@/components/ui/Skeleton";
+import { detailsRepeatName, whoDetails } from "@/lib/auditView";
 
 const ranges: { value: string; label: string }[] = [
   { value: "1h", label: "Last hour" },
@@ -58,6 +59,14 @@ const columns: DataTableColumn<AuditEntry>[] = [
     render: (e) => (
       <span className="text-xs">
         {e.identity || <span className="text-text-faint">token session</span>}
+        {whoDetails(e) && !detailsRepeatName(e) && (
+          <span
+            className="block font-mono text-[10px] text-text-faint"
+            title="Stable identity (hash of issuer + subject) and the Kubernetes account"
+          >
+            {whoDetails(e)}
+          </span>
+        )}
       </span>
     ),
   },
@@ -108,6 +117,7 @@ export default function AuditPage() {
   const [filter, setFilter] = useState<AuditFilter>({
     action: "",
     identity: "",
+    subject: "",
     namespace: "",
     name: "",
     q: "",
@@ -161,6 +171,13 @@ export default function AuditPage() {
           onChange={(e) => set("identity", e.target.value)}
           placeholder="Who"
           className={`${input} w-36`}
+        />
+        <input
+          aria-label="Stable identity"
+          value={filter.subject}
+          onChange={(e) => set("subject", e.target.value)}
+          placeholder="Stable identity"
+          className={`${input} w-40 font-mono`}
         />
         <input
           aria-label="Namespace"

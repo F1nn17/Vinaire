@@ -54,12 +54,30 @@ func respondGitOpsError(w http.ResponseWriter, err error) {
 // sync): the same slog line and durable record as auditLog.
 func (h *Handler) AuditBackground(action, name, identity string, detail map[string]any) {
 	args := []any{"action", action, "name", name, "user", identity}
+	// the stable identity of a person, when the caller has one (exec): lifted out of the detail into its own fields
+	subject, _ := detail[audit.DetailSubject].(string)
+	kubeUser, _ := detail[audit.DetailKubernetesUser].(string)
+	if subject != "" || kubeUser != "" {
+		clean := make(map[string]any, len(detail))
+		for k, v := range detail {
+			if k != audit.DetailSubject && k != audit.DetailKubernetesUser {
+				clean[k] = v
+			}
+		}
+		detail = clean
+	}
+	if subject != "" {
+		args = append(args, "subject", subject)
+	}
+	if kubeUser != "" {
+		args = append(args, "kubernetes_user", kubeUser)
+	}
 	for k, v := range detail {
 		args = append(args, k, v)
 	}
 	slog.Warn("audited action", args...)
 	if h.Audit != nil {
-		h.Audit.Write(audit.Entry{Action: action, Name: name, Identity: identity, Detail: detail})
+		h.Audit.Write(audit.Entry{Action: action, Name: name, Identity: identity, Subject: subject, KubernetesUser: kubeUser, Detail: detail})
 	}
 }
 

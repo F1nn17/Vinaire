@@ -561,3 +561,109 @@ func TestASlowRegistryReadDoesNotBlockAHandlerAndANewerWriteIsNotRolledBack(t *t
 	}
 }
 
+
+// Audit VAI-07 (the strict profile): credentials replaced elsewhere that this replica cannot apply are not used for longer than
+// CONFIG_MAX_STALENESS. Only that cluster is dropped here; the replica stays ready, healthy clusters are untouched, the sign-in goes on, and the
+// cluster returns by itself when the saved details can be applied. Without a limit nothing is dropped (availability first).
+func TestACredentialThatCannotBeReplacedIsNotUsedBeyondTheBoundAndOnlyThatClusterGoes(t *testing.T) {
+	ctx := context.Background()
+	store := &memClusterStore{}
+	a, b := replica(t, newFakeDocs(true), store), replica(t, newFakeDocs(true), store)
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: a.api.srv.Certificate().Raw})
+	edge := clusters.StoredCluster{Name: "edge", Server: a.api.srv.URL, Token: "OLD-TOKEN-VALUE", CAData: string(ca), Origin: clusters.OriginToken}
+	other := clusters.StoredCluster{Name: "other", Server: a.api.srv.URL, Token: "OTHER-TOKEN", CAData: string(ca), Origin: clusters.OriginToken}
+	if err := clusters.UpdateRegistry(ctx, store, func(l []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
+		return append(l, edge, other), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	clock := withClock(b, 2*time.Minute)
+	b.h.ReconcileConfig(ctx)
+	if _, ok := b.h.Clusters.Get("edge"); !ok {
+		t.Fatal("premise: b runs the cluster")
+	}
+
+	// the credentials are replaced elsewhere by details this replica cannot build
+	if err := clusters.UpdateRegistry(ctx, store, func(l []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
+		for i := range l {
+			if l[i].Name == "edge" {
+				l[i].Token, l[i].Kubeconfig = "NEW-TOKEN-VALUE", "this is not a kubeconfig"
+			}
+		}
+		return l, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	b.h.ReconcileConfig(ctx)
+	if e, ok := b.h.Clusters.Get("edge"); !ok || e.RESTConfig.BearerToken != "OLD-TOKEN-VALUE" {
+		t.Fatal("within the bound the old entry keeps running")
+	}
+	// the replica itself stays fresh and ready: one cluster that cannot be rebuilt does not take it out
+	clock.t = clock.t.Add(90 * time.Second)
+	b.h.ReconcileConfig(ctx)
+	if b.h.ConfigStale() {
+		t.Fatal("a single cluster that cannot be rebuilt made the whole replica stale")
+	}
+	if _, ok := b.h.Clusters.Get("edge"); !ok {
+		t.Fatal("dropped before the bound")
+	}
+
+	// past the bound: the old credentials are no longer used, and only that cluster is affected
+	clock.t = clock.t.Add(40 * time.Second)
+	b.h.ReconcileConfig(ctx)
+	if _, ok := b.h.Clusters.Get("edge"); ok {
+		t.Fatal("the replaced credential is still in use past the bound")
+	}
+	if _, ok := b.h.Clusters.Get("other"); !ok {
+		t.Fatal("a healthy cluster was dropped")
+	}
+	if _, ok := b.h.Clusters.Get("home"); !ok {
+		t.Fatal("the deployment's own cluster was dropped")
+	}
+	if b.h.ConfigStale() {
+		t.Fatal("the replica went stale")
+	}
+	// it stays down while the saved details cannot be built, and is not rebuilt from the old ones
+	clock.t = clock.t.Add(time.Hour)
+	b.h.ReconcileConfig(ctx)
+	if _, ok := b.h.Clusters.Get("edge"); ok {
+		t.Fatal("the cluster came back on credentials that cannot be built")
+	}
+
+	// the details become buildable again (a corrected save): it returns by itself, on the new token
+	if err := clusters.UpdateRegistry(ctx, store, func(l []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
+		for i := range l {
+			if l[i].Name == "edge" {
+				l[i].Token, l[i].Kubeconfig = "NEWER-TOKEN-VALUE", ""
+			}
+		}
+		return l, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	b.h.ReconcileConfig(ctx)
+	if e, ok := b.h.Clusters.Get("edge"); !ok || e.RESTConfig.BearerToken != "NEWER-TOKEN-VALUE" {
+		t.Fatal("the cluster did not return when its saved details could be applied")
+	}
+}
+
+func TestWithoutALimitAClusterThatCannotBeRebuiltKeepsRunning(t *testing.T) {
+	ctx := context.Background()
+	store := &memClusterStore{}
+	a, b := replica(t, newFakeDocs(true), store), replica(t, newFakeDocs(true), store)
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: a.api.srv.Certificate().Raw})
+	edge := clusters.StoredCluster{Name: "edge", Server: a.api.srv.URL, Token: "OLD-TOKEN-VALUE", CAData: string(ca), Origin: clusters.OriginToken}
+	_ = clusters.UpdateRegistry(ctx, store, func(l []clusters.StoredCluster) ([]clusters.StoredCluster, error) { return append(l, edge), nil })
+	clock := withClock(b, 0)
+	b.h.ReconcileConfig(ctx)
+	_ = clusters.UpdateRegistry(ctx, store, func(l []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
+		l[0].Kubeconfig = "this is not a kubeconfig"
+		return l, nil
+	})
+	b.h.ReconcileConfig(ctx)
+	clock.t = clock.t.Add(24 * time.Hour)
+	b.h.ReconcileConfig(ctx)
+	if _, ok := b.h.Clusters.Get("edge"); !ok {
+		t.Fatal("without CONFIG_MAX_STALENESS the cluster was dropped (the default is availability first)")
+	}
+}
