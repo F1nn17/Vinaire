@@ -68,6 +68,12 @@ signing in through Keycloak. Nothing about the API server needs to change.
    `kubectl create clusterrolebinding … --user='oidc:alice@example.com'` or `--group='oidc:platform-admins'`. Without a binding a person
    signs in and every cluster call answers `403`. If the API server does **not** trust the issuer they answer `401` and the UI signs the person out.
 
+### When the API server cannot be reconfigured
+
+Direct mode needs flags on the API server and an `https` issuer (step 3). Where that is not possible — a managed or someone else's cluster, an issuer on plain
+http — put a Keycloak in between (section A): it can take your company's SSO as an identity provider (OIDC, SAML, LDAP), and Vinaire hands each person a
+ServiceAccount token, so the cluster has nothing to trust. The price is that Keycloak groups do not become rights: bind roles per person.
+
 ## What was verified, and what was not
 
 Checked on 2026-12-11 against **Dex v2.41.1** (one static user) with a Vinaire built from `main`, `AUTH_MODE=oidc`, the issuer on plain

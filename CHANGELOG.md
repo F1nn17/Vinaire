@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-12
+
 ### Security
 - **The audit trail names a person by a stable identity (audit VNR-14).** Every record now carries `subject` (a hash of issuer + subject, or of the token) and `kubernetesUser` next to the display name, which is
   whatever the identity provider sent (editable, not unique — more so now that `name`/`email` are fallbacks). The viewer shows them under the name and can filter by `subject`; exec, GitOps/RBAC background records and a
