@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
+	"github.com/f1nn17/vinaire/backend/internal/clusters"
 )
 
 // A WebSocket outlives the HTTP request that opened it, so signing out, an administrator's revoke or the session's
@@ -126,4 +127,22 @@ func (g *guard) Reason() string {
 // sessionAlive is the check a stream makes of its session.
 func sessionAlive(auth *authn.Manager, sess *authn.Session) func() bool {
 	return func() bool { return auth.SessionActive(sess) }
+}
+
+// sessionAndClusterAlive adds the cluster to that check: a stream into a cluster that has been removed from
+// the registry - by an operator, or by the strict revoke bound when saved credentials could not be applied
+// (Roadmap Phase 120, audit VAI-07) - ends within one check interval instead of running on. An empty name
+// is the default cluster, which is never removed.
+func sessionAndClusterAlive(auth *authn.Manager, sess *authn.Session, registry *clusters.Registry, cluster string) func() bool {
+	session := sessionAlive(auth, sess)
+	return func() bool {
+		if !session() {
+			return false
+		}
+		if cluster == "" || registry == nil {
+			return true
+		}
+		_, ok := registry.Get(cluster)
+		return ok
+	}
 }

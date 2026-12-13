@@ -109,7 +109,7 @@ type SharedStore struct {
 	// staleLimit: how long the last good view may keep admitting sessions while the Secret can't be read. Zero: no
 	// limit (availability first). (Roadmap Phase 111)
 	staleLimit time.Duration
-	warnedAt time.Time
+	warnedAt   time.Time
 }
 
 // SetStaleLimit makes the store fail closed: once the Secret has not been read for longer than d, no session from the

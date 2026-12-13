@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **A terminal, log or live stream ends when its cluster is removed (audit VAI-07 residual).** The stream guard (re-checked every 10 s) now also ends a stream whose cluster is no longer registered, e.g. one the strict revoke bound dropped on that replica. The port-forward proxy (`/proxy/`) is not covered: each of its requests already goes through the registry, so a removed cluster stops answering at the next request.
+
+### Changed
+- **CI fails on unformatted Go code (audit VNR-15).** The backend job runs `gofmt -l .`; seven files that had drifted were formatted, and `TestCIChecksGofmt` fails if the step is removed.
+
 ## [1.7.0] - 2026-12-12
 
 ### Security

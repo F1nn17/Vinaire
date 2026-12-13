@@ -21,8 +21,8 @@ type fakeKV struct {
 	// failClaim makes only Claim fail (Phase 95)
 	failClaim bool
 	// failPut makes only PutIfPresent fail (a renewal that cannot save its result), after hangPut (the store call that hangs)
-	failPut bool
-	hangPut time.Duration
+	failPut  bool
+	hangPut  time.Duration
 	putCalls int
 }
 

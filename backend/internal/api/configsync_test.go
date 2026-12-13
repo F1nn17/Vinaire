@@ -3,13 +3,13 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"encoding/json"
-	"time"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"k8s.io/client-go/kubernetes/fake"
@@ -560,7 +560,6 @@ func TestASlowRegistryReadDoesNotBlockAHandlerAndANewerWriteIsNotRolledBack(t *t
 		t.Fatal("the next read brought it back")
 	}
 }
-
 
 // Audit VAI-07 (the strict profile): credentials replaced elsewhere that this replica cannot apply are not used for longer than
 // CONFIG_MAX_STALENESS. Only that cluster is dropped here; the replica stays ready, healthy clusters are untouched, the sign-in goes on, and the

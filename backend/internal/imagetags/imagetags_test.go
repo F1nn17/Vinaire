@@ -10,10 +10,10 @@ import (
 
 func TestParseAcceptsOnlyKnownRegistriesAndPlainNames(t *testing.T) {
 	for in, want := range map[string]string{
-		"postgres":                  "docker.io/library/postgres",
-		"grafana/grafana":           "docker.io/grafana/grafana",
-		"docker.io/library/redis":   "docker.io/library/redis",
-		"quay.io/keycloak/keycloak": "quay.io/keycloak/keycloak",
+		"postgres":                   "docker.io/library/postgres",
+		"grafana/grafana":            "docker.io/grafana/grafana",
+		"docker.io/library/redis":    "docker.io/library/redis",
+		"quay.io/keycloak/keycloak":  "quay.io/keycloak/keycloak",
 		"quay.io/minio/aistor/minio": "quay.io/minio/aistor/minio",
 	} {
 		reg, repo, err := parse(in)

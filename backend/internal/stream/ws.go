@@ -71,7 +71,7 @@ func ServeWS(hubs *HubRegistry, registry *clusters.Registry, defaultCluster stri
 		defer hub.unsubscribe(events)
 
 		// the stream ends with the session (sign-out, revoke, expiry), not only with the client
-		ctx, g := newGuard(r.Context(), sessionAlive(auth, sess), 0, 0)
+		ctx, g := newGuard(r.Context(), sessionAndClusterAlive(auth, sess, registry, clusterName), 0, 0)
 		defer g.cancel()
 
 		// gorilla/websocket requires an active reader to process control

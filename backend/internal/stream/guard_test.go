@@ -5,6 +5,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/f1nn17/vinaire/backend/internal/authn"
+	"github.com/f1nn17/vinaire/backend/internal/clusters"
 )
 
 func shortChecks(t *testing.T) {
@@ -92,5 +95,25 @@ func TestExecLimitsDefaultsAndEnv(t *testing.T) {
 	t.Setenv("EXEC_MAX_LIFETIME", "-5m")
 	if i, m := execLimits(); i != 15*time.Minute || m != 4*time.Hour {
 		t.Fatalf("invalid values must fall back to the defaults: %s %s", i, m)
+	}
+}
+
+// A stream into a cluster that is removed from the registry ends (Roadmap Phase 120, audit VAI-07): the strict
+// revoke bound drops a cluster whose credentials could not be replaced, and its open terminals must not outlive it.
+func TestAStreamEndsWhenItsClusterIsRemoved(t *testing.T) {
+	shortChecks(t)
+	reg := clusters.NewRegistry()
+	reg.AddDynamic(&clusters.Entry{Name: "edge"})
+	auth := &authn.Manager{Mode: authn.ModeDisabled}
+	ctx, g := newGuard(context.Background(), sessionAndClusterAlive(auth, nil, reg, "edge"), 0, 0)
+	defer g.cancel()
+	time.Sleep(50 * time.Millisecond)
+	if ctx.Err() != nil {
+		t.Fatal("closed while the cluster was registered")
+	}
+	reg.Remove("edge")
+	waitDone(t, ctx, "cluster removed")
+	if g.Reason() != ReasonSessionEnded {
+		t.Fatalf("reason %q", g.Reason())
 	}
 }

@@ -58,7 +58,9 @@ type OriginOption func(*originOptions)
 
 // WithoutNullProxyOrigin makes the guard refuse "Origin: null" on /proxy/ as well (for a session cookie that is sent
 // on cross-site requests, SameSite=None).
-func WithoutNullProxyOrigin() OriginOption { return func(o *originOptions) { o.refuseNullProxy = true } }
+func WithoutNullProxyOrigin() OriginOption {
+	return func(o *originOptions) { o.refuseNullProxy = true }
+}
 
 // proxyOriginOK is requestOriginOK for /proxy/, where the opaque origin "null" of the sandboxed page is expected.
 func proxyOriginOK(r *http.Request, allowed map[string]bool, refuseNull bool) bool {

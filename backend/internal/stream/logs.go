@@ -64,7 +64,7 @@ func ServeLogs(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 		defer conn.Close()
 
 		// ends with the client and with the session (sign-out, revoke, expiry)
-		ctx, g := newGuard(r.Context(), sessionAlive(auth, sess), 0, 0)
+		ctx, g := newGuard(r.Context(), sessionAndClusterAlive(auth, sess, registry, r.URL.Query().Get("cluster")), 0, 0)
 		cancel := g.cancel
 		defer cancel()
 
