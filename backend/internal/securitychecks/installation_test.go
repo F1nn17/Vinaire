@@ -24,16 +24,18 @@ func TestAHardenedInstallationPassesEveryInstallationCheck(t *testing.T) {
 func TestEachInstallationWeaknessIsReportedWithItsReason(t *testing.T) {
 	good := Installation{AuthMode: "oidc", CookieSecure: true, SessionStore: "secret", StaleLimitSeconds: 60, ConfigMaxStalenessSeconds: 120, Chart: true, AuditOnVolume: true, NetworkPolicy: true}
 	for id, mod := range map[string]func(i *Installation){
-		"inst-auth-disabled":     func(i *Installation) { i.AuthMode = "disabled" },
-		"inst-dev-optouts":       func(i *Installation) { i.DevOptOuts = []string{"OIDC_ALLOW_INSECURE=true", "VAULT_ALLOW_INSECURE=true"} },
-		"inst-store-unencrypted": func(i *Installation) { i.StoreUnencrypted = true },
-		"inst-cookie-insecure":   func(i *Installation) { i.CookieSecure = false },
-		"inst-http-keycloak":     func(i *Installation) { i.HTTPKeycloakAllowed = true },
-		"inst-audit-ephemeral":   func(i *Installation) { i.AuditOnVolume = false },
-		"inst-session-memory":    func(i *Installation) { i.SessionStore = "memory" },
-		"inst-session-stale-unlimited": func(i *Installation) { i.StaleLimitSeconds = 0 },
+		"inst-auth-disabled": func(i *Installation) { i.AuthMode = "disabled" },
+		"inst-dev-optouts": func(i *Installation) {
+			i.DevOptOuts = []string{"OIDC_ALLOW_INSECURE=true", "VAULT_ALLOW_INSECURE=true"}
+		},
+		"inst-store-unencrypted":          func(i *Installation) { i.StoreUnencrypted = true },
+		"inst-cookie-insecure":            func(i *Installation) { i.CookieSecure = false },
+		"inst-http-keycloak":              func(i *Installation) { i.HTTPKeycloakAllowed = true },
+		"inst-audit-ephemeral":            func(i *Installation) { i.AuditOnVolume = false },
+		"inst-session-memory":             func(i *Installation) { i.SessionStore = "memory" },
+		"inst-session-stale-unlimited":    func(i *Installation) { i.StaleLimitSeconds = 0 },
 		"inst-config-staleness-unbounded": func(i *Installation) { i.ConfigMaxStalenessSeconds = 0 },
-		"inst-no-networkpolicy":  func(i *Installation) { i.NetworkPolicy = false },
+		"inst-no-networkpolicy":           func(i *Installation) { i.NetworkPolicy = false },
 	} {
 		i := good
 		mod(&i)

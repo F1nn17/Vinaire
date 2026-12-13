@@ -608,3 +608,16 @@ func TestForwardedHeadersAreReadOnlyThroughTheTrustedProxyList(t *testing.T) {
 		}
 	}
 }
+
+// A file that is not gofmt-formatted must fail the build (audit VNR-15): the
+// backend job of ci.yml has to run gofmt -l and fail on any output.
+func TestCIChecksGofmt(t *testing.T) {
+	data, err := os.ReadFile("../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	if !strings.Contains(text, "gofmt -l .") || !strings.Contains(text, "exit 1") {
+		t.Fatal("ci.yml must run `gofmt -l .` in the backend job and fail when it lists a file")
+	}
+}

@@ -141,7 +141,7 @@ func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 		// the terminal ends with the client, with the session (sign-out, revoke, expiry), after idleLimit without
 		// input and after maxLifetime in all
 		var ctx context.Context
-		ctx, g = newGuard(r.Context(), sessionAlive(auth, sess), idleLimit, maxLifetime)
+		ctx, g = newGuard(r.Context(), sessionAndClusterAlive(auth, sess, registry, r.URL.Query().Get("cluster")), idleLimit, maxLifetime)
 		cancel := g.cancel
 		defer cancel()
 

@@ -325,7 +325,9 @@ func renewSaveBackoffTotal() time.Duration {
 }
 
 func TestASaveThatHangsIsCutOffByTheBudgetAndNeverOutlivesTheLease(t *testing.T) {
-	defer func(a, b time.Duration, c []time.Duration) { renewSaveBudget, storeCallTimeout, renewSaveBackoff = a, b, c }(renewSaveBudget, storeCallTimeout, renewSaveBackoff)
+	defer func(a, b time.Duration, c []time.Duration) {
+		renewSaveBudget, storeCallTimeout, renewSaveBackoff = a, b, c
+	}(renewSaveBudget, storeCallTimeout, renewSaveBackoff)
 	renewSaveBudget, storeCallTimeout = 300*time.Millisecond, 100*time.Millisecond
 	renewSaveBackoff = []time.Duration{50 * time.Millisecond, 50 * time.Millisecond, 50 * time.Millisecond, 50 * time.Millisecond, 50 * time.Millisecond, 50 * time.Millisecond, 50 * time.Millisecond}
 	kv := newFakeKV()
