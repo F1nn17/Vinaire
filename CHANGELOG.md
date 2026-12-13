@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-13
+
 ### Security
 - **A terminal, log or live stream ends when its cluster is removed (audit VAI-07 residual).** The stream guard (re-checked every 10 s) now also ends a stream whose cluster is no longer registered, e.g. one the strict revoke bound dropped on that replica. The port-forward proxy (`/proxy/`) is not covered: each of its requests already goes through the registry, so a removed cluster stops answering at the next request.
 
