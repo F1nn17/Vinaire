@@ -21,6 +21,8 @@ import (
 	"k8s.io/client-go/rest"
 	metricsclientset "k8s.io/metrics/pkg/client/clientset/versioned"
 	gatewayclientset "sigs.k8s.io/gateway-api/pkg/client/clientset/versioned"
+
+	"github.com/f1nn17/vinaire/backend/internal/kubeclient"
 )
 
 // serviceAccountNamespaceFile is where every pod's own namespace is
@@ -610,6 +612,7 @@ func StoredFingerprint(sc StoredCluster) string {
 
 // newEntry builds an Entry's clients from a REST config.
 func newEntry(name string, restConfig *rest.Config, clusterType string, removable bool) (*Entry, error) {
+	kubeclient.Apply(restConfig)
 	clientset, err := kubernetes.NewForConfig(restConfig)
 	if err != nil {
 		return nil, fmt.Errorf("build clientset for %s: %w", name, err)

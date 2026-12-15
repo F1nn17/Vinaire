@@ -401,6 +401,8 @@ kubectl create clusterrolebinding shiraku-admin --clusterrole=cluster-admin \
 
 Подключение корпоративного SSO (SAML/LDAP через Keycloak или OIDC-провайдер напрямую, и чему должен доверять API-сервер): [docs/sso.ru.md](./docs/sso.ru.md).
 
+Эксплуатация: [производительность и нагрузочный тест](./docs/performance.ru.md) (измеренные цифры и что не измерено), [резервная копия и восстановление собственного состояния и ключа Vinaire](./docs/key-backup.ru.md), [метрики, трассы и отправка журнала аудита в SIEM](./docs/observability.ru.md).
+
 Страница входа Keycloak может выглядеть как Vinaire: мастер предлагает тему входа (`vinaire`) — в Keycloak, который
 поставил сам Vinaire, она подключается автоматически, для другого её можно скачать zip-архивом или ConfigMap. Сессия
 продлевается, пока Keycloak подтверждает человека (учётные данные живут `sessionTokenTTL`, сессия — `sessionMaxTTL`), так

@@ -11,6 +11,8 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+
+	"github.com/f1nn17/vinaire/backend/internal/kubeclient"
 )
 
 // NewClientset builds a Kubernetes clientset. It first tries in-cluster
@@ -39,6 +41,7 @@ func NewClientset(kubeconfigPath string) (*kubernetes.Clientset, *rest.Config, e
 		}
 	}
 
+	kubeclient.Apply(config)
 	clientset, err := kubernetes.NewForConfig(config)
 	if err != nil {
 		return nil, nil, fmt.Errorf("create clientset: %w", err)
@@ -84,6 +87,7 @@ func NewClientsetForContext(kubeconfigPath, contextName string) (*kubernetes.Cli
 		return nil, nil, fmt.Errorf("load kubeconfig context %s: %w", contextName, err)
 	}
 
+	kubeclient.Apply(config)
 	clientset, err := kubernetes.NewForConfig(config)
 	if err != nil {
 		return nil, nil, fmt.Errorf("create clientset for context %s: %w", contextName, err)

@@ -32,6 +32,8 @@ type routerDeps struct {
 	ready           *readiness // nil: always ready (tests)
 	// metrics, when set (METRICS_ADDR), measures every request by route pattern (internal/metrics). nil: off.
 	metrics func(http.Handler) http.Handler
+	// tracing, when set (TRACING_ENABLED), records one span per request (internal/tracing). nil: off.
+	tracing func(http.Handler) http.Handler
 }
 
 func newRouter(d routerDeps) *chi.Mux {
@@ -41,6 +43,9 @@ func newRouter(d routerDeps) *chi.Mux {
 	r.Use(middleware.RequestID)
 	if d.metrics != nil {
 		r.Use(d.metrics)
+	}
+	if d.tracing != nil {
+		r.Use(d.tracing)
 	}
 	r.Use(requestLogger)
 	r.Use(middleware.Recoverer)

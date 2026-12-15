@@ -42,8 +42,9 @@ func ServeWS(hubs *HubRegistry, registry *clusters.Registry, defaultCluster stri
 			clusterName = defaultCluster
 		}
 		var authorizer *eventAuthorizer
+		var openedEntry *clusters.Entry // the entry this stream is bound to (streamCheck)
 		if auth.Mode != authn.ModeDisabled {
-			cs, err := clientsetFor(registry, auth, sess, clusterName)
+			cs, entry, err := clientsetAndEntryFor(registry, auth, sess, clusterName)
 			if errors.Is(err, authn.ErrWrongCluster) {
 				http.Error(w, "this session is signed in to another cluster", http.StatusForbidden)
 				return
@@ -53,6 +54,9 @@ func ServeWS(hubs *HubRegistry, registry *clusters.Registry, defaultCluster stri
 				return
 			}
 			authorizer = newEventAuthorizer(ssarCheck(cs))
+			openedEntry = entry
+		} else if entry, ok := registry.Resolve(clusterName); ok {
+			openedEntry = entry
 		}
 		hub, ok := hubs.Get(clusterName)
 		if !ok {
@@ -71,7 +75,7 @@ func ServeWS(hubs *HubRegistry, registry *clusters.Registry, defaultCluster stri
 		defer hub.unsubscribe(events)
 
 		// the stream ends with the session (sign-out, revoke, expiry), not only with the client
-		ctx, g := newGuard(r.Context(), sessionAndClusterAlive(auth, sess, registry, clusterName), 0, 0)
+		ctx, g := newGuardReason(r.Context(), streamCheck(auth, sess, registry, clusterName, openedEntry), 0, 0)
 		defer g.cancel()
 
 		// gorilla/websocket requires an active reader to process control
