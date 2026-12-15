@@ -555,6 +555,13 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 - **`/metrics` lives only on the `METRICS_ADDR` listener** (never the main port, never a session, `GET` only). A metric label comes only from a fixed enum or the matched route pattern — never request data — and each metric keeps its label-set cap. The authn hooks receive fixed words only.
 - **A release needs a passed `Full verification passed` run for its exact commit** (`.github/scripts/verify-gate.sh`); the image is built once and signed, attested and verified by its pushed digest.
 
+## Phase 121 rules (audit of 2026-12-13)
+
+- **A stream is bound to the registry entry it was opened on** (`internal/stream/guard.go` `streamCheck`; the entry comes from `clientsetAndEntryFor`/`restConfigFor`, never looked up again). A new long-lived stream uses it.
+- **Every Kubernetes client Vinaire builds for a cluster goes through `internal/kubeclient.Apply`** (client-go's 5 requests/s default made Vinaire a bottleneck; found by `cmd/vinaire-loadtest`). A new place that builds a `rest.Config` calls it.
+- **A span or a metric label never carries a URL, query, header, cookie, token or body** (`internal/tracing`): the matched route pattern only. Tracing stays off unless the operator turns it on.
+- Phases 0–100 of the roadmap live in `ROADMAP-archive.md`; "ROADMAP.md Phase N" with N ≤ 100 means that file.
+
 ## Documentation in every phase
 
 A phase is not finished until what it changed is written down where a person will look — in the **same branch**, not

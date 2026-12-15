@@ -286,6 +286,23 @@
         }
       }
     },
+    "tracing": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "endpoint": { "type": "string", "pattern": "^$|^https?://[A-Za-z0-9._:/-]+$" },
+        "sampleRatio": { "type": "number", "minimum": 0, "maximum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "kubeClient": {
+      "type": "object",
+      "properties": {
+        "qps": { "type": "integer", "minimum": 1, "maximum": 5000 },
+        "burst": { "type": "integer", "minimum": 1, "maximum": 10000 }
+      },
+      "additionalProperties": false
+    },
     "metrics": {
       "type": "object",
       "properties": {

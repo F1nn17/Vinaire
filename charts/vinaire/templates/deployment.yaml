@@ -51,6 +51,18 @@ spec:
               protocol: TCP
             {{- end }}
           env:
+            {{- if .Values.tracing.enabled }}
+            - name: TRACING_ENABLED
+              value: "true"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ required "tracing.endpoint is required when tracing.enabled" .Values.tracing.endpoint | quote }}
+            - name: TRACING_SAMPLE_RATIO
+              value: {{ .Values.tracing.sampleRatio | quote }}
+            {{- end }}
+            - name: KUBE_CLIENT_QPS
+              value: {{ .Values.kubeClient.qps | quote }}
+            - name: KUBE_CLIENT_BURST
+              value: {{ .Values.kubeClient.burst | quote }}
             {{- if .Values.metrics.enabled }}
             - name: METRICS_ADDR
               value: {{ printf ":%d" (int .Values.metrics.port) | quote }}

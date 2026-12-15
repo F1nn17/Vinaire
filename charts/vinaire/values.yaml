@@ -386,6 +386,24 @@ networkPolicy:
   #       ports: [{port: 9090, protocol: TCP}]
   extraEgress: []
 
+# Traces (OpenTelemetry, Roadmap Phase 121). OFF by default. When enabled, one span per request (method, matched route
+# pattern, status code, request id - never a URL, query, header, cookie or body) goes to an OTLP/HTTP collector, a trace
+# that starts at the Ingress continues (W3C traceparent) and the access log line carries trace_id. The endpoint is the
+# operator's: with networkPolicy.enabled the collector must also be allowed under egressAllow.
+tracing:
+  enabled: false
+  # OTLP/HTTP base URL of the collector, e.g. http://otel-collector.observability:4318
+  endpoint: ""
+  # Share of requests recorded (0..1); a request that already arrives sampled is kept.
+  sampleRatio: 0.1
+
+# How fast Vinaire may call one cluster's API server (Roadmap Phase 121). client-go's own default (5 requests/s,
+# burst 10) made the whole of Vinaire a five-calls-a-second client; the defaults below suit an API server (which also
+# has its own priority and fairness). Raise them for many simultaneous users, lower them for a small control plane.
+kubeClient:
+  qps: 100
+  burst: 200
+
 # Prometheus metrics of Vinaire itself (Roadmap Phase 117). OFF by default. When on, the process listens on a SEPARATE
 # port (metrics.port) and serves GET /metrics there - never on the port the UI and API use.
 # /metrics is UNAUTHENTICATED BY DESIGN (Prometheus scrapes without a session): it must be reachable only by the

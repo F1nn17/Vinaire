@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **A load test** (`backend/cmd/vinaire-loadtest`, GET only) and [docs/performance.md](./docs/performance.md) with the measured baseline and what is not measured.
+- **OpenTelemetry traces**, off by default (`tracing.enabled`, `tracing.endpoint`, `tracing.sampleRatio`): one span per request with the route pattern, never a URL, header, cookie or body; W3C `traceparent` continued; `trace_id` in the access log. See [docs/observability.md](./docs/observability.md), which also says how to ship the audit trail to a SIEM.
+- **Backup and restore of Vinaire's own state**: [docs/key-backup.md](./docs/key-backup.md), with its claims held by tests (`restore_drill_test.go`).
+
+### Changed
+- **Vinaire no longer throttles itself to five Kubernetes calls a second.** client-go's default limit (5/s, burst 10) applied to the one client per cluster, so 50 simultaneous people got a 9-second median and errors; the limits are now `KUBE_CLIENT_QPS` (default 100) / `KUBE_CLIENT_BURST` (default 200), chart `kubeClient.qps` / `kubeClient.burst`. Same test, 50 people: 3.4 → 43.6 requests/s, errors 28 → 0.
+- **ROADMAP.md** keeps the current phases (101 onward); phases 0–100 moved unchanged to [ROADMAP-archive.md](./ROADMAP-archive.md).
+
 ### Security
 - **A stream is bound to the cluster entry it was opened on (audits VNR-16 / VAI-07).** A terminal, log or live stream now also ends within about 10 seconds when its cluster's credentials are replaced (the name belongs to a rebuilt entry, also after a remove + re-add between two checks) or when the default cluster is another one — not only when the cluster is removed. The terminal says why (`[session closed: cluster-credentials-replaced]`). Other clusters' streams are untouched.
 

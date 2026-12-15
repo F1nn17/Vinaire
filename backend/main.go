@@ -34,6 +34,7 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/netguard"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 	"github.com/f1nn17/vinaire/backend/internal/stream"
+	"github.com/f1nn17/vinaire/backend/internal/tracing"
 	"github.com/f1nn17/vinaire/backend/internal/trustedproxy"
 )
 
@@ -363,8 +364,21 @@ func main() {
 		metricsServer = metrics.NewServer(cfg.MetricsAddr, metricsApp)
 	}
 
+	// Optional OpenTelemetry traces (TRACING_ENABLED + OTEL_EXPORTER_OTLP_ENDPOINT, Roadmap Phase 121): off by default.
+	tracingMW, tracingShutdown, err := tracing.Setup(ctx, versionFromEnv())
+	if err != nil {
+		slog.Error("tracing could not be started", "error", err)
+		os.Exit(1)
+	}
+	defer func() {
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = tracingShutdown(sctx)
+	}()
+
 	r := newRouter(routerDeps{
-		cfg: cfg, auth: auth, h: workloadsHandler,
+		tracing: tracingMW,
+		cfg:     cfg, auth: auth, h: workloadsHandler,
 		streamHandler: streamHandler, logsHandler: logsHandler, execHandler: execHandler,
 		provisionStream: provisionStream, writeLimiter: writeLimiter,
 		ready: ready, metrics: metricsMW,
@@ -603,13 +617,17 @@ func requestLogger(next http.Handler) http.Handler {
 
 		next.ServeHTTP(ww, r)
 
-		slog.Info("request",
+		attrs := []any{
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", ww.Status(),
 			"bytes", ww.BytesWritten(),
 			"duration_ms", time.Since(start).Milliseconds(),
 			"request_id", middleware.GetReqID(r.Context()),
-		)
+		}
+		if id := tracing.TraceID(r.Context()); id != "" {
+			attrs = append(attrs, "trace_id", id) // ties the log line to a trace
+		}
+		slog.Info("request", attrs...)
 	})
 }
