@@ -59,6 +59,8 @@ func durationEnv(name string, def time.Duration) time.Duration {
 const (
 	ReasonSessionEnded = "session-ended"
 	ReasonIdle         = "idle-timeout"
+	ReasonClusterGone  = "cluster-removed"
+	ReasonClusterSwap  = "cluster-credentials-replaced"
 	ReasonMaxLifetime  = "max-lifetime"
 )
 
@@ -72,6 +74,20 @@ type guard struct {
 // newGuard returns a context that ends when parent does, when alive() reports false (checked every
 // sessionCheckInterval), when idle passes without Touch (0 = never) or when max has passed (0 = never).
 func newGuard(parent context.Context, alive func() bool, idle, max time.Duration) (context.Context, *guard) {
+	var check func() string
+	if alive != nil {
+		check = func() string {
+			if alive() {
+				return ""
+			}
+			return ReasonSessionEnded
+		}
+	}
+	return newGuardReason(parent, check, idle, max)
+}
+
+// newGuardReason is newGuard with a check that says why the stream must end ("" = keep going).
+func newGuardReason(parent context.Context, check func() string, idle, max time.Duration) (context.Context, *guard) {
 	ctx, cancel := context.WithCancel(parent)
 	g := &guard{cancel: cancel}
 	started := time.Now()
@@ -91,8 +107,7 @@ func newGuard(parent context.Context, alive func() bool, idle, max time.Duration
 				return
 			case now := <-t.C:
 				switch {
-				case alive != nil && !alive():
-					g.stop(ReasonSessionEnded)
+				case check != nil && g.checkFailed(check):
 					return
 				case max > 0 && now.Sub(started) >= max:
 					g.stop(ReasonMaxLifetime)
@@ -105,6 +120,14 @@ func newGuard(parent context.Context, alive func() bool, idle, max time.Duration
 		}
 	}()
 	return ctx, g
+}
+
+func (g *guard) checkFailed(check func() string) bool {
+	if reason := check(); reason != "" {
+		g.stop(reason)
+		return true
+	}
+	return false
 }
 
 func (g *guard) stop(reason string) {
@@ -129,20 +152,28 @@ func sessionAlive(auth *authn.Manager, sess *authn.Session) func() bool {
 	return func() bool { return auth.SessionActive(sess) }
 }
 
-// sessionAndClusterAlive adds the cluster to that check: a stream into a cluster that has been removed from
-// the registry - by an operator, or by the strict revoke bound when saved credentials could not be applied
-// (Roadmap Phase 120, audit VAI-07) - ends within one check interval instead of running on. An empty name
-// is the default cluster, which is never removed.
-func sessionAndClusterAlive(auth *authn.Manager, sess *authn.Session, registry *clusters.Registry, cluster string) func() bool {
+// streamCheck is what a stream asks of its session and its cluster, every check interval. opened is the registry
+// entry the stream was actually opened on (Roadmap Phase 121, audits VNR-16 / VAI-07): the stream ends when the
+// session does, when that cluster is no longer registered, and when the name now belongs to a different entry —
+// its credentials were replaced (also a remove and re-add between two checks) or, for the default cluster, another
+// cluster became the default. The pointer is the identity: a rebuilt entry is a new object. A stream's own
+// clientset keeps the old credentials, so only ending it makes a replacement take effect for it.
+func streamCheck(auth *authn.Manager, sess *authn.Session, registry *clusters.Registry, cluster string, opened *clusters.Entry) func() string {
 	session := sessionAlive(auth, sess)
-	return func() bool {
+	return func() string {
 		if !session() {
-			return false
+			return ReasonSessionEnded
 		}
-		if cluster == "" || registry == nil {
-			return true
+		if registry == nil || opened == nil {
+			return ""
 		}
-		_, ok := registry.Get(cluster)
-		return ok
+		cur, ok := registry.Resolve(cluster)
+		switch {
+		case !ok || cur == nil:
+			return ReasonClusterGone
+		case cur != opened:
+			return ReasonClusterSwap
+		}
+		return ""
 	}
 }

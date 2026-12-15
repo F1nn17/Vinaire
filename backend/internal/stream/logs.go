@@ -47,7 +47,7 @@ func ServeLogs(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 			return
 		}
 		namespace := chi.URLParam(r, "namespace")
-		clientset, err := clientsetFor(registry, auth, sess, r.URL.Query().Get("cluster"))
+		clientset, openedEntry, err := clientsetAndEntryFor(registry, auth, sess, r.URL.Query().Get("cluster"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -64,7 +64,7 @@ func ServeLogs(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 		defer conn.Close()
 
 		// ends with the client and with the session (sign-out, revoke, expiry)
-		ctx, g := newGuard(r.Context(), sessionAndClusterAlive(auth, sess, registry, r.URL.Query().Get("cluster")), 0, 0)
+		ctx, g := newGuardReason(r.Context(), streamCheck(auth, sess, registry, r.URL.Query().Get("cluster"), openedEntry), 0, 0)
 		cancel := g.cancel
 		defer cancel()
 

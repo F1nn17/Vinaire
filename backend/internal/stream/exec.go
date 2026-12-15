@@ -63,7 +63,7 @@ func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 			return
 		}
 		namespace := chi.URLParam(r, "namespace")
-		_, restConfig, err := restConfigFor(registry, auth, sess, r.URL.Query().Get("cluster"))
+		openedEntry, restConfig, err := restConfigFor(registry, auth, sess, r.URL.Query().Get("cluster"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -141,7 +141,7 @@ func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 		// the terminal ends with the client, with the session (sign-out, revoke, expiry), after idleLimit without
 		// input and after maxLifetime in all
 		var ctx context.Context
-		ctx, g = newGuard(r.Context(), sessionAndClusterAlive(auth, sess, registry, r.URL.Query().Get("cluster")), idleLimit, maxLifetime)
+		ctx, g = newGuardReason(r.Context(), streamCheck(auth, sess, registry, r.URL.Query().Get("cluster"), openedEntry), idleLimit, maxLifetime)
 		cancel := g.cancel
 		defer cancel()
 

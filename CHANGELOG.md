@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **A stream is bound to the cluster entry it was opened on (audits VNR-16 / VAI-07).** A terminal, log or live stream now also ends within about 10 seconds when its cluster's credentials are replaced (the name belongs to a rebuilt entry, also after a remove + re-add between two checks) or when the default cluster is another one — not only when the cluster is removed. The terminal says why (`[session closed: cluster-credentials-replaced]`). Other clusters' streams are untouched.
+
 ## [1.8.0] - 2026-12-13
 
 ### Security

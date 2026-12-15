@@ -98,22 +98,72 @@ func TestExecLimitsDefaultsAndEnv(t *testing.T) {
 	}
 }
 
-// A stream into a cluster that is removed from the registry ends (Roadmap Phase 120, audit VAI-07): the strict
-// revoke bound drops a cluster whose credentials could not be replaced, and its open terminals must not outlive it.
+// A stream is bound to the registry entry it was opened on (Roadmap Phase 121, audits VNR-16 / VAI-07): it ends when the
+// cluster is removed, when the name now belongs to a rebuilt entry (credentials replaced, or removed and re-added between
+// two checks) and when the default cluster is another one - and only then.
+func openedOn(t *testing.T, reg *clusters.Registry, name string) (context.Context, *guard) {
+	t.Helper()
+	opened, ok := reg.Resolve(name)
+	if !ok {
+		t.Fatal("no such cluster")
+	}
+	auth := &authn.Manager{Mode: authn.ModeDisabled}
+	ctx, g := newGuardReason(context.Background(), streamCheck(auth, nil, reg, name, opened), 0, 0)
+	t.Cleanup(g.cancel)
+	return ctx, g
+}
+
+func stillOpen(t *testing.T, ctx context.Context) {
+	t.Helper()
+	time.Sleep(60 * time.Millisecond)
+	if ctx.Err() != nil {
+		t.Fatal("the stream was closed although nothing changed")
+	}
+}
+
 func TestAStreamEndsWhenItsClusterIsRemoved(t *testing.T) {
 	shortChecks(t)
 	reg := clusters.NewRegistry()
 	reg.AddDynamic(&clusters.Entry{Name: "edge"})
-	auth := &authn.Manager{Mode: authn.ModeDisabled}
-	ctx, g := newGuard(context.Background(), sessionAndClusterAlive(auth, nil, reg, "edge"), 0, 0)
-	defer g.cancel()
-	time.Sleep(50 * time.Millisecond)
-	if ctx.Err() != nil {
-		t.Fatal("closed while the cluster was registered")
-	}
+	ctx, g := openedOn(t, reg, "edge")
+	stillOpen(t, ctx)
 	reg.Remove("edge")
 	waitDone(t, ctx, "cluster removed")
-	if g.Reason() != ReasonSessionEnded {
+	if g.Reason() != ReasonClusterGone {
+		t.Fatalf("reason %q", g.Reason())
+	}
+}
+
+func TestAStreamEndsWhenItsClustersCredentialsAreReplaced(t *testing.T) {
+	shortChecks(t)
+	reg := clusters.NewRegistry()
+	reg.AddDynamic(&clusters.Entry{Name: "edge"})
+	reg.AddDynamic(&clusters.Entry{Name: "other"})
+	ctx, g := openedOn(t, reg, "edge")
+	healthy, hg := openedOn(t, reg, "other")
+	stillOpen(t, ctx)
+	// what ReconcileClusters does: the old entry goes, a new one with the same name comes - faster than a check interval
+	reg.Remove("edge")
+	reg.AddDynamic(&clusters.Entry{Name: "edge"})
+	waitDone(t, ctx, "credentials replaced")
+	if g.Reason() != ReasonClusterSwap {
+		t.Fatalf("reason %q", g.Reason())
+	}
+	if healthy.Err() != nil || hg.Reason() != "" {
+		t.Fatal("a stream into another, untouched cluster was closed")
+	}
+}
+
+func TestAStreamOnTheDefaultClusterFollowsTheActualDefault(t *testing.T) {
+	shortChecks(t)
+	reg := clusters.NewRegistry()
+	reg.AddDynamic(&clusters.Entry{Name: "first"})
+	reg.AddDynamic(&clusters.Entry{Name: "second"})
+	ctx, g := openedOn(t, reg, "") // "" = whichever cluster is the default now
+	stillOpen(t, ctx)
+	reg.Remove("first") // "second" becomes the default: the stream's cluster is gone
+	waitDone(t, ctx, "default removed")
+	if g.Reason() != ReasonClusterSwap {
 		t.Fatalf("reason %q", g.Reason())
 	}
 }
