@@ -36,4 +36,46 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "vinaire.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
+{{- if eq (include "vinaire.groupRolesPolicy" .) "enforced" }}
+---
+# Roadmap Phase 128 (VNR-17). RBAC cannot limit `delete` to objects with a label or a name prefix, so Vinaire's identity could remove
+# ANY binding in the cluster if it were compromised. This policy narrows both verbs it uses to what the code already does: it may
+# create or delete only a binding that carries managed-by=vinaire and vinaire.io/group-role-for and is named vinaire-gr-*.
+# It applies to Vinaire's ServiceAccount only; everyone else is untouched.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ include "vinaire.fullname" . }}-group-roles
+  labels:
+    {{- include "vinaire.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "DELETE"]
+        resources: ["rolebindings", "clusterrolebindings"]
+  matchConditions:
+    - name: only-vinaires-identity
+      expression: {{ printf "request.userInfo.username == 'system:serviceaccount:%s:%s'" .Release.Namespace (include "vinaire.serviceAccountName" .) | quote }}
+  variables:
+    - name: target
+      expression: "request.operation == 'DELETE' ? oldObject : object"
+  validations:
+    - expression: "has(variables.target.metadata.labels) && variables.target.metadata.labels['app.kubernetes.io/managed-by'] == 'vinaire' && 'vinaire.io/group-role-for' in variables.target.metadata.labels"
+      message: "Vinaire's identity may only create or delete the bindings it made for group rights (label app.kubernetes.io/managed-by=vinaire and vinaire.io/group-role-for)"
+    - expression: "variables.target.metadata.name.startsWith('vinaire-gr-')"
+      message: "Vinaire's identity may only create or delete bindings named vinaire-gr-*"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ include "vinaire.fullname" . }}-group-roles
+  labels:
+    {{- include "vinaire.labels" . | nindent 4 }}
+spec:
+  policyName: {{ include "vinaire.fullname" . }}-group-roles
+  validationActions: ["Deny"]
+{{- end }}
 {{- end }}

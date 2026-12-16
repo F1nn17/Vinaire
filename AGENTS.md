@@ -395,7 +395,9 @@ flow.
   encrypted), validated, audited `group-roles-update`; changes are audited `group-roles-applied` (counts and names, no token). Rules to keep:
   the roles are an allow-list in code (`AllowedRoles`: reader, viewer — **never installer, admin, cluster-admin or anything an operator names**), and the chart's
   `<fullname>-group-roles` ClusterRole gives Vinaire `bind` on exactly those two names, so Kubernetes' escalation check backs the allow-list; Vinaire creates
-  bindings only (**never a Role or ClusterRole**), labelled `managed-by: vinaire` + `vinaire.io/group-role-for=<hash of the account's identity>`, named from
+  bindings only (**never a Role or ClusterRole**) — and because RBAC can't limit `delete` to its own objects, the chart adds a `ValidatingAdmissionPolicy`
+  (`groupRoles.admissionPolicy`, Phase 128: Vinaire's ServiceAccount may create/delete only `vinaire-gr-*` bindings carrying its labels; `auto` where the API
+  exists, else Settings → Security warns `inst-grouproles-no-policy`; keep the policy in step with the names/labels in `grouproles.go`) — labelled `managed-by: vinaire` + `vinaire.io/group-role-for=<hash of the account's identity>`, named from
   that hash and the role — **no provider text ever reaches a name, label or subject** (`FuzzBindingNamesAreAlwaysValid`); it keeps a binding only if
   roleRef, subject, labels and name all match what it would create, deletes its own that no longer apply or were tampered with, and **never touches one it did
   not label**; groups are applied only when the token's groups are known (`GroupsKnown`: a renewal without a fresh ID token changes nothing); any read or write

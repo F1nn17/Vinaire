@@ -235,6 +235,11 @@ groupRoles:
   # the ID-token claim that lists the person's groups (letters, digits and . _ : / - only); empty = "groups". Also read when
   # OIDC is set up from the UI.
   claim: ""
+  # A ValidatingAdmissionPolicy (Kubernetes 1.30+) that lets Vinaire's identity create and delete only the bindings it made itself
+  # (named vinaire-gr-*, labelled managed-by=vinaire) - RBAC alone cannot limit `delete` that way (Roadmap Phase 128).
+  # auto = on where the cluster serves the API, otherwise Settings -> Security warns; "true" = required (the install fails
+  # without the API); "false" = off, you guard it another way (Kyverno, Gatekeeper ...).
+  admissionPolicy: auto
 
 # Where the browser is sent after an OIDC login. Empty (the default) means "/": Vinaire serves its own
 # UI, so the same address is right. Set it only when the UI is reached at another address than the API,

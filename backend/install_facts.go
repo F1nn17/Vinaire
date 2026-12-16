@@ -45,6 +45,7 @@ func installationFacts(cfg config.Config, proxies trustedproxy.Set) *securityche
 		inst.AuditOnVolume = v == "true"
 		inst.NetworkPolicy = os.Getenv("INSTALL_NETWORK_POLICY") == "true"
 		inst.NetworkPolicyOpen = inst.NetworkPolicy && os.Getenv("INSTALL_NETWORK_POLICY_OPEN") == "true"
+		inst.GroupRolesNoPolicy = os.Getenv("INSTALL_GROUP_ROLES_POLICY") == "missing"
 	}
 	return inst
 }

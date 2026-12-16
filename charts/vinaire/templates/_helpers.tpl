@@ -274,3 +274,21 @@ audited actions. Keep the two lists in step when a page gains a resource to read
 {{- define "vinaire.userNamespace" -}}
 {{- default (printf "%s-users" (include "vinaire.fullname" .)) .Values.keycloak.userNamespace -}}
 {{- end }}
+
+{{/*
+Roadmap Phase 128 (VNR-17): what guards the group-roles ServiceAccount's delete right. "enforced" = this chart renders a
+ValidatingAdmissionPolicy that lets it touch only its own bindings; "missing" = groupRoles is on but the cluster has no such API
+(Kubernetes before 1.30) or groupRoles.admissionPolicy is false; "" = groupRoles is off. admissionPolicy=true fails the install
+when the API is missing.
+*/}}
+{{- define "vinaire.groupRolesPolicy" -}}
+{{- if and .Values.groupRoles.enabled .Values.keycloak.serviceAccountSignIn.enabled -}}
+{{- $mode := "auto" -}}
+{{- if hasKey .Values.groupRoles "admissionPolicy" -}}{{- $mode = toString .Values.groupRoles.admissionPolicy -}}{{- end -}}
+{{- $has := .Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy" -}}
+{{- if and (eq $mode "true") (not $has) -}}
+{{- fail "groupRoles.admissionPolicy=true needs the ValidatingAdmissionPolicy API (admissionregistration.k8s.io/v1, Kubernetes 1.30+); this cluster does not serve it. Use auto (a warning) or false, or upgrade the cluster." -}}
+{{- end -}}
+{{- if and $has (ne $mode "false") -}}enforced{{- else -}}missing{{- end -}}
+{{- end -}}
+{{- end }}
