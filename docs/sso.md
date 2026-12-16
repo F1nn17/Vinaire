@@ -89,8 +89,8 @@ person's sessions on every replica within seconds; without it that happens at th
 
 ## Groups and rights
 
-Vinaire never turns a provider's groups into rights by its own authority (decision of 2026-10-24, [decisions.md](./decisions.md)): what a person
-may do is always decided by Kubernetes RBAC. How a group gets rights depends on the way people sign in.
+What a person may do is always decided by Kubernetes RBAC. How a provider's group reaches it depends on the way people sign in — there are two
+mechanisms, and you can use either.
 
 **1. The API server trusts the provider (section B, `authMode: oidc`).** This is how Headlamp works too: the ID token goes to the API server,
 which reads the groups itself (`--oidc-groups-claim=groups`, and `--oidc-groups-prefix=oidc:` so they cannot collide with built-in groups).
@@ -102,20 +102,57 @@ kubectl create clusterrolebinding platform-admins-view --clusterrole=view --grou
 kubectl create clusterrolebinding platform-readers --clusterrole=<fullname>-reader --group='oidc:platform-readers'
 ```
 
-**2. The API server cannot or will not trust the provider (section A, through Keycloak).** Vinaire hands each person a ServiceAccount token,
-and that token carries no groups, so a Keycloak group gives nothing by itself. Two ways:
+Dex and Okta put groups in the token only when the scope `groups` is asked for: set `oidc.extraScopes: [groups]` (`OIDC_EXTRA_SCOPES`; Keycloak needs none).
+A provider with a private certificate authority needs it mounted for Vinaire too (`extraVolumes`, `extraVolumeMounts` and `extraEnv: SSL_CERT_FILE`, see `values.yaml`).
+Vinaire does nothing here beyond passing the token on. `scripts/e2e-oidc-groups.sh` (the CI job `oidc-groups`) runs exactly this against a k3d
+cluster whose API server trusts a Dex over https.
 
-- Per person (the default): Settings → Access control (or `kubectl`) binds a role to that person's account `oidc-<name>` in the users'
-  namespace. Precise, audited, and the account is the only thing to delete to cut someone off.
-- For everyone who signs in: one binding to the group `system:serviceaccounts:<users-namespace>` (the chart's `<fullname>-users`
-  by default) gives the role to **every** person Vinaire has ever provisioned, not to a Keycloak group. Use it only for a role everyone may have
-  (for example the read-only one).
+**2. Through Keycloak with a ServiceAccount per person (section A) — Vinaire maps groups to roles** (owner's decision of 2026-12-16, which replaces the
+decision of 2026-10-24 that Vinaire never would; [decisions.md](./decisions.md)). A ServiceAccount token carries no groups, so here Vinaire itself
+keeps each person's RoleBindings in line with their groups. It is off by default:
 
-If a customer needs "this Keycloak group gets that role automatically" **and** cannot let the API server trust Keycloak, that is a new decision
-for the owner, not a setting: Vinaire would then grant rights on its own authority. Not built.
+1. Install with `groupRoles.enabled=true` (needs `keycloak.serviceAccountSignIn` and an encrypted settings store). This gives Vinaire's own
+   identity one new right: to create and delete RoleBindings and ClusterRoleBindings — and to **bind only `<fullname>-reader` and
+   `<fullname>-viewer`** (the `bind` verb is limited by name, so Kubernetes refuses anything else). Vinaire never creates or edits a Role.
+2. Make Keycloak put the groups into the ID token: tick "Put the person's Keycloak groups into the ID token" in the Keycloak setup (it adds a
+   *group membership* mapper to Vinaire's client, claim `groups`, no leading `/`), or add that mapper yourself. `groupRoles.claim` /
+   `OIDC_GROUPS_CLAIM` names another claim.
+3. Settings → Sign-in → **Groups and roles**: add rules "group → `reader` or `viewer`, cluster-wide or in these namespaces" and save
+   (`PUT /api/v1/auth/group-roles`, right `update` on `auth.vinaire.io`; the rules are sealed in the settings store and audited as `group-roles-update`).
 
-Not verified here: step 1 against a live API server and provider (see below, the positive path of step 3 in section B is not verified either);
-the per-namespace group binding of way 2 on a running cluster.
+What happens: at every sign-in and at every renewal that brought a fresh ID token, Vinaire reads the person's groups from the token it just
+verified and makes the bindings **for that person's account** match the rules: it creates the missing ones and deletes the ones that no longer apply
+(a group left, a rule removed). Its own bindings carry `app.kubernetes.io/managed-by: vinaire` and `vinaire.io/group-role-for`; anything else —
+a binding you made with `kubectl`, a lookalike — is never touched. Every change is audited as `group-roles-applied` (added/removed, never a token).
+
+Things to know:
+
+- **How fast a change applies.** A rule change reaches every replica within a few seconds and applies to a person at their next sign-in or renewal.
+  A person taken out of a group at the provider loses the role at their next renewal — at most one credential lifetime (30 minutes by default).
+  A person disabled at the provider loses the session at the same renewal.
+- **A failure closes, never opens.** If the bindings cannot be read or written, the sign-in (or the renewal) is refused with an error rather than
+  completed with rights that may be out of date.
+- **`viewer` is not read-only** (it reads Secrets and opens a shell); `reader` is. Anything wider (`installer`, `admin`, `cluster-admin`) is
+  never mapped from a group: bind those per person on the Access control page or with `kubectl`.
+- **Who can grant rights now.** Whoever can change group membership at the provider can give a person `reader` or `viewer` in the namespaces the rules name
+  — and only those. That is the cost of this mechanism; restrict who administers groups at the provider, and prefer namespace rules to cluster-wide ones.
+- Switching `groupRoles.enabled` off stops new changes; it does not remove bindings already made (list them with
+  `kubectl get clusterrolebindings,rolebindings -A -l vinaire.io/group-role-for`).
+- Groups are not mapped in `apiserver` identity mode — there mechanism 1 applies.
+
+Without mechanism 2 the older ways still work: bind a role to a person's account `oidc-<name>` (Access control), or one binding to the group
+`system:serviceaccounts:<users-namespace>` for a role every provisioned person may have.
+
+Verified: the broker's reconcile (create, idempotent second sign-in, leaving a group, removing a rule, foreign and lookalike bindings, a failure refusing the
+sign-in, provider text never reaching a name or label — with two fuzz targets), the claim reading, the rules API and its right checks, the Keycloak
+mapper step, and that sign-in and renewal hand the groups to the broker (unit tests). End to end on a real cluster (run on 2026-12-16 on k3d, and in CI as the jobs `oidc-groups` for
+mechanism 1 and `keycloak-groups` for mechanism 2): mechanism 1 with an API server started with `--oidc-*` flags against Dex over https with a private CA —
+no binding gives 403, a binding to `oidc:authors` gives the `view` role through Vinaire (and still not Secrets), a binding to the group without the prefix gives
+nothing, removing the binding takes the right away; mechanism 2 with Keycloak 26 — groups and the mapper created by the setup, two rules, the person's bindings
+created at sign-in, one removed after the person left a group, the rest removed with the rule, a binding made by hand untouched, and Kubernetes refusing
+Vinaire's own identity when it tries to bind `cluster-admin`. The first run of mechanism 1 found that Vinaire did not ask Dex for the scope `groups`
+(hence `oidc.extraScopes`). Not verified here: a Keycloak older than 24 or other than the one in CI; Okta/Entra group claims (they
+may send group IDs, not names — write the IDs as the group in the rule).
 
 ## What was verified, and what was not
 

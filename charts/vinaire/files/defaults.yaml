@@ -197,6 +197,10 @@ oidc:
   # with it; Keycloak does not need it, and a provider that does not know the scope may refuse the sign-in. Off by default. Note that
   # some providers keep such a token alive after the person's single-sign-on session ends: disabling the person there is what ends it.
   offlineAccess: false
+  # More scopes to ask for at sign-in (authMode=oidc), next to openid, profile and email. Dex and Okta send the person's groups only when the
+  # scope "groups" is asked for, so with one of them and an API server that reads groups (docs/sso.md, mechanism 1) set extraScopes: [groups].
+  # Keycloak needs none (its group mapper decides). Letters, digits and . _ : / - only; up to 10.
+  extraScopes: []
 
 # Signing in through Keycloak set up from Vinaire's Settings -> Sign-in tab normally needs https:
 # Vinaire talks to a Keycloak, and accepts its administrator's password, over TLS only. A home
@@ -218,6 +222,19 @@ keycloak:
     enabled: true
   # empty: <release>-vinaire-users, i.e. "<fullname>-users"
   userNamespace: ""
+
+# Groups become rights (Roadmap Phase 127; only with keycloak.serviceAccountSignIn, i.e. a person who signs in through Keycloak
+# and has a ServiceAccount of their own). With this on, Settings -> Sign-in offers rules "people in the provider group X get the
+# chart's reader (or viewer) role, cluster-wide or in these namespaces", and at every sign-in and renewal Vinaire makes that person's
+# RoleBindings match their groups. Off by default, because it gives Vinaire's own identity a new right: to create and delete
+# RoleBindings and ClusterRoleBindings — but to bind ONLY this chart's -reader and -viewer roles (the `bind` verb is limited by name,
+# so Kubernetes refuses anything wider, and Vinaire never creates a Role). Needs the settings store to be encrypted. Direct sign-in
+# (oidc.* with an API server that trusts the provider) does not need this: bind a Group subject with kubectl instead.
+groupRoles:
+  enabled: false
+  # the ID-token claim that lists the person's groups (letters, digits and . _ : / - only); empty = "groups". Also read when
+  # OIDC is set up from the UI.
+  claim: ""
 
 # Where the browser is sent after an OIDC login. Empty (the default) means "/": Vinaire serves its own
 # UI, so the same address is right. Set it only when the UI is reached at another address than the API,
@@ -484,3 +501,17 @@ backup:
 #     - name: SOME_VAR
 #       value: "some value"
 extraEnv: []
+
+# Extra volumes and mounts, appended as-is — for example a private certificate authority of the company's identity provider (direct
+# OIDC, oidc.issuerURL on https with a private CA): put the PEM bundle in a ConfigMap or Secret, mount it, and point Go at it with
+# SSL_CERT_FILE. That bundle then REPLACES the system roots for Vinaire, so it must hold every authority Vinaire has to trust
+# (the provider, and Keycloak if it is used too). The Kubernetes API is reached with the pod's own service-account CA and is unaffected.
+#   extraVolumes:
+#     - name: idp-ca
+#       configMap: {name: company-idp-ca}
+#   extraVolumeMounts:
+#     - {name: idp-ca, mountPath: /etc/vinaire/idp-ca, readOnly: true}
+#   extraEnv:
+#     - {name: SSL_CERT_FILE, value: /etc/vinaire/idp-ca/ca.pem}
+extraVolumes: []
+extraVolumeMounts: []

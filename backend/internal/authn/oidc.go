@@ -191,7 +191,8 @@ func (m *Manager) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	renewable := token.RefreshToken != ""
 	bearer, kubeUser, tokenExpiry := rawIDToken, "", idToken.Expiry
 	if broker := m.IdentityBroker(); broker != nil {
-		id := Identity{Issuer: idToken.Issuer, Subject: idToken.Subject, Username: username}
+		id := Identity{Issuer: idToken.Issuer, Subject: idToken.Subject, Username: username,
+			Groups: GroupsFromClaims(rawClaims, m.GroupsClaim), GroupsKnown: true}
 		if renewable {
 			id.TokenTTL = m.tokenTTL()
 		}

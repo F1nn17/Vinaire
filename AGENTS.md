@@ -385,10 +385,23 @@ flow.
   token for another subject/issuer ends the session; **`RenewToken` never creates an account** — an administrator who deletes a person's account cuts them
   off (a recreated account of the same name would give the RoleBindings back), and the session ends at the next renewal (the old credential stops working
   within seconds anyway). Concurrent requests share one renewal (`singleflight`, per replica) and, between replicas, a **lease** (key `l-<hash>` of the shared Secret, taken with a `resourceVersion` precondition — `patch` is all the Role needs; `RenewalCoordinator`) lets only one replica present the refresh token while the others wait for its result — a rotated refresh token must not be used twice, the provider may end the whole session on a second use; a renewal is saved with `PutIfPresent` (a version-checked patch that never creates the key), so a session revoked meanwhile is not brought back and the renewed credential is dropped (Phase 100); a lease that can't be taken means no rotation; the lease's length is **computed from the worst renewal** (`renewLeaseTTL()`: both outward calls, the save's retry budget `renewSaveBudget` and its last store call, plus a margin) — change any of those and the lease follows, and `TestAReplicaCannotTakeTheLeaseWhileTheOtherIsStillTryingToSaveTheRotatedToken` fails if it ever stops covering the save (Phase 114). Exposure after a person
-  is disabled in Keycloak is at most one credential lifetime. Keycloak groups are **deliberately not mapped to roles** (owner's decision of 2026-10-24, Phase 87 — a
-  ServiceAccount token carries none, and honouring them would make Vinaire grant rights on its own authority; see
-  docs/decisions.md — don't add it quietly; roles are bound per account) 
+  is disabled in Keycloak is at most one credential lifetime. Keycloak groups were **not mapped to roles** until the owner's decision of 2026-12-16 (Phase 127, see the next entry; it supersedes the decision of 2026-10-24) 
   Back-channel logout exists since Phase 124 (see the next entry).
+- Groups become rights (Roadmap Phase 127, owner's decision of 2026-12-16 — it supersedes the 2026-10-24 "never"; `internal/oidcbroker/grouproles.go`,
+  `internal/authn/groups.go`, `internal/api/grouproles.go`, chart `templates/group-roles.yaml`, `groupRoles.*`): the **second place where Vinaire acts with its own
+  identity**, narrowly. With `groupRoles.enabled` the broker, at every sign-in and renewal through Keycloak (ServiceAccount mode), makes the **signing-in person's
+  own** RoleBindings/ClusterRoleBindings match the rules "provider group → `reader`|`viewer`, cluster-wide or in namespaces" and the groups of the ID token it
+  just verified. `PUT /api/v1/auth/group-roles` (right `update`, `GET` right `get`, on `auth.vinaire.io`) saves the rules, sealed (refused when the store is not
+  encrypted), validated, audited `group-roles-update`; changes are audited `group-roles-applied` (counts and names, no token). Rules to keep:
+  the roles are an allow-list in code (`AllowedRoles`: reader, viewer — **never installer, admin, cluster-admin or anything an operator names**), and the chart's
+  `<fullname>-group-roles` ClusterRole gives Vinaire `bind` on exactly those two names, so Kubernetes' escalation check backs the allow-list; Vinaire creates
+  bindings only (**never a Role or ClusterRole**), labelled `managed-by: vinaire` + `vinaire.io/group-role-for=<hash of the account's identity>`, named from
+  that hash and the role — **no provider text ever reaches a name, label or subject** (`FuzzBindingNamesAreAlwaysValid`); it keeps a binding only if
+  roleRef, subject, labels and name all match what it would create, deletes its own that no longer apply or were tampered with, and **never touches one it did
+  not label**; groups are applied only when the token's groups are known (`GroupsKnown`: a renewal without a fresh ID token changes nothing); any read or write
+  failure refuses the sign-in/renewal (`ErrGroupRoles`); the groups claim name is validated (`OIDC_GROUPS_CLAIM`, `groupRoles.claim`) and group names are
+  cleaned and bounded (`FuzzGroupsFromClaims`). The feature is off by default and unavailable in `apiserver` identity mode (there, bind a `Group` subject).
+  A new role in the allow-list, a binding to anything but the account itself, or a mapping from a request is a new decision of the owner.
 - Back-channel logout and shared login blocks (Roadmap Phase 124, `internal/authn/backchannel.go`, `internal/api/backchannel.go`,
   `internal/authn/sharedblocks.go`): `POST /api/v1/auth/oidc/backchannel-logout` is the one state-changing route with **no session and no
   Origin check on purpose** — the identity provider calls it, and the signed logout token is the credential. Keep every check in
@@ -569,6 +582,7 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 
 - **An audit record names a person twice**: the display name (`Identity`, untrusted text) and the stable `Subject` (`Session.OwnerKey`) plus `KubernetesUser`. A new audit call site (`auditLog`, or `AuditBackground` with `audit.DetailSubject`/`DetailKubernetesUser` in the detail) must carry them; never use the display name as a key.
 - **A cluster whose saved credentials could not be applied is dropped on that replica after `CONFIG_MAX_STALENESS`** (`enforceRevokeBound`), only that cluster, and only when the limit is on; with several replicas the limit is `auto` unless set. Readiness is not authorization.
+- **`oidc.extraScopes` / `OIDC_EXTRA_SCOPES`** (Phase 127, direct OIDC): extra scopes (e.g. `groups` for Dex/Okta) added to the sign-in request, each validated (`ParseExtraScopes`, `FuzzParseExtraScopes`), operator configuration only, never a request.
 - **`oidc.usernameClaim` / `OIDC_USERNAME_CLAIM` and `oidc.offlineAccess` / `OIDC_OFFLINE_ACCESS`** (direct OIDC): the name is display and audit only, cleaned and bounded (`UsernameFromClaims`); `offline_access` is asked for only when switched on.
 - **`/metrics` lives only on the `METRICS_ADDR` listener** (never the main port, never a session, `GET` only). A metric label comes only from a fixed enum or the matched route pattern — never request data — and each metric keeps its label-set cap. The authn hooks receive fixed words only.
 - **A release needs a passed `Full verification passed` run for its exact commit** (`.github/scripts/verify-gate.sh`); the image is built once and signed, attested and verified by its pushed digest.

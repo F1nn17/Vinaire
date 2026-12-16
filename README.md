@@ -400,7 +400,7 @@ kubectl create clusterrolebinding shiraku-admin --clusterrole=cluster-admin \
 
 The name is `oidc-` plus the user name (the user menu shows it); later roles can be bound from Vinaire's Access control
 page. If Keycloak is down nothing in the cluster is affected — only new sign-ins wait, and pasting a token still works.
-Keycloak groups are not carried over (a ServiceAccount token has none) — by decision, not by omission: honouring them would make Vinaire grant rights on its own authority (see [docs/decisions.md](docs/decisions.md)). Bind roles per account, or use https and the API server's own OIDC, where groups work natively.
+Keycloak groups can become rights in two ways ([docs/sso.md](docs/sso.md#groups-and-rights)): with an API server that trusts the provider, bind a `Group` subject as usual; with the ServiceAccount mode, install with `groupRoles.enabled=true` and write rules "group → `reader`/`viewer`" in Settings → Sign-in (owner's decision of 2026-12-16, [docs/decisions.md](docs/decisions.md)) — Vinaire then binds only those two roles of the chart, to the person who signed in, and removes them when the person leaves the group (at the next renewal).
 
 Connecting a company's own single sign-on (SAML/LDAP through Keycloak, or an OIDC provider directly, with what the API server must trust): [docs/sso.md](./docs/sso.md).
 

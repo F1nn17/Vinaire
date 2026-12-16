@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -111,6 +112,9 @@ type Manager struct {
 	// UsernameClaim is the ID-token claim the operator named (OIDC_USERNAME_CLAIM) for the name a person is shown under; empty means
 	// preferred_username, then name, then email (username.go).
 	UsernameClaim string
+	// GroupsClaim is the ID-token claim that lists the person's groups (OIDC_GROUPS_CLAIM; empty: "groups"). Read only when an
+	// identity broker is in use, to turn groups into RoleBindings by the rules an administrator saved (Roadmap Phase 127).
+	GroupsClaim string
 	// tokenLoginOff is the saved policy "pasting a token is turned off". It is kept independently of whether the OIDC
 	// client is running here: a replica that could not switch Keycloak on must not reopen what an administrator closed.
 	tokenLoginOff bool
@@ -175,8 +179,12 @@ type ManagerConfig struct {
 	OIDCRedirectURL  string
 	// OIDCUsernameClaim: see Manager.UsernameClaim.
 	OIDCUsernameClaim string
+	// OIDCGroupsClaim: see Manager.GroupsClaim.
+	OIDCGroupsClaim string
 	// OIDCOfflineAccess asks the provider for the scope offline_access (AUTH_MODE=oidc); see OfflineScope.
 	OIDCOfflineAccess bool
+	// OIDCExtraScopes are asked for in addition to openid/profile/email (AUTH_MODE=oidc), e.g. "groups" for Dex and Okta.
+	OIDCExtraScopes []string
 	// SessionMaxTTL and TrustForwardedFor: see Manager.
 	SessionMaxTTL     time.Duration
 	SessionTokenTTL   time.Duration
@@ -209,6 +217,7 @@ func NewManager(ctx context.Context, cfg ManagerConfig) (*Manager, error) {
 		CookieSameSite: parseSameSite(cfg.CookieSameSite),
 		FrontendURL:    cfg.FrontendURL,
 		UsernameClaim:  cfg.OIDCUsernameClaim,
+		GroupsClaim:    cfg.OIDCGroupsClaim,
 
 		MaxSessionTTL:     cfg.SessionMaxTTL,
 		TokenTTL:          cfg.SessionTokenTTL,
@@ -229,6 +238,11 @@ func NewManager(ctx context.Context, cfg ManagerConfig) (*Manager, error) {
 		}
 		if cfg.OIDCOfflineAccess {
 			client.oauth2Config.Scopes = append(client.oauth2Config.Scopes, OfflineScope)
+		}
+		for _, sc := range cfg.OIDCExtraScopes {
+			if !slices.Contains(client.oauth2Config.Scopes, sc) {
+				client.oauth2Config.Scopes = append(client.oauth2Config.Scopes, sc)
+			}
 		}
 		m.oidc = client
 	default:

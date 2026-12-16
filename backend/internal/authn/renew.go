@@ -195,6 +195,9 @@ func (m *Manager) doRenew(ctx context.Context, sess *Session) *Session {
 
 	next := *sess
 	validated := false
+	// the groups of the person, when this renewal brought a fresh ID token that says so (nothing changes without one)
+	var groups []string
+	groupsKnown := false
 	tok, err := oc.oauth2Config.TokenSource(oc.ctx(provCtx), &oauth2.Token{RefreshToken: sess.RefreshToken}).Token()
 	switch {
 	case err == nil:
@@ -208,6 +211,10 @@ func (m *Manager) doRenew(ctx context.Context, sess *Session) *Session {
 			if verr != nil || idToken.Subject != sess.Subject || idToken.Issuer != sess.Issuer {
 				m.end(sess, "the identity provider answered for someone else, or with a token that doesn't verify")
 				return nil
+			}
+			var renewedClaims map[string]any
+			if idToken.Claims(&renewedClaims) == nil {
+				groups, groupsKnown = GroupsFromClaims(renewedClaims, m.GroupsClaim), true
 			}
 			if broker := m.IdentityBroker(); broker == nil {
 				next.K8sToken, next.TokenExpiresAt = raw, idToken.Expiry
@@ -237,7 +244,8 @@ func (m *Manager) doRenew(ctx context.Context, sess *Session) *Session {
 		}
 		kctx, kcancel := context.WithTimeout(ctx, renewTimeout)
 		defer kcancel()
-		bt, rerr := renewer.RenewToken(kctx, Identity{Issuer: sess.Issuer, Subject: sess.Subject, Username: sess.Username, TokenTTL: m.tokenTTL()})
+		bt, rerr := renewer.RenewToken(kctx, Identity{Issuer: sess.Issuer, Subject: sess.Subject, Username: sess.Username, TokenTTL: m.tokenTTL(),
+			Groups: groups, GroupsKnown: groupsKnown})
 		if rerr != nil {
 			if errors.Is(rerr, ErrAccountGone) {
 				m.end(sess, "the person's Kubernetes account was deleted")

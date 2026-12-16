@@ -80,6 +80,10 @@ type Broker struct {
 	// signs in under exactly this issuer, and for no other: the issuer Vinaire had configured when it was
 	// first started with this code. Empty means no legacy account is ever claimed.
 	AdoptLegacyIssuer string
+	// GroupRules, when set, turns the groups a person arrives with into RoleBindings (grouproles.go); nil switches it off and
+	// every binding is left alone. RolePrefix is the chart's fullname: the roles handed out are <RolePrefix>-reader and -viewer.
+	GroupRules func(ctx context.Context) ([]GroupRule, error)
+	RolePrefix string
 
 	mu sync.Mutex // one provisioning at a time: sign-ins are rare and a race could make two accounts
 }
@@ -188,6 +192,9 @@ func (b *Broker) TokenFor(ctx context.Context, id authn.Identity) (authn.Brokere
 	}
 	account, created, err := b.account(ctx, id)
 	if err != nil {
+		return authn.BrokeredToken{}, err
+	}
+	if err := b.applyGroupRoles(ctx, account, id); err != nil {
 		return authn.BrokeredToken{}, err
 	}
 	secs := int64(b.ttlFor(id).Seconds())
@@ -318,6 +325,9 @@ func (b *Broker) RenewToken(ctx context.Context, id authn.Identity) (authn.Broke
 		return authn.BrokeredToken{}, fmt.Errorf("%d accounts in %s claim the same identity", len(list.Items), b.Namespace)
 	}
 	account := list.Items[0].Name
+	if err := b.applyGroupRoles(ctx, account, id); err != nil {
+		return authn.BrokeredToken{}, err
+	}
 	secs := int64(b.ttlFor(id).Seconds())
 	tr, err := b.Clientset.CoreV1().ServiceAccounts(b.Namespace).CreateToken(ctx, account, &authenticationv1.TokenRequest{
 		Spec: authenticationv1.TokenRequestSpec{ExpirationSeconds: &secs},

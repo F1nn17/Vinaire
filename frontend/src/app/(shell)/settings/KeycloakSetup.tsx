@@ -18,6 +18,7 @@ import { ListSkeleton } from "@/components/ui/Skeleton";
 import { KeycloakInstall, type InstalledKeycloak } from "./KeycloakInstall";
 import { themeConfigMapYaml, themeZip } from "@/lib/keycloakTheme";
 import { KeycloakLook } from "./KeycloakLook";
+import { GroupRoles } from "./GroupRoles";
 import { KeycloakThemeInstall } from "./KeycloakThemeInstall";
 import { TypeToConfirmModal } from "@/components/ui/TypeToConfirmModal";
 
@@ -158,6 +159,10 @@ export function KeycloakSetup() {
 
           {status.configured && status.active && status.available && (
             <KeycloakLook />
+          )}
+
+          {status.configured && status.active && status.available && (
+            <GroupRoles />
           )}
 
           <SessionsList />
@@ -324,6 +329,8 @@ function SetupForm({
     loginTheme: true,
     // end Vinaire sessions when Keycloak ends the SSO session (off: Keycloak must be able to reach Vinaire)
     backchannelLogout: false,
+    // put the person's groups into the ID token, so rules "group -> role" can work (Phase 127)
+    groupsMapper: false,
     // "" = automatic: ServiceAccounts for an http address, the API server for an https one
     identityMode: "" as IdentityMode | "",
   });
@@ -357,6 +364,7 @@ function SetupForm({
         allowTokenLogin: f.allowTokenLogin,
         loginTheme: f.loginTheme,
         backchannelLogout: f.backchannelLogout,
+        groupsMapper: f.groupsMapper,
         ...(f.identityMode ? { identityMode: f.identityMode } : {}),
       });
       // the passwords leave this form's state as soon as they were sent
@@ -566,6 +574,19 @@ function SetupForm({
           when a person signs out, is disabled or has the session ended by an
           administrator, instead of Vinaire noticing at the next renewal.
           Keycloak must be able to reach this Vinaire&apos;s public address.
+        </Hint>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={f.groupsMapper}
+            onChange={(e) => set({ groupsMapper: e.target.checked })}
+          />
+          Put the person&apos;s Keycloak groups into the ID token
+        </label>
+        <Hint>
+          Adds a &quot;group membership&quot; mapper to Vinaire&apos;s client,
+          so that rules &quot;people in group X get role Y&quot; (shown after
+          sign-in is on) can see the groups. Nothing else on the client changes.
         </Hint>
         <label className="flex items-center gap-2">
           <input

@@ -53,7 +53,24 @@ The phase list and its order live only in [ROADMAP.md](../ROADMAP.md).
 
 - Keycloak sign-in may run over plain http, but only as an operator opt-in (`keycloak.allowHttpPrivateNetwork`) and only on a private network (RFC 1918, 100.64/10, IPv6 ULA) — not a checkbox in the UI, not for public addresses.
 
-## Keycloak groups are not turned into rights (decided 2026-10-24, Roadmap Phase 87)
+## Keycloak groups become reader/viewer rights (decided 2026-12-16, Roadmap Phase 127; supersedes 2026-10-24 below)
+
+**Decision.** Vinaire may map a provider's groups to Kubernetes rights, but only for people who sign in through Keycloak with a ServiceAccount
+of their own, only when the operator turns it on (`groupRoles.enabled`), and only to the chart's `-reader` and `-viewer` roles. The
+owner chose this after the enterprise review asked for "this group gets that role" without the API server having to trust the provider.
+
+**What bounds it.**
+- Vinaire's own identity gets `create`/`delete` on RoleBindings and ClusterRoleBindings and `bind` on exactly the two role names
+  (`<fullname>-group-roles`); Kubernetes' escalation check therefore refuses anything else, whatever a rule or a bug says. It never creates a Role.
+- The rules live in Vinaire's sealed settings (changed only with the `update` right on `auth.vinaire.io`, audited), never in a request to the
+  broker; the roles are an allow-list in code (`oidcbroker.AllowedRoles`); group text never reaches a name or a label.
+- Only the signing-in person's own account is bound, bindings are reconciled to the groups at each sign-in and renewal (leaving a group removes
+  the role within one credential lifetime), foreign bindings are never touched, and a failure refuses the sign-in.
+- The residual risk is accepted knowingly: whoever administers groups at the provider can give `reader`/`viewer` in the named namespaces.
+
+**Direct OIDC is unchanged**: with the API server trusting the provider, groups are bound with ordinary `Group` subjects by whoever creates the binding.
+
+## Keycloak groups are not turned into rights (decided 2026-10-24, Roadmap Phase 87) — superseded on 2026-12-16
 
 **Decision.** Vinaire does not map Keycloak groups to Kubernetes roles ("everyone in `devs` gets role X"). This is a
 deliberate "no", not a missing feature, and it stays a no unless the owner decides to accept the cost below.
@@ -79,7 +96,7 @@ deliberate "no", not a missing feature, and it stays a no unless the owner decid
 - **Keycloak on http (home server):** bind roles to people one by one on the Access control page (each is audited and checked
   by Kubernetes' escalation rule), or create one RoleBinding with several ServiceAccount subjects yourself.
 
-**When to revisit.** If the owner accepts a Vinaire that grants rights on its own authority — then it needs its own design
+**When to revisit.** (Taken up on 2026-12-16, see above.) If the owner accepts a Vinaire that grants rights on its own authority — then it needs its own design
 (an explicit allow-list of group → role pairs in the operator's configuration, never in a request; roles limited to the chart's
 own; every grant audited; removal on leaving the group) and a new entry in AGENTS.md's list of what may write.
 

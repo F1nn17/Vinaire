@@ -49,6 +49,8 @@ export type KeycloakSetupRequest = {
   loginTheme?: boolean;
   // Keycloak tells Vinaire when a person's SSO session ends, and Vinaire ends their sessions (needs Keycloak to reach Vinaire's public address)
   backchannelLogout?: boolean;
+  // add a mapper that puts the person's Keycloak groups into the ID token (Phase 127)
+  groupsMapper?: boolean;
 };
 
 export type KeycloakSetupResult = {
@@ -89,6 +91,32 @@ export function setKeycloakTokenLogin(allow: boolean): Promise<void> {
 
 export function disableKeycloak(): Promise<void> {
   return apiFetch("/api/v1/auth/keycloak", { method: "DELETE" });
+}
+
+// Groups become rights (Roadmap Phase 127): people in a provider group get one of the chart's roles, cluster-wide or in namespaces.
+export type GroupRule = { group: string; role: string; namespaces?: string[] };
+export type GroupRoles = {
+  available: boolean;
+  reason?: string;
+  roles: string[];
+  claim: string;
+  rules: GroupRule[];
+};
+
+export function useGroupRoles() {
+  return useSWR("auth-group-roles", () =>
+    apiFetch<GroupRoles>("/api/v1/auth/group-roles"),
+  );
+}
+
+export function saveGroupRoles(
+  rules: GroupRule[],
+): Promise<{ rules: GroupRule[] }> {
+  return apiFetch("/api/v1/auth/group-roles", {
+    method: "PUT",
+    headers: json,
+    body: JSON.stringify({ rules }),
+  });
 }
 
 // The signed-in sessions (Roadmap Phase 48): who and until when — never a cookie or token.

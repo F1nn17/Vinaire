@@ -16,6 +16,11 @@ type Identity struct {
 	// TokenTTL asks for a credential of this lifetime (0: the broker's own default). A session that can be
 	// renewed asks for a short one (RenewableTokenTTL).
 	TokenTTL time.Duration
+	// Groups are the groups the provider vouched for in the ID token of THIS sign-in or renewal (cleaned, bounded;
+	// GroupsFromClaims). GroupsKnown says the provider was asked: a renewal that got no fresh ID token has no groups to
+	// offer and must change nothing, which is not the same as "no groups" (Roadmap Phase 127).
+	Groups      []string
+	GroupsKnown bool
 }
 
 // BrokeredToken is the Kubernetes credential an IdentityBroker hands out in place of the ID token.
