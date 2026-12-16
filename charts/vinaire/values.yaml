@@ -421,6 +421,13 @@ metrics:
     interval: 30s
     # labels the operator's Prometheus selects ServiceMonitors by, e.g. {release: kube-prometheus-stack}
     labels: {}
+  # Alerts on Vinaire itself (Roadmap Phase 122): not ready, saved settings stale, 5xx rate, slow requests, sign-in failures, failed renewals.
+  # Rendered only when metrics.enabled is true AND the cluster serves monitoring.coreos.com/v1. Thresholds are starting points: tune them
+  # to your traffic (see docs/runbook.md for what each alert means and what to do).
+  prometheusRule:
+    enabled: false
+    # labels the operator's Prometheus selects rules by, e.g. {release: kube-prometheus-stack}
+    labels: {}
   networkPolicy:
     # Who may reach the metrics port when networkPolicy.enabled, as NetworkPolicyPeers (like networkPolicy.ingressFrom).
     # Empty = nobody. Example:

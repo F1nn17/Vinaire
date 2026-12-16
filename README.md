@@ -404,7 +404,7 @@ Keycloak groups are not carried over (a ServiceAccount token has none) — by de
 
 Connecting a company's own single sign-on (SAML/LDAP through Keycloak, or an OIDC provider directly, with what the API server must trust): [docs/sso.md](./docs/sso.md).
 
-Operating it: [performance and the load test](./docs/performance.md) (measured numbers and what is not measured), [backing up and restoring Vinaire's own state and key](./docs/key-backup.md), [metrics, traces and sending the audit trail to a SIEM](./docs/observability.md).
+Operating it: [performance and the load test](./docs/performance.md) (measured numbers and what is not measured), [backing up and restoring Vinaire's own state and key](./docs/key-backup.md), [metrics, traces and sending the audit trail to a SIEM](./docs/observability.md), [a runbook for incidents](./docs/runbook.md), [installing without internet access](./docs/air-gapped.md), [versions and support](./docs/support-policy.md); alerts and a Grafana dashboard ship with the chart (`metrics.prometheusRule`, `charts/vinaire/examples/grafana-dashboard.json`).
 
 The Keycloak sign-in page can look like Vinaire's own: the wizard offers a login theme (`vinaire`) — mounted
 automatically in a Keycloak that Vinaire installed, a zip or a ConfigMap to download for another one. A session is

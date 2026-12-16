@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Alerts and a Grafana dashboard for Vinaire itself**: `metrics.prometheusRule.enabled` renders a `PrometheusRule` (not ready, saved settings stale, 5xx rate, slow requests, sign-in failures, sessions ending at renewal; checked with `promtool`), `charts/vinaire/examples/grafana-dashboard.json` is the matching dashboard.
+- **Docs for operators**: [docs/runbook.md](./docs/runbook.md) (what each alert means and what to do), [docs/air-gapped.md](./docs/air-gapped.md), [docs/support-policy.md](./docs/support-policy.md) — each with a Russian twin.
+- **Live tests on k3d**: a real terminal (typed command runs, then the session is closed with its reason when the cluster entry is replaced) and the restore rehearsal of the registry Secret (backup, loss, restore into another namespace; the wrong key is refused, never read as empty).
+
+### Added
 - **A real-cluster test of the stream guard** (`backend/integration/stream_replace_test.go`): a live log stream into k3d ends 10 s after its registry entry is replaced or removed, a stream into another entry stays open, and a new stream into a removed cluster is refused.
 - **A load test** (`backend/cmd/vinaire-loadtest`, GET only) and [docs/performance.md](./docs/performance.md) with the measured baseline and what is not measured.
 - **OpenTelemetry traces**, off by default (`tracing.enabled`, `tracing.endpoint`, `tracing.sampleRatio`): one span per request with the route pattern, never a URL, header, cookie or body; W3C `traceparent` continued; `trace_id` in the access log. See [docs/observability.md](./docs/observability.md), which also says how to ship the audit trail to a SIEM.
