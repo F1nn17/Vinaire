@@ -19,6 +19,9 @@ type Installation struct {
 	NetworkPolicy bool // the chart's NetworkPolicy is on
 	// NetworkPolicyOpen: it is on but ingressFrom is empty, so it lets any source in (Roadmap Phase 103)
 	NetworkPolicyOpen bool
+	// GroupRolesNoPolicy: groupRoles is on but the admission policy that limits Vinaire's delete right to its own bindings is not
+	// in place (Roadmap Phase 128, VNR-17)
+	GroupRolesNoPolicy bool
 
 	// ConfigMaxStalenessSeconds: CONFIG_MAX_STALENESS, 0 when off (Roadmap VAI-07).
 	ConfigMaxStalenessSeconds int
@@ -178,6 +181,16 @@ func init() {
 			Needs:       []string{"installation"},
 			Run: installationCheck(func(i *Installation) (string, bool) {
 				return "networkPolicy.ingressFrom is empty", i.NetworkPolicyOpen
+			}),
+		},
+		Check{
+			ID: "inst-grouproles-no-policy", Category: "This installation", Severity: Medium,
+			Title:       "Group rights are on without the admission policy that limits Vinaire's delete right",
+			Description: "groupRoles is on, so Vinaire's own ServiceAccount may delete RoleBindings and ClusterRoleBindings. Kubernetes RBAC cannot limit delete to the objects Vinaire made, so only Vinaire's code does: if Vinaire were compromised it could remove any binding in the cluster (system controllers, administrators). Creating bindings is already limited to the reader and viewer roles.",
+			Remediation: "Use a cluster with Kubernetes 1.30+ and leave groupRoles.admissionPolicy on auto (or true), so the chart installs the ValidatingAdmissionPolicy; or enforce the same rule with Kyverno or Gatekeeper (only bindings named vinaire-gr-* with the label app.kubernetes.io/managed-by=vinaire) and set groupRoles.admissionPolicy to false.",
+			Needs:       []string{"installation", "installation-chart"},
+			Run: installationCheck(func(i *Installation) (string, bool) {
+				return "groupRoles.enabled without an admission policy", i.GroupRolesNoPolicy
 			}),
 		},
 		Check{

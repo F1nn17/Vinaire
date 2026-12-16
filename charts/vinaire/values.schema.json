@@ -176,7 +176,8 @@
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },
-        "claim": { "type": "string", "pattern": "^[A-Za-z0-9._:/-]{0,64}$" }
+        "claim": { "type": "string", "pattern": "^[A-Za-z0-9._:/-]{0,64}$" },
+        "admissionPolicy": { "enum": ["auto", true, false] }
       }
     },
     "frontendURL": { "type": "string" },

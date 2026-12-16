@@ -136,6 +136,12 @@ Things to know:
   never mapped from a group: bind those per person on the Access control page or with `kubectl`.
 - **Who can grant rights now.** Whoever can change group membership at the provider can give a person `reader` or `viewer` in the namespaces the rules name
   — and only those. That is the cost of this mechanism; restrict who administers groups at the provider, and prefer namespace rules to cluster-wide ones.
+- **What limits Vinaire's own delete right.** Kubernetes RBAC cannot restrict `delete` to objects with a label or a name prefix, so Vinaire's identity
+  may delete *any* binding as far as RBAC goes (creating is bounded by the escalation check). On Kubernetes 1.30+ the chart therefore also installs a
+  `ValidatingAdmissionPolicy` (`groupRoles.admissionPolicy: auto`) that lets that one ServiceAccount create or delete only bindings named `vinaire-gr-*`
+  that carry `app.kubernetes.io/managed-by=vinaire` and `vinaire.io/group-role-for`. On an older cluster, or with `admissionPolicy: false`, the guard is
+  Vinaire's code alone and Settings → Security warns (`inst-grouproles-no-policy`): enforce the same rule with Kyverno or Gatekeeper, or accept that a
+  compromised Vinaire could remove any binding in that cluster. `admissionPolicy: true` makes the install fail where the API is missing.
 - Switching `groupRoles.enabled` off stops new changes; it does not remove bindings already made (list them with
   `kubectl get clusterrolebindings,rolebindings -A -l vinaire.io/group-role-for`).
 - Groups are not mapped in `apiserver` identity mode — there mechanism 1 applies.
