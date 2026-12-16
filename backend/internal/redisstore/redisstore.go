@@ -23,6 +23,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -106,11 +107,158 @@ func (o *Options) Validate() error {
 	return nil
 }
 
-// Backend implements authn.KV (and authn.SizedKV) over one Redis hash.
+// Backend implements authn.KV (and authn.SizedKV, authn.BudgetedKV) over one Redis hash.
+//
+// Next to the hash it keeps three small keys (Roadmap Phase 129, audit VNR-18): <hash>:bytes (the size of all fields: key + value),
+// <hash>:count (how many session fields, "s-…") and <hash>:ver (bumped by every write). They let a login or a renewal be decided in
+// one Lua script without reading the whole hash, and let Snapshot skip the read when nothing changed. They are a cache of what the
+// hash holds, never the truth: every exact (slow) write rewrites them from what it read, a missing <hash>:ver makes the next call
+// rebuild them, and a script that finds no room hands the decision to the exact path.
 type Backend struct {
 	c           redis.UniversalClient
 	hash        string
 	maxSessions int
+
+	mu       sync.Mutex
+	cacheVer string
+	cache    map[string][]byte
+}
+
+func (b *Backend) bytesKey() string { return b.hash + ":bytes" }
+func (b *Backend) countKey() string { return b.hash + ":count" }
+func (b *Backend) verKey() string   { return b.hash + ":ver" }
+func (b *Backend) keys() []string   { return []string{b.hash, b.bytesKey(), b.countKey(), b.verKey()} }
+
+// Result codes of the scripts.
+const (
+	codeOK       = 0
+	codeNoRoom   = 1 // the session count is reached
+	codeNoBytes  = 2 // the byte budget is reached
+	codeAbsent   = 3 // the field is not there
+	codeNotTaken = 1 // Claim: someone else holds an unexpired lease
+	codeNoState  = 9 // the counters do not exist yet: rebuild them
+)
+
+// write puts ARGV[1]=field, ARGV[2]=value. mode: "insert" (count and bytes checked), "replace" (only if present; bytes checked),
+// "put" (no limits). All three keep bytes/count/ver in step with the hash.
+var writeScript = redis.NewScript(`
+if redis.call('EXISTS', KEYS[4]) == 0 then return 9 end
+local f, v, mode = ARGV[1], ARGV[2], ARGV[3]
+local isS = string.sub(f, 1, 2) == 's-'
+local old = redis.call('HGET', KEYS[1], f)
+if mode == 'replace' and not old then return 3 end
+local delta = #f + #v
+if old then delta = delta - (#f + #old) end
+if mode ~= 'put' then
+  local b = tonumber(redis.call('GET', KEYS[2]) or '0')
+  local n = tonumber(redis.call('GET', KEYS[3]) or '0')
+  if mode == 'insert' and isS and not old and n >= tonumber(ARGV[4]) then return 1 end
+  if delta > 0 and b + delta > tonumber(ARGV[5]) then return 2 end
+end
+redis.call('HSET', KEYS[1], f, v)
+redis.call('INCRBY', KEYS[2], delta)
+if isS and not old then redis.call('INCR', KEYS[3]) end
+redis.call('INCR', KEYS[4])
+return 0
+`)
+
+var removeScript = redis.NewScript(`
+if redis.call('EXISTS', KEYS[4]) == 0 then return 9 end
+local f = ARGV[1]
+local old = redis.call('HGET', KEYS[1], f)
+if not old then return 0 end
+redis.call('HDEL', KEYS[1], f)
+redis.call('INCRBY', KEYS[2], -(#f + #old))
+if string.sub(f, 1, 2) == 's-' then redis.call('INCRBY', KEYS[3], -1) end
+redis.call('INCR', KEYS[4])
+return 0
+`)
+
+// claim: ARGV = field, holder, now (unix seconds), until (unix seconds). Same rule as parseLease: "holder|until".
+var claimScript = redis.NewScript(`
+if redis.call('EXISTS', KEYS[4]) == 0 then return 9 end
+local f, holder = ARGV[1], ARGV[2]
+local old = redis.call('HGET', KEYS[1], f)
+if old then
+  local h, e = string.match(old, '^([^|]+)%|(%-?%d+)$')
+  if h and h ~= holder and tonumber(e) > tonumber(ARGV[3]) then return 1 end
+end
+local v = holder .. '|' .. ARGV[4]
+local delta = #f + #v
+if old then delta = delta - (#f + #old) end
+redis.call('HSET', KEYS[1], f, v)
+redis.call('INCRBY', KEYS[2], delta)
+redis.call('INCR', KEYS[4])
+return 0
+`)
+
+// release: ARGV = field, holder.
+var releaseScript = redis.NewScript(`
+if redis.call('EXISTS', KEYS[4]) == 0 then return 9 end
+local f = ARGV[1]
+local old = redis.call('HGET', KEYS[1], f)
+if not old then return 0 end
+local h = string.match(old, '^([^|]+)%|(%-?%d+)$')
+if h ~= ARGV[2] then return 0 end
+redis.call('HDEL', KEYS[1], f)
+redis.call('INCRBY', KEYS[2], -(#f + #old))
+redis.call('INCR', KEYS[4])
+return 0
+`)
+
+// rebuild recomputes bytes and count from the hash, atomically (it runs once, when the counters are missing).
+var rebuildScript = redis.NewScript(`
+local all = redis.call('HGETALL', KEYS[1])
+local b, n = 0, 0
+for i = 1, #all, 2 do
+  b = b + #all[i] + #all[i + 1]
+  if string.sub(all[i], 1, 2) == 's-' then n = n + 1 end
+end
+redis.call('SET', KEYS[2], b)
+redis.call('SET', KEYS[3], n)
+redis.call('INCR', KEYS[4])
+return 0
+`)
+
+// run evaluates a script; if the counters do not exist yet it rebuilds them once and tries again.
+func (b *Backend) run(ctx context.Context, s *redis.Script, args ...any) (int64, error) {
+	for i := 0; i < 2; i++ {
+		n, err := s.Run(ctx, b.c, b.keys(), args...).Int64()
+		if err != nil {
+			return 0, fmt.Errorf("redis: %w", err)
+		}
+		if n != codeNoState {
+			return n, nil
+		}
+		if err := rebuildScript.Run(ctx, b.c, b.keys()).Err(); err != nil {
+			return 0, fmt.Errorf("redis: %w", err)
+		}
+	}
+	return 0, errors.New("redis: could not set up the session counters")
+}
+
+// TryInsert is authn.BudgetedKV: the session is added if the counters show room. ok=false: decide it the exact way.
+func (b *Backend) TryInsert(ctx context.Context, key string, sealed []byte, maxSessions, maxBytes int) (bool, error) {
+	n, err := b.run(ctx, writeScript, key, sealed, "insert", maxSessions, maxBytes)
+	if err != nil {
+		return false, err
+	}
+	return n == codeOK, nil
+}
+
+// TryReplace is authn.BudgetedKV: a renewal. present=false with ok=true means the session is gone (revoked or expired away).
+func (b *Backend) TryReplace(ctx context.Context, key string, sealed []byte, maxBytes int) (present, ok bool, err error) {
+	n, err := b.run(ctx, writeScript, key, sealed, "replace", 0, maxBytes)
+	if err != nil {
+		return false, false, err
+	}
+	switch n {
+	case codeOK:
+		return true, true, nil
+	case codeAbsent:
+		return false, true, nil
+	}
+	return false, false, nil
 }
 
 // Connect validates the options, connects and pings: a Redis that can't be reached or authenticated against is an error
@@ -138,6 +286,10 @@ func Connect(ctx context.Context, o Options) (*Backend, error) {
 		_ = b.Close()
 		return nil, fmt.Errorf("redis: %w", scrub(err, o.Password))
 	}
+	if err := b.ensureCounters(pctx); err != nil {
+		_ = b.Close()
+		return nil, fmt.Errorf("redis: %w", scrub(err, o.Password))
+	}
 	return b, nil
 }
 
@@ -147,6 +299,18 @@ func New(c redis.UniversalClient, prefix string, maxSessions int) *Backend {
 		maxSessions = DefaultMaxSessions
 	}
 	return &Backend{c: c, hash: prefix + ":sessions", maxSessions: maxSessions}
+}
+
+// ensureCounters builds the counters if they are missing (a first start, or a Redis written by an earlier Vinaire).
+func (b *Backend) ensureCounters(ctx context.Context) error {
+	n, err := b.c.Exists(ctx, b.verKey()).Result()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return rebuildScript.Run(ctx, b.c, b.keys()).Err()
+	}
+	return nil
 }
 
 // Close releases the connections.
@@ -195,27 +359,63 @@ func toMap(m map[string]string) map[string][]byte {
 	return out
 }
 
-// Snapshot returns every field of the hash.
+// Snapshot returns every field of the hash. Every write bumps <hash>:ver, so when it is what it was at the last read the
+// hash is not read again (every replica asks every few seconds; most of the time nothing changed). The version and the hash
+// are read in one transaction, so a cached version never belongs to older data than the one it is kept with.
 func (b *Backend) Snapshot(ctx context.Context) (map[string][]byte, error) {
-	m, err := b.c.HGetAll(ctx, b.hash).Result()
+	ver, err := b.c.Get(ctx, b.verKey()).Result()
+	if errors.Is(err, redis.Nil) {
+		if err := b.ensureCounters(ctx); err != nil {
+			return nil, fmt.Errorf("redis: read sessions: %w", err)
+		}
+		ver, err = b.c.Get(ctx, b.verKey()).Result()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("redis: read sessions: %w", err)
 	}
-	return toMap(m), nil
+	b.mu.Lock()
+	if b.cache != nil && b.cacheVer == ver {
+		out := copyMap(b.cache)
+		b.mu.Unlock()
+		return out, nil
+	}
+	b.mu.Unlock()
+	var verCmd *redis.StringCmd
+	var allCmd *redis.MapStringStringCmd
+	if _, err := b.c.TxPipelined(ctx, func(p redis.Pipeliner) error {
+		verCmd = p.Get(ctx, b.verKey())
+		allCmd = p.HGetAll(ctx, b.hash)
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("redis: read sessions: %w", err)
+	}
+	all := toMap(allCmd.Val())
+	b.mu.Lock()
+	b.cacheVer, b.cache = verCmd.Val(), all
+	b.mu.Unlock()
+	return copyMap(all), nil
 }
 
-// Put sets one field.
+func copyMap(m map[string][]byte) map[string][]byte {
+	out := make(map[string][]byte, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+// Put sets one field (no limit is checked here; the counters follow).
 func (b *Backend) Put(ctx context.Context, key string, sealed []byte) error {
-	if err := b.c.HSet(ctx, b.hash, key, sealed).Err(); err != nil {
-		return fmt.Errorf("redis: write session: %w", err)
+	if _, err := b.run(ctx, writeScript, key, sealed, "put", 0, 0); err != nil {
+		return fmt.Errorf("write session: %w", err)
 	}
 	return nil
 }
 
 // Remove deletes one field; one that isn't there is not an error.
 func (b *Backend) Remove(ctx context.Context, key string) error {
-	if err := b.c.HDel(ctx, b.hash, key).Err(); err != nil {
-		return fmt.Errorf("redis: remove session: %w", err)
+	if _, err := b.run(ctx, removeScript, key); err != nil {
+		return fmt.Errorf("remove session: %w", err)
 	}
 	return nil
 }
@@ -238,8 +438,26 @@ func (b *Backend) guarded(ctx context.Context, key string, fn func(cur map[strin
 			if !write {
 				return nil
 			}
+			// The exact path read everything, so it also puts the counters right (they are set, not adjusted).
+			size, count := 0, 0
+			for k, v := range m {
+				if k == key {
+					continue
+				}
+				size += len(k) + len(v)
+				if strings.HasPrefix(k, "s-") {
+					count++
+				}
+			}
+			size += len(key) + len(val)
+			if strings.HasPrefix(key, "s-") {
+				count++
+			}
 			_, err = tx.TxPipelined(ctx, func(p redis.Pipeliner) error {
 				p.HSet(ctx, b.hash, key, val)
+				p.Set(ctx, b.bytesKey(), size, 0)
+				p.Set(ctx, b.countKey(), count, 0)
+				p.Incr(ctx, b.verKey())
 				return nil
 			})
 			if err == nil {
@@ -306,49 +524,16 @@ func parseLease(v []byte) (holder string, until time.Time) {
 
 // Claim takes the lease key for holder until ttl has passed; false when someone else's unexpired lease is there.
 func (b *Backend) Claim(ctx context.Context, key, holder string, ttl time.Duration) (bool, error) {
-	taken := false
-	_, err := b.guarded(ctx, key, func(cur map[string][]byte) ([]byte, bool, error) {
-		if h, until := parseLease(cur[key]); h != "" && h != holder && until.After(time.Now()) {
-			taken = false
-			return nil, false, nil
-		}
-		taken = true
-		return []byte(fmt.Sprintf("%s|%d", holder, time.Now().Add(ttl).Unix())), true, nil
-	})
+	now := time.Now()
+	n, err := b.run(ctx, claimScript, key, holder, now.Unix(), now.Add(ttl).Unix())
 	if err != nil {
 		return false, err
 	}
-	return taken, nil
+	return n == codeOK, nil
 }
 
 // Release gives a lease back, only if holder still holds it.
 func (b *Backend) Release(ctx context.Context, key, holder string) error {
-	for i := 0; i < txAttempts; i++ {
-		err := b.c.Watch(ctx, func(tx *redis.Tx) error {
-			v, err := tx.HGet(ctx, b.hash, key).Result()
-			if errors.Is(err, redis.Nil) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			if h, _ := parseLease([]byte(v)); h != holder {
-				return nil
-			}
-			_, err = tx.TxPipelined(ctx, func(p redis.Pipeliner) error {
-				p.HDel(ctx, b.hash, key)
-				return nil
-			})
-			return err
-		}, b.hash)
-		switch {
-		case err == nil:
-			return nil
-		case errors.Is(err, redis.TxFailedErr):
-			continue
-		default:
-			return fmt.Errorf("redis: %w", err)
-		}
-	}
-	return nil // it lapses by itself
+	_, err := b.run(ctx, releaseScript, key, holder)
+	return err
 }

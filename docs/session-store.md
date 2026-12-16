@@ -58,14 +58,24 @@ Rules the chart and the binary keep:
 
 ## What it costs, and the limits
 
-- Every replica reads the whole hash every few seconds, so a session is a few KiB each replica reads and keeps in memory;
-  5000 sessions are a few tens of MiB per replica. That is why the limit is a setting and not unbounded.
+- A login or a renewal does **not** read the sessions: one Lua script checks the count and the byte budget against two counters kept
+  next to the hash (`<prefix>:sessions:count`, `:bytes`) and writes, in one round trip, whatever the number of sessions. The counters are
+  a cache of what the hash holds: when they say "full" the exact path reads the hash and counts only live sessions (so expired ones the
+  janitor has not removed yet never refuse a login), and that path also puts the counters right; a missing counter is rebuilt from the hash.
+  A Vinaire older than this release that still runs during a rolling upgrade writes without the counters, which can only make them
+  wrong for a while — never a stored session beyond the limit that matters, because the exact path decides at the limit.
+- Every replica asks for the version of the hash (`:ver`, bumped by every write) every few seconds and reads the hash only when it
+  moved; a session is a few KiB each replica keeps in memory, so 5000 sessions are a few tens of MiB per replica. That is why the limit
+  is a setting and not unbounded. The version is read together with the hash in one transaction.
+- Measured on a laptop against a local Redis 7 (`TestRealRedisTwoThousandSessionsLoginAndRenewUnderLoad`): 2000 logins and 2000
+  renewals by 50 parallel clients took about 0.7 s and none was refused; the earlier read-everything-under-WATCH code refused almost all
+  of them with "the sessions kept changing" at the same load. A real network and a real Redis will be slower — measure yours.
 - Redis is a single point for sign-in: while it is down nobody new can sign in and `/readyz` is 503. Run it with persistence and
   a replica and a failover (Sentinel, your Redis chart's replication) if sign-in matters. A Redis that **loses** its data signs everyone out — their
   cookies are refused, never admitted — and they sign in again.
 - Vinaire talks to one Redis node (a Sentinel or Cluster address is not followed). Point it at the primary's Service.
-- Not measured: a Redis under thousands of simultaneous logins over a slow link; `scripts/chaos-redis.sh` drills the behaviour with two
-  pods and 250 sessions, not the load.
+- Not measured: a Redis over a slow link; `scripts/chaos-redis.sh` drills the behaviour with two pods and `SESSIONS` (250 by default;
+  set it higher to try more) logins, not the load. The scripts need Redis 2.6+ and one node (they touch several keys at once).
 
 Drill: `scripts/chaos-redis.sh` installs a TLS-only, password-protected Redis and two replicas into a scratch namespace and checks
 the properties above (login on one pod, accepted by the other; nothing readable in Redis; more sessions than a Secret holds; a pod

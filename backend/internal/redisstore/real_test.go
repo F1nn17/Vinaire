@@ -23,7 +23,7 @@ func realBackend(t *testing.T) *Backend {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		b.c.Del(context.Background(), b.hash)
+		b.c.Del(context.Background(), b.hash, b.bytesKey(), b.countKey(), b.verKey())
 		_ = b.Close()
 	})
 	return b

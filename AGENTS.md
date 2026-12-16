@@ -413,7 +413,10 @@ flow.
 - A Redis for the shared sessions (Roadmap Phase 125, `internal/redisstore`, chart `sessions.redis`) is Vinaire's **own** state again, written by Vinaire
   with its own connection, **never a browsed cluster**: `SESSION_STORE=redis` keeps the same sealed session blobs as the Secret mode, in one hash
   `<prefix>:sessions`, through the same `authn.KV` (a new KV must give `PutGuarded`/`ReplaceGuarded`/`Claim` the same version-checked meaning; here
-  WATCH/MULTI/EXEC). Rules to keep: the Redis comes **only from the operator's configuration** (`REDIS_*`, never a request); the password only from a
+  WATCH/MULTI/EXEC for the exact path and Lua scripts for the fast one). **Phase 129 (audit VNR-18):** logins and renewals go through `authn.BudgetedKV`
+  (`TryInsert`/`TryReplace`: one script, counters `<hash>:count`/`:bytes`, version `:ver`) and Snapshot reads the hash only when `:ver` moved; the counters
+  are a cache — when they say "full" the exact path (reads everything, counts live sessions only) decides and rewrites them, so **every write path must keep
+  the three keys in step** (a new write goes through a script or through `guarded`, never a bare `HSET`). Rules to keep: the Redis comes **only from the operator's configuration** (`REDIS_*`, never a request); the password only from a
   Secret, wrapped in `redisstore.Secret` and scrubbed from errors; **TLS on unless `REDIS_ALLOW_INSECURE=true`, and verification is never skipped**
   (no `InsecureSkipVerify`; a private CA is `REDIS_TLS_CA_FILE`); values are sealed with the registry's key **before** they leave the process and the
   mode refuses to start without it; a Redis that can't be used at start stops Vinaire — **never a silent fall back** to memory or the Secret; the caps
