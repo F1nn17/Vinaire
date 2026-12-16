@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"math"
 	"strings"
 	"time"
 )
@@ -46,7 +47,11 @@ func (s *SharedStore) decodeBlock(v []byte, now time.Time) (time.Time, bool) {
 	if err != nil || len(plain) != 8 {
 		return time.Time{}, false
 	}
-	until := time.Unix(int64(binary.BigEndian.Uint64(plain)), 0)
+	raw := binary.BigEndian.Uint64(plain)
+	if raw > math.MaxInt64 {
+		return time.Time{}, false
+	}
+	until := time.Unix(int64(raw), 0) // #nosec G115 -- checked against MaxInt64 above
 	return until, until.After(now)
 }
 
