@@ -5,17 +5,72 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 
 	"golang.org/x/time/rate"
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 )
 
-// backchannelLimit caps how often anyone may ask this process to verify a logout token: the route is reached by the identity
-// provider without a session, so it is open to the network and every call costs a signature check.
+// The route is reached by the identity provider without a session, so it is open to the network and every call costs a signature
+// check. It is limited PER SOURCE ADDRESS (a flood from one address can't use up the allowance of the address the provider calls
+// from — the audit of 2026-12-16, finding B, found one shared bucket starving the real calls), with a much higher ceiling for the whole
+// process as a last resort against a flood from many addresses. The source is trustedproxy.Set.ClientIP: behind an ingress it is
+// the client only when that ingress is named in TRUSTED_PROXIES. The strongest control is still not to let anyone but the provider
+// reach the path (docs/sso.md).
+const (
+	backchannelPerSourceRate  = 20
+	backchannelPerSourceBurst = 40
+	backchannelGlobalRate     = 200
+	backchannelGlobalBurst    = 400
+	backchannelMaxSources     = 10000
+)
+
+type sourceLimiter struct {
+	mu      sync.Mutex
+	global  *rate.Limiter
+	sources map[string]*sourceBucket
+}
+
+type sourceBucket struct {
+	l    *rate.Limiter
+	last time.Time
+}
+
+func newSourceLimiter() *sourceLimiter {
+	return &sourceLimiter{global: rate.NewLimiter(backchannelGlobalRate, backchannelGlobalBurst), sources: map[string]*sourceBucket{}}
+}
+
+// allow takes one token from the source's bucket and one from the process's; a request refused by its own source's bucket does not
+// spend the shared allowance.
+func (s *sourceLimiter) allow(source string, now time.Time) bool {
+	s.mu.Lock()
+	b := s.sources[source]
+	if b == nil {
+		if len(s.sources) >= backchannelMaxSources {
+			for k, v := range s.sources {
+				if now.Sub(v.last) > time.Minute {
+					delete(s.sources, k)
+				}
+			}
+			if len(s.sources) >= backchannelMaxSources {
+				clear(s.sources) // bounded memory beats perfect accounting
+			}
+		}
+		b = &sourceBucket{l: rate.NewLimiter(backchannelPerSourceRate, backchannelPerSourceBurst)}
+		s.sources[source] = b
+	}
+	b.last = now
+	s.mu.Unlock()
+	if !b.l.AllowN(now, 1) {
+		return false
+	}
+	return s.global.AllowN(now, 1)
+}
+
 var (
 	backchannelLimitOnce sync.Once
-	backchannelLimiter   *rate.Limiter
+	backchannelLimiter   *sourceLimiter
 )
 
 // BackchannelLogout handles POST /api/v1/auth/oidc/backchannel-logout (Roadmap Phase 124): the identity provider tells Vinaire that a
@@ -23,10 +78,10 @@ var (
 // signed logout token (authn.Manager.BackchannelLogout). The answers are the specification's: 200 for success (also when the person
 // had no session here), 400 for a token that is not valid, 5xx when the sessions could not be ended — the provider retries on 5xx.
 func (h *Handler) BackchannelLogout(w http.ResponseWriter, r *http.Request) {
-	backchannelLimitOnce.Do(func() { backchannelLimiter = rate.NewLimiter(20, 40) })
+	backchannelLimitOnce.Do(func() { backchannelLimiter = newSourceLimiter() })
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
-	if !backchannelLimiter.Allow() {
+	if !backchannelLimiter.allow(h.TrustedProxies.ClientIP(r), time.Now()) {
 		w.Header().Set("Retry-After", "1")
 		respondError(w, http.StatusTooManyRequests, "too many logout requests")
 		return

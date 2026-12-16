@@ -251,3 +251,41 @@ func FuzzSidFromClaims(f *testing.F) {
 		}
 	})
 }
+
+// A flaky store: the first RevokeMatching fails, then it works.
+type flakyRevoker struct {
+	Store
+	fails int
+}
+
+func (f *flakyRevoker) RevokeMatching(m LogoutMatch) (int, error) {
+	if f.fails > 0 {
+		f.fails--
+		return 0, errors.New("the store is down")
+	}
+	return f.Store.(MatchRevoker).RevokeMatching(m)
+}
+
+// The provider retries a 5xx with the very same token (it carries the same jti). A failure of the store must not use the jti up:
+// the audit of 2026-12-16 (finding A) found the retry refused as "already used", leaving the person signed in.
+func TestARetryAfterAStoreFailureStillEndsTheSession(t *testing.T) {
+	m, p := logoutManager(t)
+	iss := p.srv.URL + "/realms/vinaire"
+	id := addSession(t, m, iss, "alice", "s1")
+	m.Sessions = &flakyRevoker{Store: m.Sessions, fails: 1}
+	raw := p.logoutToken("alice", "", nil)
+	if _, _, err := m.BackchannelLogout(context.Background(), raw); !errors.Is(err, ErrLogoutStore) {
+		t.Fatalf("the first attempt should report the store failure, got %v", err)
+	}
+	if !alive(m, id) {
+		t.Fatal("a failed logout ended the session anyway")
+	}
+	if _, n, err := m.BackchannelLogout(context.Background(), raw); err != nil || n != 1 || alive(m, id) {
+		t.Fatalf("the retry with the same token did not end the session: n=%d err=%v alive=%v", n, err, alive(m, id))
+	}
+	// and a success still uses the token up
+	id2 := addSession(t, m, iss, "alice", "s2")
+	if _, _, err := m.BackchannelLogout(context.Background(), raw); !errors.Is(err, ErrLogoutInvalid) || !alive(m, id2) {
+		t.Fatalf("a token that worked once worked again: %v", err)
+	}
+}

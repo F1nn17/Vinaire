@@ -23,15 +23,15 @@ import (
 )
 
 // DefaultUploadImage uploads a dump to S3 (the AWS CLI speaks to any S3-compatible store). It is
-// pinned; an operator may change it in the configuration.
-const DefaultUploadImage = "amazon/aws-cli:2.17.40"
+// pinned by tag AND digest (the audit of 2026-12-16: a tag can be moved); an operator may change it in the configuration.
+const DefaultUploadImage = "amazon/aws-cli:2.17.40@sha256:db8d39443ef512d4724becfac59ec9b7c4f8621e7b3c6200be56cd4fc2dc9570"
 
 var (
 	nameRe   = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 	bucketRe = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 	prefixRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*){0,5}$`)
 	regionRe = regexp.MustCompile(`^[a-z0-9-]{2,32}$`)
-	imageRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9./_-]{0,127}:[A-Za-z0-9._-]{1,64}$`)
+	imageRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9./_-]{0,127}:[A-Za-z0-9._-]{1,64}(@sha256:[a-f0-9]{64})?$`)
 )
 
 // S3Target is one place dumps may be uploaded to, named by the operator.

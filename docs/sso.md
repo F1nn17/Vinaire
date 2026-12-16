@@ -82,8 +82,40 @@ person signs out of Keycloak, is disabled, or has the session ended in the admin
 person's sessions on every replica within seconds; without it that happens at the next renewal (30 minutes by default).
 
 - Keycloak must be able to reach Vinaire's **public** address (through your ingress); an address that only works inside the cluster is not reachable from a Keycloak outside it.
+- **Let only Keycloak reach that path.** It needs no session, so anything that can reach it can send it junk; each source address has its own rate limit (so a flood from one address does not use up the allowance of the address Keycloak calls from — behind an ingress the source is the client only when the ingress is named in `trustedProxies`), and the whole process has a higher ceiling, but the real control is at the ingress: allow `/api/v1/auth/oidc/backchannel-logout` only from Keycloak's address (for ingress-nginx, a second Ingress for that one path with `nginx.ingress.kubernetes.io/whitelist-source-range: <Keycloak's address>/32`). Not verified against a real ingress controller here.
+- If the sessions' store is down when Keycloak calls, Vinaire answers 503 and Keycloak's retry with the same token is accepted (the token is used up only once the sessions are really ended).
 - Other providers: register the same URL as the client's back-channel logout URI and send `sid` in the logout token. Not verified against anything but Keycloak's behaviour as documented.
 - Sessions made before this feature carry no provider session id; a token naming a `sid` and a `sub` ends them by `sub`, a token naming only a `sid` leaves them to the next renewal.
+
+## Groups and rights
+
+Vinaire never turns a provider's groups into rights by its own authority (decision of 2026-10-24, [decisions.md](./decisions.md)): what a person
+may do is always decided by Kubernetes RBAC. How a group gets rights depends on the way people sign in.
+
+**1. The API server trusts the provider (section B, `authMode: oidc`).** This is how Headlamp works too: the ID token goes to the API server,
+which reads the groups itself (`--oidc-groups-claim=groups`, and `--oidc-groups-prefix=oidc:` so they cannot collide with built-in groups).
+Give the group rights with an ordinary binding, and everyone in the group has them the next time they sign in:
+
+```bash
+kubectl create clusterrolebinding platform-admins-view --clusterrole=view --group='oidc:platform-admins'
+# or one of the chart's roles, for example the read-only one:
+kubectl create clusterrolebinding platform-readers --clusterrole=<fullname>-reader --group='oidc:platform-readers'
+```
+
+**2. The API server cannot or will not trust the provider (section A, through Keycloak).** Vinaire hands each person a ServiceAccount token,
+and that token carries no groups, so a Keycloak group gives nothing by itself. Two ways:
+
+- Per person (the default): Settings → Access control (or `kubectl`) binds a role to that person's account `oidc-<name>` in the users'
+  namespace. Precise, audited, and the account is the only thing to delete to cut someone off.
+- For everyone who signs in: one binding to the group `system:serviceaccounts:<users-namespace>` (the chart's `<fullname>-users`
+  by default) gives the role to **every** person Vinaire has ever provisioned, not to a Keycloak group. Use it only for a role everyone may have
+  (for example the read-only one).
+
+If a customer needs "this Keycloak group gets that role automatically" **and** cannot let the API server trust Keycloak, that is a new decision
+for the owner, not a setting: Vinaire would then grant rights on its own authority. Not built.
+
+Not verified here: step 1 against a live API server and provider (see below, the positive path of step 3 in section B is not verified either);
+the per-namespace group binding of way 2 on a running cluster.
 
 ## What was verified, and what was not
 

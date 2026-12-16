@@ -3,6 +3,7 @@ package backup
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -159,8 +160,16 @@ func TestConfigRefusesUnsafeTargets(t *testing.T) {
 			t.Errorf("should be refused: %s", bad)
 		}
 	}
-	if !strings.Contains(DefaultUploadImage, ":") {
-		t.Error("the upload image must be pinned")
+	if !regexp.MustCompile(`:[A-Za-z0-9._-]+@sha256:[a-f0-9]{64}$`).MatchString(DefaultUploadImage) {
+		t.Error("the upload image must be pinned by tag and digest")
+	}
+	if !imageRe.MatchString(DefaultUploadImage) {
+		t.Error("the default upload image does not pass the validation an operator's own image goes through")
+	}
+	for _, bad := range []string{"x/y:1@sha256:abc", "x/y:1@md5:" + strings.Repeat("a", 32), "x/y@sha256:" + strings.Repeat("a", 64)} {
+		if imageRe.MatchString(bad) {
+			t.Errorf("accepted %q", bad)
+		}
 	}
 }
 
