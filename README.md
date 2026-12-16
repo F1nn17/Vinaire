@@ -458,6 +458,9 @@ GitOps poller, sets client-IP affinity on the Service and adds a PodDisruptionBu
 `rbac.clusterManagement.create: true` and an encryption key (`CLUSTER_STORE_KEY`, or the managed
 `vinaire-clusters-key`). Settings → Sign-in lists the signed-in sessions and can end them.
 
+A Secret holds about 200 sessions. For more people, `sessions.store: redis` keeps the sessions — still sealed — in a Redis you run
+(`sessions.redis.addr`, the password from a Secret, TLS by default): see [docs/session-store.md](./docs/session-store.md).
+
 A replica that cannot reach the Kubernetes API keeps admitting the sessions it last saw, so a session revoked meanwhile on
 another replica is honoured there until the API is back. Where a revoke must hold even through an outage, set
 `sessions.staleLimit` (for example `1m`): past it that replica refuses every session until it can read the Secret again

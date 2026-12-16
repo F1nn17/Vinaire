@@ -397,6 +397,15 @@ flow.
   verified token names them, and writes nothing else. `Session.Sid` is stored with the session. The Keycloak setup sets the client's
   `backchannel.logout.url` only when asked (`backchannelLogout`). Login blocks are shared through `b-<hash>` keys of the sessions Secret:
   hashes only, capped, never every failure (a write per failure would be a flood), and an unreachable Secret must change nothing.
+- A Redis for the shared sessions (Roadmap Phase 125, `internal/redisstore`, chart `sessions.redis`) is Vinaire's **own** state again, written by Vinaire
+  with its own connection, **never a browsed cluster**: `SESSION_STORE=redis` keeps the same sealed session blobs as the Secret mode, in one hash
+  `<prefix>:sessions`, through the same `authn.KV` (a new KV must give `PutGuarded`/`ReplaceGuarded`/`Claim` the same version-checked meaning; here
+  WATCH/MULTI/EXEC). Rules to keep: the Redis comes **only from the operator's configuration** (`REDIS_*`, never a request); the password only from a
+  Secret, wrapped in `redisstore.Secret` and scrubbed from errors; **TLS on unless `REDIS_ALLOW_INSECURE=true`, and verification is never skipped**
+  (no `InsecureSkipVerify`; a private CA is `REDIS_TLS_CA_FILE`); values are sealed with the registry's key **before** they leave the process and the
+  mode refuses to start without it; a Redis that can't be used at start stops Vinaire — **never a silent fall back** to memory or the Secret; the caps
+  (`REDIS_MAX_SESSIONS`, default 5000, at most 50000, and a byte budget in proportion) are checked inside the guarded write. Audited as the sessions
+  already are (`session-revoke`); nothing new is written to a cluster.
 - "Update the look of the sign-in page" (Roadmap Phase 99, `internal/keycloak/theme.go`, `app/(shell)/settings/KeycloakLook.tsx`) adds
   one Keycloak admin call and one read, both about the **saved** realm — a request never names a Keycloak or a realm:
   `GET /api/v1/auth/keycloak/theme-check` (right `get` on `auth.vinaire.io`) loads the realm's public sign-in page through the guarded

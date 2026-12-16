@@ -69,6 +69,13 @@ spec:
         - {port: 80, protocol: TCP}
     {{- end }}
     {{- end }}
+    {{- if and (eq (include "vinaire.sessionStore" .) "redis") ((.Values.sessions.redis).egress).to }}
+    # Roadmap Phase 125: the sessions' Redis, only the peers named under sessions.redis.egress.to, only its port.
+    - to:
+        {{- toYaml .Values.sessions.redis.egress.to | nindent 8 }}
+      ports:
+        - {port: {{ int (.Values.sessions.redis.egress.port | default 6379) }}, protocol: TCP}
+    {{- end }}
     {{- with .Values.networkPolicy.extraEgress }}
     {{- toYaml . | nindent 4 }}
     {{- end }}

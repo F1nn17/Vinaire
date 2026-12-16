@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -132,9 +133,27 @@ type Config struct {
 	// signed in through Keycloak lives before it is renewed (Roadmap Phase 84). Empty: 30m; kept between 10m and 2h.
 	SessionTokenTTL time.Duration
 	// SessionStore (SESSION_STORE): "memory" (default; sessions live in this process and
-	// are lost on a restart) or "secret" (sealed, in a Secret of Vinaire's own namespace,
-	// shared by every replica and surviving restarts — Roadmap Phase 48; in-cluster only).
+	// are lost on a restart), "secret" (sealed, in a Secret of Vinaire's own namespace,
+	// shared by every replica and surviving restarts — Roadmap Phase 48; in-cluster only; about 200 sessions) or "redis"
+	// (sealed, in a Redis the operator names — Roadmap Phase 125; thousands of sessions).
 	SessionStore string
+	// The Redis of SESSION_STORE=redis (Roadmap Phase 125). Only the operator sets them; a request never names a Redis.
+	// RedisAddr host:port; RedisUsername/RedisPassword the ACL login (the password comes from a Secret in the chart);
+	// RedisDB; RedisKeyPrefix names the hash; RedisAllowInsecure (REDIS_ALLOW_INSECURE=true) turns TLS off — development
+	// only; RedisCAFile a PEM bundle for a private CA; RedisServerName the name the certificate is checked against;
+	// RedisMaxSessions how many sessions the store takes (default 5000).
+	RedisAddr          string
+	RedisUsername      string
+	RedisPassword      string
+	RedisDB            int
+	RedisKeyPrefix     string
+	RedisAllowInsecure bool
+	RedisCAFile        string
+	RedisServerName    string
+	RedisMaxSessions   int
+	// RedisConfigErr: REDIS_DB or REDIS_MAX_SESSIONS was not a number. main refuses to start on it (a typo must not
+	// quietly pick the default database).
+	RedisConfigErr string
 	// SessionStaleLimit (SESSION_STALE_LIMIT, a Go duration like 1m; Roadmap Phase 111): with SESSION_STORE=secret, how long a
 	// replica that can no longer read the sessions' Secret keeps admitting the sessions it last saw. Empty or 0: for as
 	// long as the outage lasts (availability first; a session revoked meanwhile on another replica is honoured here until
@@ -220,6 +239,21 @@ func Load() Config {
 	} else {
 		staleLimit = d
 	}
+	redisDB, redisMax, redisErr := 0, 0, ""
+	if v := strings.TrimSpace(os.Getenv("REDIS_DB")); v != "" {
+		if n, err := strconv.Atoi(v); err != nil {
+			redisErr = "REDIS_DB is not a number"
+		} else {
+			redisDB = n
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("REDIS_MAX_SESSIONS")); v != "" {
+		if n, err := strconv.Atoi(v); err != nil {
+			redisErr = "REDIS_MAX_SESSIONS is not a number"
+		} else {
+			redisMax = n
+		}
+	}
 	return Config{
 		Port:               getEnv(envPort, defaultPort),
 		KubeconfigPath:     os.Getenv(envKubeconfig),
@@ -248,6 +282,16 @@ func Load() Config {
 		SessionMaxTTL:            parseDuration(os.Getenv("SESSION_MAX_TTL")),
 		SessionTokenTTL:          parseDuration(os.Getenv("SESSION_TOKEN_TTL")),
 		SessionStore:             getEnv("SESSION_STORE", "memory"),
+		RedisAddr:                strings.TrimSpace(os.Getenv("REDIS_ADDR")),
+		RedisUsername:            strings.TrimSpace(os.Getenv("REDIS_USERNAME")),
+		RedisPassword:            os.Getenv("REDIS_PASSWORD"),
+		RedisKeyPrefix:           strings.TrimSpace(os.Getenv("REDIS_KEY_PREFIX")),
+		RedisAllowInsecure:       os.Getenv("REDIS_ALLOW_INSECURE") == "true",
+		RedisCAFile:              strings.TrimSpace(os.Getenv("REDIS_TLS_CA_FILE")),
+		RedisServerName:          strings.TrimSpace(os.Getenv("REDIS_TLS_SERVER_NAME")),
+		RedisDB:                  redisDB,
+		RedisMaxSessions:         redisMax,
+		RedisConfigErr:           redisErr,
 		SessionStaleLimit:        staleLimit,
 		SessionStaleLimitErr:     staleLimitErr,
 		TrustForwardedFor:        os.Getenv("TRUST_FORWARDED_FOR") == "true",

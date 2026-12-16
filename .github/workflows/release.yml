@@ -28,7 +28,7 @@ name: Release
 # emergency is handled by fixing main, not by bypassing the control. The freshly built image is also scanned with
 # Trivy before it is pushed.
 #
-# Full verification (Roadmap Phase 117, audit VAI-08): on a push to main the five expensive CI jobs are skipped (they run on
+# Full verification (Roadmap Phase 117, audit VAI-08): on a push to main the six expensive CI jobs are skipped (they run on
 # pull requests), so the push runs prove little about the merge commit itself. By default the gate therefore ALSO requires a
 # manual run of ci.yml for this exact commit (`gh workflow run ci.yml --ref main -f sha=<sha>`) whose job "Full verification
 # passed" succeeded (.github/scripts/verify-gate.sh). The `fullVerification` input can turn that off - an explicit, logged choice

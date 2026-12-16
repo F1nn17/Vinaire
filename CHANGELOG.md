@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Sessions in a Redis** (`sessions.store: redis`, `sessions.redis.*`): thousands of sessions instead of the Secret's two hundred or so, no Kubernetes API write per login. Still sealed with the registry's key, TLS by default and never unverified, the password from a Secret, a Redis that can't be used stops start-up instead of falling back; `/readyz` follows it. Vinaire does not install the Redis. See [docs/session-store.md](./docs/session-store.md); `scripts/chaos-redis.sh` and the new `ha-redis` CI job (part of full verification) drill it with two real pods, TLS and 250 sessions.
 - **Back-channel logout**: Keycloak tells Vinaire the moment a person signs out, is disabled or has the SSO session ended, and their sessions end on every replica (`POST /api/v1/auth/oidc/backchannel-logout`, a signed logout token). Optional in the Keycloak setup. See [docs/sso.md](./docs/sso.md).
 - **Login blocks are shared between replicas** (`SESSION_STORE=secret`): an address or token one replica blocks is blocked on all of them (hashes only, capped).
 - **Audit trail tamper evidence**: each audit record carries `seq`, `prev` and `hash` (a hash chain; HMAC with `AUDIT_CHAIN_KEY`). `GET /api/v1/audit/verify`, a "Verify integrity" button on the Audit page and the offline `vinaire-audit-verify` tool name the first record that was edited, removed or inserted. See [observability](./docs/observability.md).

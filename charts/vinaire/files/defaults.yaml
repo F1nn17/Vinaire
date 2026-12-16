@@ -37,6 +37,9 @@ keyProvider:
 #   secret — sealed in a Secret of this namespace, shared by every replica and
 #            surviving restarts (needs rbac.clusterManagement.create and an
 #            encryption key: CLUSTER_STORE_KEY or the managed vinaire-clusters-key).
+#   redis  — sealed in a Redis you run (see sessions.redis below): thousands of sessions instead of the
+#            Secret's two hundred or so, and no write to the Kubernetes API per login. Vinaire does not install the
+#            Redis; the Marketplace can (an image or a chart), or use one you already have. Roadmap Phase 125.
 #   auto   — memory for one replica, secret for more.
 # With more than one replica the chart also elects one leader (a Lease) for work that
 # must happen once (the GitOps poller), asks the Service for client-IP affinity (a
@@ -55,6 +58,30 @@ sessions:
   # refuse (5s, 0s, 1.5m) before the install touches the cluster. "0" or empty means no limit; give "0" as a string
   # (--set-string sessions.staleLimit=0 or staleLimit: "0" in a file).
   staleLimit: ""
+  # With store: redis (Roadmap Phase 125). The sessions are sealed with the same key as the registry before they reach the
+  # Redis (it never holds a readable token), so the key is still needed (CLUSTER_STORE_KEY or the managed vinaire-clusters-key).
+  # Speak TLS to it (tls: true, the default) — a session is a credential; tls: false is for a development Redis only and is
+  # logged as a warning at start. The password is read from a Secret you create, never from values:
+  #   kubectl -n <ns> create secret generic vinaire-redis --from-literal=password=<the password>
+  redis:
+    addr: ""                    # host:port, e.g. redis-master.redis.svc.cluster.local:6379 (required)
+    username: ""                # an ACL user; empty: the default user
+    passwordSecret:
+      name: ""                  # the Secret holding the password; empty: the Redis has none (not recommended)
+      key: password
+    db: 0
+    keyPrefix: ""               # names the hash ("<prefix>:sessions"); empty: vinaire. Lets several installs share one Redis
+    tls: true
+    caSecret:                   # a Secret with the PEM bundle of the CA that signed the Redis's certificate (a private CA)
+      name: ""
+      key: ca.crt
+    serverName: ""              # the name the certificate is checked against, when addr is an IP or an alias
+    maxSessions: 5000           # every replica reads all sessions every few seconds, so this is a cost as well as a limit (at most 50000)
+    # networkPolicy.enabled closes every egress that is not listed: name the Redis's pods (or its address) here, e.g.
+    #   to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: redis}}}]
+    egress:
+      to: []
+      port: 6379
 
 # The audit log (Roadmap Phase 76). By default it is written to an emptyDir: it survives a restart of
 # the container but not the pod being replaced, so ship the container's stdout to your log system too

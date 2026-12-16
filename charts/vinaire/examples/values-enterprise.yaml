@@ -30,6 +30,14 @@ affinity:
 sessions:
   store: secret
   staleLimit: 1m
+  # More than a few dozen people at a time (a Secret holds about 200 sessions)? Keep them, still sealed, in a Redis you run:
+  #   store: redis
+  #   redis:
+  #     addr: redis-master.redis.svc.cluster.local:6379
+  #     passwordSecret: {name: vinaire-redis, key: password}
+  #     caSecret: {name: vinaire-redis-ca, key: ca.crt}     # only for a private CA
+  #     egress: {to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: redis}}}], port: 6379}
+  # See docs/session-store.md.
 
 # The saved security settings (sign-in policy, Keycloak, GitOps) must reach every replica: one that cannot read or apply them for
 # two minutes leaves the Service (/readyz) and refuses new sign-ins until it can; existing sessions are not touched.

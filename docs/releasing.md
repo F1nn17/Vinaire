@@ -48,7 +48,7 @@ check fails it and you must fix `main` and run it again). There is no input to s
 `main` first. A tag pushed by hand is held to the same rules.
 
 **Full verification (the second half of the gate).** The push runs above prove little about the merge commit itself, because the
-five expensive CI jobs run on pull requests only. So, by default, the gate also requires a **manual run of `ci.yml` for exactly
+six expensive CI jobs run on pull requests only. So, by default, the gate also requires a **manual run of `ci.yml` for exactly
 this commit** (step 3): `.github/scripts/verify-gate.sh` finds it through the API by workflow and `head_sha`, takes the newest such
 run, and requires the run *and* its job **Full verification passed** to be `completed`/`success`. A run still going is waited for
 (up to 30 minutes); no run for this commit (a run for another commit never counts), a run that failed, was cancelled or skipped, a
