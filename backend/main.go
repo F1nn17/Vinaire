@@ -200,6 +200,14 @@ func main() {
 		AlertmanagerURL: cfg.AlertmanagerURL,
 	})
 	workloadsHandler.Audit = audit.NewLogger(cfg.AuditLogPath)
+	// AUDIT_CHAIN_KEY (optional, kept outside the audit volume) turns the audit hash chain into an HMAC (Roadmap Phase 123)
+	if k := os.Getenv("AUDIT_CHAIN_KEY"); k != "" {
+		if len(k) < 16 {
+			slog.Error("AUDIT_CHAIN_KEY is too short: use at least 16 characters (a random 32-byte value is best)")
+			os.Exit(1)
+		}
+		workloadsHandler.Audit.SetChainKey([]byte(k))
+	}
 	if clusterStoreOK {
 		workloadsHandler.ClusterStore = clusterStore
 	}

@@ -560,6 +560,7 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 - **A stream is bound to the registry entry it was opened on** (`internal/stream/guard.go` `streamCheck`; the entry comes from `clientsetAndEntryFor`/`restConfigFor`, never looked up again). A new long-lived stream uses it.
 - **Every Kubernetes client Vinaire builds for a cluster goes through `internal/kubeclient.Apply`** (client-go's 5 requests/s default made Vinaire a bottleneck; found by `cmd/vinaire-loadtest`). A new place that builds a `rest.Config` calls it.
 - **A span or a metric label never carries a URL, query, header, cookie, token or body** (`internal/tracing`): the matched route pattern only. Tracing stays off unless the operator turns it on.
+- **The audit file is a hash chain** (Roadmap Phase 123, `internal/audit/chain.go`): every record goes through `Logger.Write`, which numbers and chains it under one lock; a new audit sink must not write records around it. `Hash` stays the last field of `Entry`. `AUDIT_CHAIN_KEY` is never logged or returned.
 - Phases 0–100 of the roadmap live in `ROADMAP-archive.md`; "ROADMAP.md Phase N" with N ≤ 100 means that file.
 
 ## Documentation in every phase

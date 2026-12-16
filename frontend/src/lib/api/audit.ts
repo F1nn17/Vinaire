@@ -59,3 +59,28 @@ export function useAudit(f: AuditFilter, refreshMs: number) {
     },
   );
 }
+
+// The hash chain check (Roadmap Phase 123): GET /api/v1/audit/verify, about THIS replica's trail.
+export type AuditVerifyResult = {
+  valid: boolean;
+  records: number;
+  legacy: number;
+  firstSeq: number;
+  lastSeq: number;
+  keyed: boolean;
+  files: number;
+  break?: { file: string; line: number; seq?: number; reason: string };
+  note?: string;
+};
+
+export type AuditVerifyResponse = {
+  available: boolean;
+  result?: AuditVerifyResult;
+  replica?: string;
+  replicas?: number;
+  partial?: boolean;
+};
+
+export function verifyAudit(): Promise<AuditVerifyResponse> {
+  return apiFetch<AuditVerifyResponse>("/api/v1/audit/verify");
+}

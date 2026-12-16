@@ -37,6 +37,11 @@ jobs:
           . ../.github/tool-versions.env
           go install "golang.org/x/vuln/cmd/govulncheck@v${GOVULNCHECK_VERSION}"
           govulncheck ./...
+      # Roadmap Phase 123: every Go module in the binary and every production npm package must carry a
+      # permissive licence (scripts/license-report.py; the policy and its one exception are in docs/licenses.md).
+      - name: dependency licences
+        working-directory: .
+        run: python3 scripts/license-report.py
       # Medium and above only; every accepted finding carries a `#nosec <rule> -- <why>`
       # next to the code, so a new one has to be argued for in the diff.
       - name: gosec

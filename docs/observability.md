@@ -32,3 +32,15 @@ Every audited action is both written to the audit file and logged as a line `aud
 Example Fluent Bit filter: `[FILTER] Name grep  Match kube.*vinaire*  Regex log audited action`.
 
 Not verified: a specific SIEM product's ingestion; the shape of the lines is the contract.
+
+## Tamper evidence of the audit file
+
+Each record in the audit file carries `seq`, `prev` (the previous record's hash) and `hash`. Set `AUDIT_CHAIN_KEY` (at least 16 characters; chart: `extraEnv` with a `secretKeyRef`)
+to make the chain an HMAC: without the key nobody who can edit the file can recompute it. Without a key the chain still catches a careless edit, not a determined one.
+
+- In the UI: Audit → **Verify integrity**; the API is `GET /api/v1/audit/verify` (right `get` on `audit.vinaire.io`). It names the first record that does not fit.
+- Offline: `AUDIT_CHAIN_KEY=… vinaire-audit-verify audit.log.2.gz audit.log.1.gz audit.log` (oldest first; prints JSON; exit 0 only if the chain is intact).
+- Each replica has its own file and chain; records written before the feature are reported as *legacy* and are not failures.
+- Records cut off the very end of a file leave no trace in the file: the stdout line `audit chain seq=… hash=…` in your SIEM is how you notice.
+
+Not verified: behaviour with a key rotated mid-trail (a changed key makes older records unverifiable; keep the old key with the old files).
