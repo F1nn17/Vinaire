@@ -49,6 +49,11 @@ type Params struct {
 	// it out); if Keycloak doesn't list it, the step is skipped — never an error — and the realm is left alone.
 	LoginTheme bool
 
+	// BackchannelLogoutURL, when set, is stored on the client as its back-channel logout URL (Roadmap Phase 124): Keycloak then
+	// tells Vinaire the moment a person's SSO session ends, and Vinaire ends their sessions. The URL must be reachable from
+	// the Keycloak server (an address inside a cluster is not reachable from Keycloak outside it). Empty leaves the client alone.
+	BackchannelLogoutURL string
+
 	// An optional first user.
 	User      string
 	UserEmail string
@@ -96,7 +101,11 @@ func (p Params) Validate() error {
 	if p.AdminUser == "" || len(p.AdminUser) > 128 || !p.AdminPass.IsSet() {
 		return fmt.Errorf("%w: the administrator's user name and password are needed", ErrInvalid)
 	}
-	for field, v := range map[string]string{"redirect URL": p.RedirectURL, "origin": p.Origin} {
+	checked := map[string]string{"redirect URL": p.RedirectURL, "origin": p.Origin}
+	if p.BackchannelLogoutURL != "" {
+		checked["back-channel logout URL"] = p.BackchannelLogoutURL
+	}
+	for field, v := range checked {
 		ru, err := url.Parse(v)
 		if err != nil || (ru.Scheme != "https" && ru.Scheme != "http") || ru.Host == "" || ru.User != nil || ru.Fragment != "" || strings.ContainsAny(v, "*") {
 			return fmt.Errorf("%w: the %s must be a plain http(s) URL (no wildcard)", ErrInvalid, field)
@@ -180,6 +189,14 @@ func Setup(ctx context.Context, hc *http.Client, p Params) (Result, error) {
 			st = "updated"
 		}
 		res.Steps = append(res.Steps, Step{"Client " + p.ClientID, st})
+	}
+
+	if p.BackchannelLogoutURL != "" {
+		st, err := c.ensureBackchannelLogout(ctx, realmPath, id, p.BackchannelLogoutURL)
+		if err != nil {
+			return res, fmt.Errorf("set the back-channel logout URL: %w", err)
+		}
+		res.Steps = append(res.Steps, Step{"Back-channel logout", st})
 	}
 
 	if p.LoginTheme {
@@ -367,6 +384,35 @@ func (c *client) ensureRedirect(ctx context.Context, realmPath, id, redirect, or
 		return false, orStatus(err, status)
 	}
 	return true, nil
+}
+
+// ensureBackchannelLogout sets the client's back-channel logout URL and asks Keycloak to put the session id in the token
+// (sessions are then ended one by one, not every session of the person). Nothing else on the client is touched.
+func (c *client) ensureBackchannelLogout(ctx context.Context, realmPath, id, logoutURL string) (string, error) {
+	path := realmPath + "/clients/" + url.PathEscape(id)
+	status, _, body, err := c.doBody(ctx, http.MethodGet, path, nil)
+	if err != nil || status != http.StatusOK {
+		return "", orStatus(err, status)
+	}
+	var rep map[string]any
+	if err := json.Unmarshal(body, &rep); err != nil {
+		return "", err
+	}
+	attrs, _ := rep["attributes"].(map[string]any)
+	if attrs == nil {
+		attrs = map[string]any{}
+	}
+	if attrs["backchannel.logout.url"] == logoutURL && attrs["backchannel.logout.session.required"] == "true" {
+		return "reused", nil
+	}
+	attrs["backchannel.logout.url"] = logoutURL
+	attrs["backchannel.logout.session.required"] = "true"
+	rep["attributes"] = attrs
+	status, _, err = c.do(ctx, http.MethodPut, path, rep)
+	if err != nil || status != http.StatusNoContent {
+		return "", orStatus(err, status)
+	}
+	return "updated", nil
 }
 
 // LoginThemeName is the theme Vinaire hands out (frontend/src/lib/keycloakTheme.ts).

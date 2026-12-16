@@ -46,6 +46,8 @@ type loginLimiter struct {
 	okIP    map[string]*attempts // successful logins in the current window (fails is the count)
 	okToken map[string]*attempts
 	now     func() time.Time
+	// shared, when the sessions are shared between replicas, carries the blocks of every replica (sharedblocks.go).
+	shared BlockShare
 }
 
 func newLoginLimiter() *loginLimiter {
@@ -103,13 +105,24 @@ func (l *loginLimiter) pruneLocked(m map[string]*attempts) {
 // long to wait.
 func (l *loginLimiter) allowed(ip, tkey string) (bool, time.Duration) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	now := l.now()
 	var wait time.Duration
 	for _, a := range []*attempts{l.byIP[ip], l.byToken[tkey]} {
 		if a != nil && now.Before(a.blockedUntil) {
 			if d := a.blockedUntil.Sub(now); d > wait {
 				wait = d
+			}
+		}
+	}
+	shared := l.shared
+	l.mu.Unlock()
+	// the other replicas' blocks are read outside the lock: that read may be a call to the Secret
+	if shared != nil {
+		for _, k := range []string{"ip:" + ip, "tok:" + tkey} {
+			if until := shared.BlockedUntil(k); now.Before(until) {
+				if d := until.Sub(now); d > wait {
+					wait = d
+				}
 			}
 		}
 	}
@@ -120,7 +133,7 @@ func (l *loginLimiter) fail(ip, tkey string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	count := func(a *attempts, limit int) {
+	count := func(a *attempts, limit int, shareKey string) {
 		a.lastSeen = now
 		if now.Sub(a.windowStart) > failWindow {
 			a.fails, a.windowStart = 0, now
@@ -134,10 +147,14 @@ func (l *loginLimiter) fail(ip, tkey string) {
 			a.blockedUntil = now.Add(d)
 			a.blocks++
 			a.fails = 0
+			if l.shared != nil {
+				// off the request's path and outside the lock: a slow Secret must not slow a login down
+				go l.shared.ShareBlock(shareKey, a.blockedUntil)
+			}
 		}
 	}
-	count(l.get(l.byIP, ip), ipFailLimit)
-	count(l.get(l.byToken, tkey), tokenFailLimit)
+	count(l.get(l.byIP, ip), ipFailLimit, "ip:"+ip)
+	count(l.get(l.byToken, tkey), tokenFailLimit, "tok:"+tkey)
 }
 
 func (l *loginLimiter) success(ip, tkey string) {

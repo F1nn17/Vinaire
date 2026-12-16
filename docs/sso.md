@@ -74,6 +74,17 @@ Direct mode needs flags on the API server and an `https` issuer (step 3). Where 
 http — put a Keycloak in between (section A): it can take your company's SSO as an identity provider (OIDC, SAML, LDAP), and Vinaire hands each person a
 ServiceAccount token, so the cluster has nothing to trust. The price is that Keycloak groups do not become rights: bind roles per person.
 
+## Signing out at the provider ends the Vinaire session (back-channel logout)
+
+In the Keycloak setup (Settings → Sign-in) tick **End Vinaire sessions when the person signs out of Keycloak**. Setup then stores
+`https://<vinaire>/api/v1/auth/oidc/backchannel-logout` as the client's *Backchannel logout URL* with *session required*. From then on, when a
+person signs out of Keycloak, is disabled, or has the session ended in the admin console, Keycloak calls that address and Vinaire ends the
+person's sessions on every replica within seconds; without it that happens at the next renewal (30 minutes by default).
+
+- Keycloak must be able to reach Vinaire's **public** address (through your ingress); an address that only works inside the cluster is not reachable from a Keycloak outside it.
+- Other providers: register the same URL as the client's back-channel logout URI and send `sid` in the logout token. Not verified against anything but Keycloak's behaviour as documented.
+- Sessions made before this feature carry no provider session id; a token naming a `sid` and a `sub` ends them by `sub`, a token naming only a `sid` leaves them to the next renewal.
+
 ## What was verified, and what was not
 
 Checked on 2026-12-11 against **Dex v2.41.1** (one static user) with a Vinaire built from `main`, `AUTH_MODE=oidc`, the issuer on plain

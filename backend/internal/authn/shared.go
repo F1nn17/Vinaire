@@ -91,6 +91,7 @@ type storedSession struct {
 	TokenExpires int64  `json:"te,omitempty"`
 	Validated    int64  `json:"va,omitempty"`
 	Cluster      string `json:"c,omitempty"`
+	Sid          string `json:"sd,omitempty"`
 }
 
 // SharedStore implements Store on top of KV.
@@ -100,7 +101,8 @@ type SharedStore struct {
 	holder string // this process, for the renewal leases
 
 	mu       sync.Mutex
-	snap     map[string]*Session // by key
+	snap     map[string]*Session  // by key
+	blocks   map[string]time.Time // login blocks other replicas wrote (sharedblocks.go), by key
 	snapAt   time.Time
 	lastOK   time.Time // the last time the Secret was read successfully
 	failing  bool      // the last read failed: further reads happen in the background, never in a request
@@ -125,7 +127,7 @@ func (s *SharedStore) SetStaleLimit(d time.Duration) {
 
 // NewSharedStore builds the store; call StartJanitor to let it tidy up.
 func NewSharedStore(kv KV, sealer Sealer) *SharedStore {
-	return &SharedStore{kv: kv, sealer: sealer, snap: map[string]*Session{}, holder: NewSessionID()[:16]}
+	return &SharedStore{kv: kv, sealer: sealer, snap: map[string]*Session{}, blocks: map[string]time.Time{}, holder: NewSessionID()[:16]}
 }
 
 func storeKey(id string) string {
@@ -151,7 +153,7 @@ func (s *SharedStore) decode(sealed []byte, now time.Time) (*Session, bool) {
 		return nil, false
 	}
 	out := &Session{K8sToken: st.Token, Username: st.Username, KubernetesUser: st.K8sUser, ExpiresAt: exp,
-		RefreshToken: st.RefreshToken, Subject: st.Subject, Issuer: st.Issuer, Cluster: st.Cluster}
+		RefreshToken: st.RefreshToken, Subject: st.Subject, Issuer: st.Issuer, Cluster: st.Cluster, Sid: st.Sid}
 	if st.TokenExpires > 0 {
 		out.TokenExpiresAt = time.Unix(st.TokenExpires, 0)
 	}
@@ -215,7 +217,14 @@ func (s *SharedStore) load() {
 	}
 	now := time.Now()
 	next := make(map[string]*Session, len(raw))
+	nextBlocks := map[string]time.Time{}
 	for k, v := range raw {
+		if strings.HasPrefix(k, blockPrefix) {
+			if until, ok := s.decodeBlock(v, now); ok {
+				nextBlocks[k] = until
+			}
+			continue
+		}
 		if !strings.HasPrefix(k, "s-") {
 			continue
 		}
@@ -225,6 +234,7 @@ func (s *SharedStore) load() {
 	}
 	s.mu.Lock()
 	s.snap = next
+	s.blocks = nextBlocks
 	s.lastOK = now
 	s.failing = false
 	s.mu.Unlock()
@@ -267,7 +277,7 @@ func (s *SharedStore) lookup(key, id string) (*Session, bool) {
 
 func encodeSession(sess *Session) ([]byte, error) {
 	st := storedSession{Token: sess.K8sToken, Username: sess.Username, K8sUser: sess.KubernetesUser, Expires: sess.ExpiresAt.Unix(),
-		RefreshToken: sess.RefreshToken, Subject: sess.Subject, Issuer: sess.Issuer, Cluster: sess.Cluster}
+		RefreshToken: sess.RefreshToken, Subject: sess.Subject, Issuer: sess.Issuer, Cluster: sess.Cluster, Sid: sess.Sid}
 	if !sess.TokenExpiresAt.IsZero() {
 		st.TokenExpires = sess.TokenExpiresAt.Unix()
 	}
@@ -482,6 +492,12 @@ func (s *SharedStore) StartJanitor(ctx context.Context) {
 			}
 			now := time.Now()
 			for k, v := range raw {
+				if strings.HasPrefix(k, blockPrefix) {
+					if _, ok := s.decodeBlock(v, now); !ok {
+						_ = s.kv.Remove(c, k) // an expired block
+					}
+					continue
+				}
 				if !strings.HasPrefix(k, "s-") {
 					continue
 				}
@@ -523,4 +539,30 @@ func (s *SharedStore) AcquireRenewal(id string, ttl time.Duration) (release func
 func (s *SharedStore) Fresh(id string) (*Session, bool) {
 	s.refresh(0)
 	return s.lookup(storeKey(id), id)
+}
+
+// RevokeMatching ends, for every replica, the sessions a back-channel logout names. Like Revoke it reports success only for
+// deletions the shared Secret took; the first failure is returned with the count so far, and the provider is told to retry.
+func (s *SharedStore) RevokeMatching(m LogoutMatch) (int, error) {
+	s.refresh(0)
+	s.mu.Lock()
+	var keys []string
+	for k, v := range s.snap {
+		if m.matches(v) {
+			keys = append(keys, k)
+		}
+	}
+	s.mu.Unlock()
+	n := 0
+	for _, k := range keys {
+		if err := s.remove(k); err != nil {
+			slog.Warn("shared session store: couldn't end a session at back-channel logout", "error", err)
+			return n, ErrStoreUnavailable
+		}
+		s.mu.Lock()
+		delete(s.snap, k)
+		s.mu.Unlock()
+		n++
+	}
+	return n, nil
 }

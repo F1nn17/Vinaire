@@ -59,6 +59,7 @@ type Manager struct {
 	Mode           Mode
 	Sessions       Store
 	Hooks          Hooks              // optional observers (hooks.go); nil funcs are skipped
+	logouts        logoutSeen         // jtis of back-channel logout tokens already used (backchannel.go)
 	renewals       singleflight.Group // one renewal of a session at a time in this process (renew.go)
 	CookieSecure   bool
 	CookieSameSite http.SameSite
@@ -294,7 +295,15 @@ func (m *Manager) HandleConfig(w http.ResponseWriter, r *http.Request) {
 
 // UseStore replaces the (in-memory) session store — done once at start, before any
 // login, when the sessions are shared between replicas (Roadmap Phase 48).
-func (m *Manager) UseStore(st Store) { m.Sessions = st }
+func (m *Manager) UseStore(st Store) {
+	m.Sessions = st
+	// shared sessions: a login block one replica sets holds on all of them (sharedblocks.go)
+	if bs, ok := st.(BlockShare); ok {
+		m.limiter.mu.Lock()
+		m.limiter.shared = bs
+		m.limiter.mu.Unlock()
+	}
+}
 
 func (m *Manager) getOIDC() *oidcClient {
 	m.oidcMu.RLock()

@@ -85,13 +85,14 @@ func walk(t *testing.T) []route {
 // The only routes that answer without a session: they ARE the sign-in flow, plus the
 // liveness probe. Anything else must sit behind the session middleware.
 var publicRoutes = map[string]string{
-	"GET /healthz":                   "liveness probe",
-	"GET /readyz":                    "readiness probe (generic body, cached, no data)",
-	"GET /api/v1/auth/config":        "tells the login screen which methods are open",
-	"POST /api/v1/auth/login":        "pasted-token sign-in",
-	"POST /api/v1/auth/logout":       "ends the caller's own session",
-	"GET /api/v1/auth/oidc/login":    "starts Keycloak sign-in",
-	"GET /api/v1/auth/oidc/callback": "Keycloak sign-in return",
+	"GET /healthz":                              "liveness probe",
+	"GET /readyz":                               "readiness probe (generic body, cached, no data)",
+	"GET /api/v1/auth/config":                   "tells the login screen which methods are open",
+	"POST /api/v1/auth/login":                   "pasted-token sign-in",
+	"POST /api/v1/auth/logout":                  "ends the caller's own session",
+	"GET /api/v1/auth/oidc/login":               "starts Keycloak sign-in",
+	"GET /api/v1/auth/oidc/callback":            "Keycloak sign-in return",
+	"POST /api/v1/auth/oidc/backchannel-logout": "the identity provider ends a person's sessions; authenticated by its signed logout token, capped by its own limiter",
 }
 
 func TestEveryRouteNeedsASessionExceptTheSignInFlow(t *testing.T) {
@@ -136,6 +137,7 @@ func TestEveryRouteNeedsASessionExceptTheSignInFlow(t *testing.T) {
 var unlimitedWrites = map[string]string{
 	"POST /api/v1/auth/login":                         "sign-in has its own throttle (per address and per token)",
 	"POST /api/v1/auth/logout":                        "ends the caller's own session",
+	"POST /api/v1/auth/oidc/backchannel-logout":       "called by the identity provider, not a person; authenticated by the signed logout token, with its own limiter (backchannel.go)",
 	"POST /api/v1/resources/dry-run":                  "persists nothing; iterating on a manifest must not burn the write budget",
 	"POST /api/v1/rbac/check":                         "a read (SubjectAccessReview), POST only for the body",
 	"POST /api/v1/clusters/import-kubeconfig/preview": "a read: describes a pasted kubeconfig without keeping it",

@@ -79,6 +79,8 @@ func newRouter(d routerDeps) *chi.Mux {
 	r.Post("/api/v1/auth/logout", auth.HandleLogout)
 	r.Get("/api/v1/auth/oidc/login", auth.HandleOIDCLogin)
 	r.Get("/api/v1/auth/oidc/callback", auth.HandleOIDCCallback)
+	// Roadmap Phase 124: the identity provider ends a person's sessions; the signed logout token is the credential.
+	r.Post("/api/v1/auth/oidc/backchannel-logout", workloadsHandler.BackchannelLogout)
 
 	// Every other /api/v1 route requires a session (Roadmap Phase 10) — see
 	// internal/authn.Manager.Middleware. Authorization itself is whatever

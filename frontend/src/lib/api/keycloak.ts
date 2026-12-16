@@ -47,6 +47,8 @@ export type KeycloakSetupRequest = {
   identityMode?: IdentityMode;
   // Keycloak's sign-in page in Vinaire's look (the "vinaire" theme, if it is installed on that Keycloak)
   loginTheme?: boolean;
+  // Keycloak tells Vinaire when a person's SSO session ends, and Vinaire ends their sessions (needs Keycloak to reach Vinaire's public address)
+  backchannelLogout?: boolean;
 };
 
 export type KeycloakSetupResult = {
