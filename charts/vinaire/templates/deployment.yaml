@@ -115,6 +115,11 @@ spec:
             - name: GROUP_ROLES_ENABLED
               value: "true"
             {{- end }}
+            {{- with (include "vinaire.groupRolesPolicy" .) }}
+            # information for Settings -> Security: "missing" = groupRoles is on without the admission policy that limits its delete right
+            - name: INSTALL_GROUP_ROLES_POLICY
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.groupRoles.claim }}
             - name: OIDC_GROUPS_CLAIM
               value: {{ . | quote }}

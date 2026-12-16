@@ -226,3 +226,9 @@ Back-channel logout (OpenID Connect Back-Channel Logout 1.0): `POST /api/v1/auth
 Аудит № 6, VNR-18: каждая запись читала весь hash под `WATCH`, любая соседняя запись срывала транзакцию. Теперь вход и продление — один Lua-скрипт со счётчиками (`:count`, `:bytes`, версия `:ver`) через `authn.BudgetedKV`; на пределе решает прежний точный путь (считает только живые сеансы и исправляет счётчики); `Snapshot` читает hash только при смене версии; `Claim`/`Release`/`Remove`/`Put` — скрипты. Замер на реальном Redis 7: старый код при 50 параллельных клиентах отказал почти во всех входах («the sessions kept changing»), новый — 2000 входов + 2000 продлений за ~0,7 с без отказов.
 
 Не проверено: `-race` (нет gcc локально, пойдёт в CI); Redis по реальной сети/с TLS под нагрузкой; `chaos-redis.sh` с `SESSIONS=2000` в CI не включён (по умолчанию 250); Redis Cluster (не поддерживается и раньше).
+
+## Phase 128 — Права groupRoles под admission-политикой (VNR-17) (размер S) ✅ done
+
+Аудит № 6 (2026-12-16), VNR-17: при `groupRoles.enabled` ServiceAccount Vinaire по RBAC мог удалить любую RoleBinding/ClusterRoleBinding. Чарт теперь ставит `ValidatingAdmissionPolicy` + Binding (Kubernetes 1.30+): этот ServiceAccount создаёт/удаляет только привязки `vinaire-gr-*` с метками Vinaire. `groupRoles.admissionPolicy`: `auto` (по умолчанию; где нет API — предупреждение `inst-grouproles-no-policy`), `true` (нет API — установка падает), `false`. Проверено: тесты шаблона и проверок, `helm lint`, живой стенд `e2e-keycloak-groups.sh` на k3d (чужая привязка — отказ политики, своя — удаляется, вход с группой работает).
+
+Не проверено: Kyverno/Gatekeeper как замена политики; кластер старше 1.30 вживую (только рендер без API).

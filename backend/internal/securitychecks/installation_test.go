@@ -36,6 +36,7 @@ func TestEachInstallationWeaknessIsReportedWithItsReason(t *testing.T) {
 		"inst-session-stale-unlimited":    func(i *Installation) { i.StaleLimitSeconds = 0 },
 		"inst-config-staleness-unbounded": func(i *Installation) { i.ConfigMaxStalenessSeconds = 0 },
 		"inst-no-networkpolicy":           func(i *Installation) { i.NetworkPolicy = false },
+		"inst-grouproles-no-policy":       func(i *Installation) { i.GroupRolesNoPolicy = true },
 	} {
 		i := good
 		mod(&i)

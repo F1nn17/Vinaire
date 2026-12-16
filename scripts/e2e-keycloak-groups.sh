@@ -179,6 +179,20 @@ check "Vinaire may not create a role" no "$(kubectl auth can-i create clusterrol
 if kubectl create clusterrolebinding e2e-escalate --clusterrole=cluster-admin --serviceaccount="$USERNS:$ACCOUNT" --as="$SA" > /dev/null 2>&1; then
   bad "Vinaire's identity bound cluster-admin"; kubectl delete clusterrolebinding e2e-escalate > /dev/null 2>&1
 else ok "Kubernetes refused Vinaire's identity binding cluster-admin"; fi
+# Roadmap Phase 128 (VNR-17): RBAC lets Vinaire's identity delete any binding; the admission policy narrows that to its own.
+check "the admission policy is installed" 1 "$(kubectl get validatingadmissionpolicy "$FULL-group-roles" -o name 2>/dev/null | wc -l | tr -d ' ')"
+kubectl create clusterrolebinding e2e-foreign --clusterrole="$FULL-reader" --serviceaccount="$NS:e2e-admin" > /dev/null
+POLICY_ERR=$(kubectl delete clusterrolebinding e2e-foreign --as="$SA" 2>&1) && bad "Vinaire's identity deleted a binding that is not its own" \
+  || case "$POLICY_ERR" in *"vinaire-gr-"*|*"may only"*) ok "the admission policy refused deleting a foreign binding";; *) bad "refused, but not by the policy: $POLICY_ERR";; esac
+check "the foreign binding is still there" 1 "$(kubectl get clusterrolebinding e2e-foreign -o name 2>/dev/null | wc -l | tr -d ' ')"
+kubectl delete clusterrolebinding e2e-foreign > /dev/null 2>&1
+if kubectl create clusterrolebinding vinaire-gr-e2e-unlabelled --clusterrole="$FULL-reader" --serviceaccount="$NS:e2e-admin" --as="$SA" > /dev/null 2>&1; then
+  bad "Vinaire's identity created a binding without its label"; kubectl delete clusterrolebinding vinaire-gr-e2e-unlabelled > /dev/null 2>&1
+else ok "the admission policy refused a binding without Vinaire's label"; fi
+kubectl create clusterrolebinding vinaire-gr-e2e-own --clusterrole="$FULL-reader" --serviceaccount="$NS:e2e-admin" > /dev/null
+kubectl label clusterrolebinding vinaire-gr-e2e-own app.kubernetes.io/managed-by=vinaire vinaire.io/group-role-for=e2eown > /dev/null
+if kubectl delete clusterrolebinding vinaire-gr-e2e-own --as="$SA" > /dev/null 2>&1; then ok "Vinaire's identity may still delete its own binding"
+else bad "the policy refused Vinaire deleting its own binding"; kubectl delete clusterrolebinding vinaire-gr-e2e-own > /dev/null 2>&1; fi
 # secrets must not be in the logs
 case "$LOGS" in *"$ADMIN_TOKEN"*|*"$PERSON_PASSWORD"*|*"$KC_ADMIN_PASSWORD"*) bad "a credential is in the pod's log";; *) ok "no credential in the pod's log";; esac
 
