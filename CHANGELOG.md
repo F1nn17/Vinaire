@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Back-channel logout is retryable after a store failure** (audit of 2026-12-16, finding A): the token's `jti` was used up before the sessions were ended, so Keycloak's retry after a 503 was refused as "already used" and the person stayed signed in until the next renewal. The `jti` is now used up only once the sessions are really ended.
+- **The back-channel logout route is limited per source address** (finding B): one bucket for the whole process let anyone who could reach the route starve the provider's calls. Each source has its own bucket; the process keeps a higher ceiling. The docs say to let only Keycloak reach the path at the ingress.
+- **The S3 upload image of backups is pinned by tag and digest** (`amazon/aws-cli:2.17.40@sha256:…`); an operator's own `uploadImage` may carry a digest as well.
+
 ### Added
 - **Sessions in a Redis** (`sessions.store: redis`, `sessions.redis.*`): thousands of sessions instead of the Secret's two hundred or so, no Kubernetes API write per login. Still sealed with the registry's key, TLS by default and never unverified, the password from a Secret, a Redis that can't be used stops start-up instead of falling back; `/readyz` follows it. Vinaire does not install the Redis. See [docs/session-store.md](./docs/session-store.md); `scripts/chaos-redis.sh` and the new `ha-redis` CI job (part of full verification) drill it with two real pods, TLS and 250 sessions.
 - **Back-channel logout**: Keycloak tells Vinaire the moment a person signs out, is disabled or has the SSO session ended, and their sessions end on every replica (`POST /api/v1/auth/oidc/backchannel-logout`, a signed logout token). Optional in the Keycloak setup. See [docs/sso.md](./docs/sso.md).

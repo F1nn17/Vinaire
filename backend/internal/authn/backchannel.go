@@ -66,6 +66,14 @@ type logoutSeen struct {
 	jtis map[string]time.Time
 }
 
+// forget takes a jti back: a logout whose sessions could not be ended must be retryable with the same token (the provider
+// retries a 5xx with the very token it sent), so it is not "used" until the sessions are really ended.
+func (l *logoutSeen) forget(jti string) {
+	l.mu.Lock()
+	delete(l.jtis, jti)
+	l.mu.Unlock()
+}
+
 // first reports whether jti has not been used within the window, and remembers it.
 func (l *logoutSeen) first(jti string, now time.Time) bool {
 	l.mu.Lock()
@@ -144,10 +152,13 @@ func (m *Manager) BackchannelLogout(ctx context.Context, raw string) (LogoutMatc
 	match := LogoutMatch{Issuer: tok.Issuer, Subject: c.Subject, Sid: c.Sid}
 	rev, ok := m.Sessions.(MatchRevoker)
 	if !ok {
+		m.logouts.forget(c.Jti)
 		return match, 0, ErrLogoutStore
 	}
 	n, err := rev.RevokeMatching(match)
 	if err != nil {
+		// not ended (or not all): the provider will send the same token again, and it must be accepted then
+		m.logouts.forget(c.Jti)
 		return match, n, fmt.Errorf("%w: %v", ErrLogoutStore, err)
 	}
 	return match, n, nil

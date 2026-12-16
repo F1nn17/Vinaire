@@ -82,6 +82,8 @@ person signs out of Keycloak, is disabled, or has the session ended in the admin
 person's sessions on every replica within seconds; without it that happens at the next renewal (30 minutes by default).
 
 - Keycloak must be able to reach Vinaire's **public** address (through your ingress); an address that only works inside the cluster is not reachable from a Keycloak outside it.
+- **Let only Keycloak reach that path.** It needs no session, so anything that can reach it can send it junk; each source address has its own rate limit (so a flood from one address does not use up the allowance of the address Keycloak calls from — behind an ingress the source is the client only when the ingress is named in `trustedProxies`), and the whole process has a higher ceiling, but the real control is at the ingress: allow `/api/v1/auth/oidc/backchannel-logout` only from Keycloak's address (for ingress-nginx, a second Ingress for that one path with `nginx.ingress.kubernetes.io/whitelist-source-range: <Keycloak's address>/32`). Not verified against a real ingress controller here.
+- If the sessions' store is down when Keycloak calls, Vinaire answers 503 and Keycloak's retry with the same token is accepted (the token is used up only once the sessions are really ended).
 - Other providers: register the same URL as the client's back-channel logout URI and send `sid` in the logout token. Not verified against anything but Keycloak's behaviour as documented.
 - Sessions made before this feature carry no provider session id; a token naming a `sid` and a `sub` ends them by `sub`, a token naming only a `sid` leaves them to the next renewal.
 
