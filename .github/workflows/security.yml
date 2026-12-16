@@ -51,7 +51,15 @@ jobs:
           gosec -quiet -severity medium -confidence medium -exclude-dir=integration ./...
       # Includes the security tests: namespace-scoped stream, permission gate, login
       # throttle, CSP, canary-in-logs, codebase rules (no InsecureIgnoreHostKey...).
+      # Roadmap Phase 125: the Redis session store's optimistic transactions, against a real Redis (pinned by digest).
+      - name: a real Redis for the session store tests
+        run: |
+          docker run -d --name redis-test -p 6379:6379 redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+          for i in $(seq 1 30); do docker exec redis-test redis-cli ping 2>/dev/null | grep -q PONG && exit 0; sleep 1; done
+          echo "::error::the test Redis did not start"; exit 1
       - name: tests
+        env:
+          REDIS_TEST_ADDR: 127.0.0.1:6379
         run: go test -count=1 ./...
       # Roadmap Phase 116: the race detector (needs cgo, which the runner has) over the packages that share state
       # between goroutines - sessions, the cluster registry, the live stream, the GitOps worker, the handlers.

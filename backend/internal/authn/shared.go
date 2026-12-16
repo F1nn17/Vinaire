@@ -51,6 +51,12 @@ type KV interface {
 	Release(ctx context.Context, key, holder string) error
 }
 
+// SizedKV is implemented by a KV whose room differs from a Kubernetes Secret's (a Redis, Roadmap Phase 125): it says how many
+// sessions and how many bytes in all the store may hold. A KV without it gets the Secret's limits below.
+type SizedKV interface {
+	Limits() (sessions, bytes int)
+}
+
 // ErrStoreUnavailable is returned when the shared store can't be written to.
 var ErrStoreUnavailable = errors.New("the shared session store is unavailable")
 
@@ -100,6 +106,9 @@ type SharedStore struct {
 	sealer Sealer
 	holder string // this process, for the renewal leases
 
+	maxSessions int // how many live sessions the store takes (maxSharedSessions unless the KV says otherwise)
+	maxBytes    int // how many bytes in all (maxSharedBytes unless the KV says otherwise)
+
 	mu       sync.Mutex
 	snap     map[string]*Session  // by key
 	blocks   map[string]time.Time // login blocks other replicas wrote (sharedblocks.go), by key
@@ -127,7 +136,14 @@ func (s *SharedStore) SetStaleLimit(d time.Duration) {
 
 // NewSharedStore builds the store; call StartJanitor to let it tidy up.
 func NewSharedStore(kv KV, sealer Sealer) *SharedStore {
-	return &SharedStore{kv: kv, sealer: sealer, snap: map[string]*Session{}, blocks: map[string]time.Time{}, holder: NewSessionID()[:16]}
+	s := &SharedStore{kv: kv, sealer: sealer, snap: map[string]*Session{}, blocks: map[string]time.Time{}, holder: NewSessionID()[:16],
+		maxSessions: maxSharedSessions, maxBytes: maxSharedBytes}
+	if sz, ok := kv.(SizedKV); ok {
+		if n, b := sz.Limits(); n > 0 && b > 0 {
+			s.maxSessions, s.maxBytes = n, b
+		}
+	}
+	return s
 }
 
 func storeKey(id string) string {
@@ -310,7 +326,7 @@ func (s *SharedStore) Update(sess *Session) error {
 				size += len(k) + len(v)
 			}
 		}
-		if size+len(key)+len(sealed) > maxSharedBytes {
+		if size+len(key)+len(sealed) > s.maxBytes {
 			return nil, ErrSessionStoreFull
 		}
 		return sealed, nil
@@ -365,10 +381,10 @@ func (s *SharedStore) Create(sess *Session) error {
 				live++
 			}
 		}
-		if live >= maxSharedSessions {
+		if live >= s.maxSessions {
 			return nil, ErrTooManySessions
 		}
-		if size+len(key)+len(sealed) > maxSharedBytes {
+		if size+len(key)+len(sealed) > s.maxBytes {
 			return nil, ErrSessionStoreFull
 		}
 		return sealed, nil

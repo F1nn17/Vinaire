@@ -135,9 +135,50 @@ spec:
             {{- end }}
             - name: SESSION_STORE
               value: {{ $store | quote }}
-            {{- if and (eq $store "secret") (.Values.sessions.staleLimit) }}
+            {{- if and (or (eq $store "secret") (eq $store "redis")) (.Values.sessions.staleLimit) }}
             - name: SESSION_STALE_LIMIT
               value: {{ .Values.sessions.staleLimit | quote }}
+            {{- end }}
+            {{- if eq $store "redis" }}
+            {{- $r := .Values.sessions.redis | default dict }}
+            {{- if not $r.addr }}
+            {{- fail "sessions.store=redis needs sessions.redis.addr (host:port)" }}
+            {{- end }}
+            - name: REDIS_ADDR
+              value: {{ $r.addr | quote }}
+            {{- with $r.username }}
+            - name: REDIS_USERNAME
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with ($r.passwordSecret | default dict).name }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: {{ ($r.passwordSecret).key | default "password" | quote }}
+            {{- end }}
+            - name: REDIS_DB
+              value: {{ $r.db | default 0 | quote }}
+            {{- with $r.keyPrefix }}
+            - name: REDIS_KEY_PREFIX
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if eq (toString $r.tls) "false" }}
+            - name: REDIS_ALLOW_INSECURE
+              value: "true"
+            {{- end }}
+            {{- with ($r.caSecret | default dict).name }}
+            - name: REDIS_TLS_CA_FILE
+              value: {{ printf "/etc/vinaire/redis-ca/%s" (($r.caSecret).key | default "ca.crt") | quote }}
+            {{- end }}
+            {{- with $r.serverName }}
+            - name: REDIS_TLS_SERVER_NAME
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $r.maxSessions }}
+            - name: REDIS_MAX_SESSIONS
+              value: {{ . | quote }}
+            {{- end }}
             {{- end }}
             {{- if gt (int .Values.replicaCount) 1 }}
             - name: LEADER_ELECTION
@@ -272,6 +313,9 @@ spec:
             {{- if .Values.backup.targets }}
             - {name: backup, mountPath: /etc/vinaire/backup, readOnly: true}
             {{- end }}
+            {{- if and (eq (include "vinaire.sessionStore" .) "redis") (((.Values.sessions.redis).caSecret).name) }}
+            - {name: redis-ca, mountPath: /etc/vinaire/redis-ca, readOnly: true}
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
       volumes:
@@ -288,6 +332,11 @@ spec:
         - name: backup
           configMap:
             name: {{ include "vinaire.fullname" . }}-backup
+        {{- end }}
+        {{- if and (eq (include "vinaire.sessionStore" .) "redis") (((.Values.sessions.redis).caSecret).name) }}
+        - name: redis-ca
+          secret:
+            secretName: {{ .Values.sessions.redis.caSecret.name | quote }}
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

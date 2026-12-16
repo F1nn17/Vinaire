@@ -33,6 +33,7 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/metrics"
 	"github.com/f1nn17/vinaire/backend/internal/netguard"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
+	"github.com/f1nn17/vinaire/backend/internal/redisstore"
 	"github.com/f1nn17/vinaire/backend/internal/stream"
 	"github.com/f1nn17/vinaire/backend/internal/tracing"
 	"github.com/f1nn17/vinaire/backend/internal/trustedproxy"
@@ -174,8 +175,49 @@ func main() {
 		auth.UseStore(shared)
 		readyChecks = append(readyChecks, sessionStoreCheck(backend))
 		slog.Info("sessions are kept in a sealed Secret, shared by every replica")
+	case "redis":
+		// Roadmap Phase 125: sessions sealed in a Redis the operator names, for more sessions than one Secret holds.
+		if auth.Mode == authn.ModeDisabled {
+			slog.Info("SESSION_STORE=redis has no effect with AUTH_MODE=disabled (there are no sessions)")
+			break
+		}
+		if cfg.RedisConfigErr != "" {
+			slog.Error("invalid Redis configuration", "error", cfg.RedisConfigErr)
+			os.Exit(1)
+		}
+		withSealer, ok := clusterStore.(interface {
+			SessionSealer() (*clusters.Cipher, bool)
+		})
+		if !clusterStoreOK || !ok {
+			slog.Error("SESSION_STORE=redis needs the encrypted store of Vinaire's own settings (run in a cluster, or set VINAIRE_DATA_DIR): the sessions are sealed with its key")
+			os.Exit(1)
+		}
+		sealer, sealed := withSealer.SessionSealer()
+		if !sealed {
+			slog.Error("SESSION_STORE=redis needs an encryption key — set CLUSTER_STORE_KEY or let Vinaire manage the Secret vinaire-clusters-key; a session holds a Kubernetes token and is never stored unsealed")
+			os.Exit(1)
+		}
+		backend, err := redisstore.Connect(ctx, redisstore.Options{
+			Addr: cfg.RedisAddr, Username: cfg.RedisUsername, Password: redisstore.Secret(cfg.RedisPassword), DB: cfg.RedisDB,
+			AllowInsecure: cfg.RedisAllowInsecure, CAFile: cfg.RedisCAFile, ServerName: cfg.RedisServerName,
+			KeyPrefix: cfg.RedisKeyPrefix, MaxSessions: cfg.RedisMaxSessions,
+		})
+		if err != nil {
+			// never a silent fall back to memory or to the Secret: another replica may hold the sessions elsewhere
+			slog.Error("SESSION_STORE=redis: can't use the Redis", "error", err)
+			os.Exit(1)
+		}
+		if cfg.RedisAllowInsecure {
+			slog.Warn("REDIS_ALLOW_INSECURE=true: the sessions' Redis is spoken to without TLS — development only")
+		}
+		shared := authn.NewSharedStore(backend, sealer)
+		shared.SetStaleLimit(cfg.SessionStaleLimit)
+		shared.StartJanitor(ctx)
+		auth.UseStore(shared)
+		readyChecks = append(readyChecks, sessionStoreCheck(backend))
+		slog.Info("sessions are kept sealed in Redis, shared by every replica", "addr", cfg.RedisAddr)
 	default:
-		slog.Error("unknown SESSION_STORE (want memory or secret)", "value", cfg.SessionStore)
+		slog.Error("unknown SESSION_STORE (want memory, secret or redis)", "value", cfg.SessionStore)
 		os.Exit(1)
 	}
 	if !clusterStoreOK {

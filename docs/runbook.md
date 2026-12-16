@@ -8,7 +8,7 @@ Commands assume the release is `vinaire` in the namespace `vinaire`; adjust. The
 
 ## A replica is not ready (`VinaireNotReady`)
 
-`/readyz` is 503. It fails when Vinaire cannot read the Kubernetes API with its own identity, cannot read the shared sessions Secret (`SESSION_STORE=secret`), or its saved
+`/readyz` is 503. It fails when Vinaire cannot read the Kubernetes API with its own identity, cannot read the shared sessions (the Secret with `SESSION_STORE=secret`, the Redis with `SESSION_STORE=redis` — see [session-store.md](./session-store.md)), or its saved
 settings are stale beyond `configMaxStaleness`. The Service takes the replica out; the others keep serving.
 
 1. `kubectl -n vinaire logs deploy/vinaire --tail=100` — the line before the first failing probe names the cause.

@@ -8,7 +8,7 @@
 
 ## Реплика не готова (`VinaireNotReady`)
 
-`/readyz` отвечает 503. Так бывает, когда Vinaire не может прочитать Kubernetes API своей личностью, не может прочитать общий Secret с сессиями (`SESSION_STORE=secret`) или
+`/readyz` отвечает 503. Так бывает, когда Vinaire не может прочитать Kubernetes API своей личностью, не может прочитать общие сессии (Secret при `SESSION_STORE=secret`, Redis при `SESSION_STORE=redis` — см. [session-store.ru.md](./session-store.ru.md)) или
 сохранённые настройки устарели дольше `configMaxStaleness`. Service выводит реплику из ротации; остальные работают.
 
 1. `kubectl -n vinaire logs deploy/vinaire --tail=100` — строка перед первой неудачной проверкой называет причину.

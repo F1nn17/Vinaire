@@ -54,13 +54,51 @@
       "properties": {
         "store": {
           "type": "string",
-          "enum": ["auto", "memory", "secret"],
-          "description": "Where sessions live: memory (one replica, lost on restart), secret (sealed, shared by replicas) or auto."
+          "enum": ["auto", "memory", "secret", "redis"],
+          "description": "Where sessions live: memory (one replica, lost on restart), secret (sealed, shared by replicas, about 200 sessions), redis (sealed, in a Redis you run: thousands of sessions) or auto."
         },
         "staleLimit": {
           "type": "string",
           "pattern": "^$|^0$|^[1-9][0-9]+s$|^[1-9][0-9]*(m|h)$|^[1-9][0-9]*m[0-9]+s$|^[1-9][0-9]*h([0-9]+m)?([0-9]+s)?$",
           "description": "Empty or 0 (no limit), or a duration of at least 10 seconds written as seconds, minutes and hours (e.g. 90s, 1m, 1h30m): how long a replica that cannot read the sessions Secret keeps admitting the sessions it last saw. A value the backend would refuse (below 10s, 0s, a fraction) is refused here, before anything is installed."
+        },
+        "redis": {
+          "type": "object",
+          "description": "The Redis of store: redis (Roadmap Phase 125).",
+          "properties": {
+            "addr": {"type": "string", "pattern": "^$|^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?:[0-9]{1,5}$", "description": "host:port of the Redis (required with store: redis)."},
+            "username": {"type": "string", "pattern": "^[A-Za-z0-9._-]{0,128}$"},
+            "passwordSecret": {
+              "type": "object",
+              "properties": {
+                "name": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$|^$"},
+                "key": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,253}$"}
+              },
+              "additionalProperties": false
+            },
+            "db": {"type": "integer", "minimum": 0, "maximum": 63},
+            "keyPrefix": {"type": "string", "pattern": "^$|^[A-Za-z0-9._-]{1,64}$"},
+            "tls": {"type": "boolean", "description": "Speak TLS to the Redis (the default). false is for a development Redis only."},
+            "caSecret": {
+              "type": "object",
+              "properties": {
+                "name": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$|^$"},
+                "key": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,253}$"}
+              },
+              "additionalProperties": false
+            },
+            "serverName": {"type": "string", "pattern": "^$|^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$"},
+            "maxSessions": {"type": "integer", "minimum": 1, "maximum": 50000},
+            "egress": {
+              "type": "object",
+              "properties": {
+                "to": {"type": "array"},
+                "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
         }
       }
     },

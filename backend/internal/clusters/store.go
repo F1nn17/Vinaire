@@ -699,3 +699,10 @@ func (f *FileStore) SaveDoc(_ context.Context, name string, plain []byte) error 
 // InsecureTLSAllowed says whether the operator allowed clusters added without a CA certificate to be reached without
 // verifying their TLS certificate (CLUSTER_ALLOW_INSECURE_TLS=true; off by default, never for a real deployment).
 func InsecureTLSAllowed() bool { return os.Getenv("CLUSTER_ALLOW_INSECURE_TLS") == "true" }
+
+// SessionSealer returns the cipher that seals shared sessions kept outside the store (a Redis, Roadmap Phase 125), and
+// false when there is no key: a session holds a Kubernetes token and is never written unsealed.
+func (s *SecretStore) SessionSealer() (*Cipher, bool) { return s.cipher, s.cipher != nil }
+
+// SessionSealer: see SecretStore.SessionSealer.
+func (s *FileStore) SessionSealer() (*Cipher, bool) { return s.cipher, s.cipher != nil }

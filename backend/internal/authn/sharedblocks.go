@@ -78,7 +78,7 @@ func (s *SharedStore) ShareBlock(limiterKey string, until time.Time) {
 				}
 			}
 		}
-		if live >= maxSharedBlocks || size+len(key)+len(sealed) > maxSharedBytes {
+		if live >= maxSharedBlocks || size+len(key)+len(sealed) > s.maxBytes {
 			return nil, errFull
 		}
 		return sealed, nil
