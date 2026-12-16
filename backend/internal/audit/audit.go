@@ -107,5 +107,5 @@ func (l *Logger) Write(e Entry) {
 	}
 	l.seq, l.last = e.Seq, hash
 	// the chain position on stdout too: a copy in a log system is what shows records cut off the end of the file (chain.go)
-	slog.Info("audit chain", "seq", e.Seq, "hash", hash, "action", e.Action)
+	slog.Info("audit chain", "seq", e.Seq, "hash", hash)
 }

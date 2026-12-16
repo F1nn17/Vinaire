@@ -189,6 +189,8 @@ func FuzzSplitLine(f *testing.F) {
 	f.Add([]byte(`{"detail":{"x":",\"hash\":\"y"},"hash":"` + strings.Repeat("b", 64) + `"}`))
 	f.Add([]byte(`,"hash":"`))
 	f.Add([]byte(`"}`))
+	f.Add([]byte(`,"hash":"}`)) // the hash field and the closing quote-brace overlap
+
 	f.Fuzz(func(t *testing.T, line []byte) {
 		body, hash, ok := splitLine(line)
 		if !ok {

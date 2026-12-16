@@ -50,7 +50,7 @@ const hashField = `,"hash":"`
 // that does not end in a hash field.
 func splitLine(line []byte) (body []byte, hash string, ok bool) {
 	i := strings.LastIndex(string(line), hashField)
-	if i < 0 || !strings.HasSuffix(string(line), `"}`) {
+	if i < 0 || !strings.HasSuffix(string(line), `"}`) || i+len(hashField) > len(line)-2 {
 		return nil, "", false
 	}
 	h := string(line[i+len(hashField) : len(line)-2])
