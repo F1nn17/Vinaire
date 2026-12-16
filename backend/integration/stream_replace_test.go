@@ -78,16 +78,22 @@ func closedWithin(t *testing.T, c *websocket.Conn, limit time.Duration, since ti
 	}
 }
 
-func TestAnOpenLogStreamEndsWhenItsClusterEntryIsReplacedOrRemoved(t *testing.T) {
+// chattyPod starts the pod both tests stream from (a fresh namespace each time).
+func chattyPod(t *testing.T) {
+	t.Helper()
 	if _, err := exec.LookPath("kubectl"); err != nil {
 		t.Skip("kubectl is not installed")
 	}
 	kubectl(t, "", "delete", "namespace", streamNS, "--ignore-not-found", "--wait=true") // a leftover of an earlier run
 	kubectl(t, "", "create", "namespace", streamNS)
 	t.Cleanup(func() { _ = exec.Command("kubectl", "delete", "namespace", streamNS, "--wait=false").Run() })
-	kubectl(t, "", "-n", streamNS, "run", "chatty", "--image=busybox", "--restart=Never", "--",
+	kubectl(t, "", "-n", streamNS, "run", "chatty", "--image=busybox", "--image-pull-policy=IfNotPresent", "--restart=Never", "--",
 		"sh", "-c", "while true; do echo tick; sleep 1; done")
 	kubectl(t, "", "-n", streamNS, "wait", "--for=condition=Ready", "pod/chatty", "--timeout=180s")
+}
+
+func TestAnOpenLogStreamEndsWhenItsClusterEntryIsReplacedOrRemoved(t *testing.T) {
+	chattyPod(t)
 
 	reg := clusters.NewRegistry()
 	reg.AddDynamic(liveEntry(t, "primary"))
@@ -136,4 +142,49 @@ func httptestURL(t *testing.T, reg *clusters.Registry) string {
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 	return srv.URL
+}
+
+// The terminal shares the guard; this proves it on a live shell: a command typed into a real exec session runs,
+// and when the entry is replaced the session is closed and says why.
+func TestAnOpenTerminalEndsWhenItsClusterEntryIsReplaced(t *testing.T) {
+	chattyPod(t)
+	reg := clusters.NewRegistry()
+	reg.AddDynamic(liveEntry(t, "primary"))
+	r := chi.NewRouter()
+	r.Get("/ws/exec/{namespace}/{name}", stream.ServeExec(reg, &authn.Manager{Mode: authn.ModeDisabled}, nil, nil))
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+	u := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws/exec/" + streamNS + "/chatty?cluster=primary"
+	c, resp, err := websocket.DefaultDialer.Dial(u, http.Header{})
+	if err != nil {
+		t.Fatalf("dial: %v (%v)", err, resp)
+	}
+	defer c.Close()
+
+	if err := c.WriteJSON(map[string]string{"type": "stdin", "data": "echo marker-$((6*7))\n"}); err != nil {
+		t.Fatal(err)
+	}
+	var seen strings.Builder
+	read := func(until string, limit time.Duration) bool {
+		_ = c.SetReadDeadline(time.Now().Add(limit))
+		for !strings.Contains(seen.String(), until) {
+			_, data, err := c.ReadMessage()
+			if err != nil {
+				return false
+			}
+			seen.Write(data)
+		}
+		return true
+	}
+	if !read("marker-42", 60*time.Second) {
+		t.Fatalf("the shell never answered; got %q", seen.String())
+	}
+
+	changed := time.Now()
+	reg.Remove("primary")
+	reg.AddDynamic(liveEntry(t, "primary"))
+	if !read("[session closed: cluster-credentials-replaced]", 30*time.Second) {
+		t.Fatalf("the terminal was not closed with the reason; got %q", seen.String())
+	}
+	t.Logf("replaced entry: the live terminal was closed after %s", time.Since(changed).Round(100*time.Millisecond))
 }

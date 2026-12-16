@@ -204,6 +204,21 @@ func NewSecretStoreOpts(ctx context.Context, opts StoreOptions) (*SecretStore, b
 	return s, true, nil
 }
 
+// NewSecretStoreFor is a SecretStore over a given client and namespace with a given key (nil: unencrypted). It
+// exists for tests and tools that run outside a pod (the restore rehearsal against a real cluster); the server
+// uses NewSecretStoreOpts, which takes its identity and namespace from the pod it runs in.
+func NewSecretStoreFor(clientset kubernetes.Interface, namespace string, key []byte) (*SecretStore, error) {
+	s := &SecretStore{clientset: clientset, namespace: namespace}
+	if key != nil {
+		c, err := NewCipher(key)
+		if err != nil {
+			return nil, err
+		}
+		s.cipher = c
+	}
+	return s, nil
+}
+
 // resolveKey: CLUSTER_STORE_KEY if set (simple mode; not together with a provider), else
 // the key kept in the Secret vinaire-clusters-key — raw, or wrapped by the provider.
 func (s *SecretStore) resolveKey(ctx context.Context, opts StoreOptions) ([]byte, error) {

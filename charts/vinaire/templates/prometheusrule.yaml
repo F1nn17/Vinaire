@@ -1,0 +1,63 @@
+{{- $_ := include "vinaire.defaults" . -}}
+{{- if and .Values.metrics.enabled .Values.metrics.prometheusRule.enabled (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1") }}
+# Roadmap Phase 122: alerts on Vinaire itself; only when the cluster serves the prometheus-operator API.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "vinaire.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "vinaire.labels" . | nindent 4 }}
+    {{- with .Values.metrics.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: vinaire
+      rules:
+        - alert: VinaireNotReady
+          expr: min by (namespace, pod) (vinaire_readyz_ok) == 0
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: "A Vinaire replica has not been ready for 5 minutes"
+            description: "Its /readyz fails: the Kubernetes API, the shared sessions Secret or the saved settings cannot be read. See docs/runbook.md, 'A replica is not ready'."
+        - alert: VinaireSavedSettingsStale
+          expr: max by (namespace, pod) (vinaire_config_sync_stale) == 1
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "A Vinaire replica cannot read its saved settings"
+            description: "New sign-ins on it are refused while this lasts. See docs/runbook.md, 'Saved settings are stale'."
+        - alert: VinaireServerErrors
+          expr: |
+            sum by (namespace) (rate(vinaire_http_requests_total{code_class="5xx"}[5m]))
+              / clamp_min(sum by (namespace) (rate(vinaire_http_requests_total[5m])), 0.001) > 0.05
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "More than 5% of Vinaire's requests fail with 5xx"
+            description: "See docs/runbook.md, 'Many 5xx answers'."
+        - alert: VinaireSlowRequests
+          expr: |
+            histogram_quantile(0.95, sum by (namespace, le) (rate(vinaire_http_request_duration_seconds_bucket[5m]))) > 5
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "Vinaire's 95th-percentile request time is above 5 seconds"
+            description: "Usually the cluster's API server is slow or Vinaire is throttled by kubeClient.qps. See docs/performance.md and docs/runbook.md."
+        - alert: VinaireSignInFailures
+          expr: sum by (namespace) (rate(vinaire_auth_logins_total{result=~"denied|throttled|error"}[10m])) > 0.2
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "Many failed or refused sign-ins"
+            description: "A password-guessing attempt, a broken identity provider or a wrong token policy. See docs/runbook.md, 'Sign-ins fail'."
+        - alert: VinaireSessionRenewalsEnding
+          expr: sum by (namespace) (rate(vinaire_session_renewals_total{result="ended"}[15m])) > 0.1
+          for: 15m
+          labels: {severity: info}
+          annotations:
+            summary: "Sessions keep ending at renewal"
+            description: "The identity provider says no (users disabled, refresh tokens revoked) or is unreachable beyond the grace period."
+{{- end }}
