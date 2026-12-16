@@ -106,6 +106,7 @@ func newRouter(d routerDeps) *chi.Mux {
 		protected.Get("/logging/plan", workloadsHandler.LoggingPlan)
 		// The audit viewer is gated by requireVinaireRight(audit.vinaire.io, get) — see internal/api/audit_view.go.
 		protected.Get("/audit", workloadsHandler.AuditLog)
+		protected.Get("/audit/verify", workloadsHandler.AuditVerify)
 		protected.Get("/api-resources/{group}/{version}/{resource}/objects", workloadsHandler.ResourceObjects)
 		protected.Get("/api-resources/{group}/{version}/{resource}/objects/{name}", workloadsHandler.ResourceObject)
 		protected.Get("/forms/{resourceType}", workloadsHandler.FormSchemaByType)

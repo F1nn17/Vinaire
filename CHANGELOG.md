@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Audit trail tamper evidence**: each audit record carries `seq`, `prev` and `hash` (a hash chain; HMAC with `AUDIT_CHAIN_KEY`). `GET /api/v1/audit/verify`, a "Verify integrity" button on the Audit page and the offline `vinaire-audit-verify` tool name the first record that was edited, removed or inserted. See [observability](./docs/observability.md).
+- **Dependency licence check**: `scripts/license-report.py` fails the `Security` workflow on a non-permissive licence; the list is [docs/licenses-report.md](./docs/licenses-report.md), the policy [docs/licenses.md](./docs/licenses.md).
 - **Alerts and a Grafana dashboard for Vinaire itself**: `metrics.prometheusRule.enabled` renders a `PrometheusRule` (not ready, saved settings stale, 5xx rate, slow requests, sign-in failures, sessions ending at renewal; checked with `promtool`), `charts/vinaire/examples/grafana-dashboard.json` is the matching dashboard.
 - **Docs for operators**: [docs/runbook.md](./docs/runbook.md) (what each alert means and what to do), [docs/air-gapped.md](./docs/air-gapped.md), [docs/support-policy.md](./docs/support-policy.md) — each with a Russian twin.
 - **Live tests on k3d**: a real terminal (typed command runs, then the session is closed with its reason when the cluster entry is replaced) and the restore rehearsal of the registry Secret (backup, loss, restore into another namespace; the wrong key is refused, never read as empty).

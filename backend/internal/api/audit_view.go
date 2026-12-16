@@ -107,3 +107,16 @@ func withAuditScope(m map[string]any) map[string]any {
 	}
 	return m
 }
+
+// AuditVerify handles GET /api/v1/audit/verify (Roadmap Phase 123): it checks the hash chain of THIS replica's audit
+// trail and says where it breaks, if it does. Same right as reading the trail. It reads the files and nothing else.
+func (h *Handler) AuditVerify(w http.ResponseWriter, r *http.Request) {
+	if !h.requireVinaireRight(w, r, "audit", "get") {
+		return
+	}
+	if !h.Audit.Available() {
+		respondJSON(w, withAuditScope(map[string]any{"available": false}))
+		return
+	}
+	respondJSON(w, withAuditScope(map[string]any{"available": true, "result": h.Audit.Verify()}))
+}

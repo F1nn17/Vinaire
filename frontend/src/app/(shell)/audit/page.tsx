@@ -3,7 +3,13 @@
 import { useState } from "react";
 import { ApiError } from "@/lib/api/http";
 import { friendlyErrorMessage } from "@/lib/api/errors";
-import { useAudit, type AuditEntry, type AuditFilter } from "@/lib/api/audit";
+import {
+  useAudit,
+  verifyAudit,
+  type AuditEntry,
+  type AuditFilter,
+  type AuditVerifyResponse,
+} from "@/lib/api/audit";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { ListSkeleton } from "@/components/ui/Skeleton";
 import { detailsRepeatName, whoDetails } from "@/lib/auditView";
@@ -113,6 +119,36 @@ const columns: DataTableColumn<AuditEntry>[] = [
   },
 ];
 
+function VerifyResult({ v }: { v: AuditVerifyResponse | "busy" | string }) {
+  if (v === "") return null;
+  if (v === "busy") return <span className="text-text-muted">Checking…</span>;
+  if (typeof v === "string") return <span className="text-err">{v}</span>;
+  if (!v.available || !v.result)
+    return (
+      <span className="text-text-muted">This install keeps no audit file.</span>
+    );
+  const r = v.result;
+  const scope = v.partial ? " (this replica's trail only)" : "";
+  if (r.valid)
+    return (
+      <span className="text-text-muted">
+        <span className="text-ok">Chain intact</span>: {r.records} records
+        {r.legacy > 0 ? `, ${r.legacy} older ones not covered` : ""}, last
+        sequence {r.lastSeq}
+        {r.keyed ? ", keyed" : ""}
+        {scope}. It cannot show records cut off the end — compare the sequence
+        with your log system.
+      </span>
+    );
+  return (
+    <span className="text-err">
+      Chain broken at {r.break?.file.split(/[\\/]/).pop()} line {r.break?.line}:{" "}
+      {r.break?.reason}
+      {scope}
+    </span>
+  );
+}
+
 export default function AuditPage() {
   const [filter, setFilter] = useState<AuditFilter>({
     action: "",
@@ -130,6 +166,17 @@ export default function AuditPage() {
   );
   const set = (k: keyof AuditFilter, v: string) =>
     setFilter((f) => ({ ...f, [k]: v }));
+  const [verify, setVerify] = useState<AuditVerifyResponse | "busy" | string>(
+    "",
+  );
+  const runVerify = async () => {
+    setVerify("busy");
+    try {
+      setVerify(await verifyAudit());
+    } catch (err) {
+      setVerify(friendlyErrorMessage(err));
+    }
+  };
 
   const denied = error instanceof ApiError && error.status === 403;
 
@@ -142,6 +189,17 @@ export default function AuditPage() {
           Secrets and credentials are never written here. Reading it needs the
           permission to <span className="font-mono">get audit.vinaire.io</span>{" "}
           (the chart&apos;s <span className="font-mono">-admin</span> role).
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+          <button
+            type="button"
+            onClick={runVerify}
+            disabled={verify === "busy"}
+            className="rounded-lg border border-border bg-surface px-3 py-1.5 text-text-muted hover:border-accent hover:text-accent-text disabled:opacity-60"
+          >
+            Verify integrity
+          </button>
+          <VerifyResult v={verify} />
         </div>
       </div>
 

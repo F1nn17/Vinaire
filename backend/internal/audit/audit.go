@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"sync"
 	"time"
 
 	"gopkg.in/natefinch/lumberjack.v2"
@@ -27,6 +28,11 @@ type Entry struct {
 	KubernetesUser string         `json:"kubernetesUser,omitempty"`
 	RemoteAddr     string         `json:"remoteAddr"`
 	Detail         map[string]any `json:"detail,omitempty"`
+	// Seq, Prev and Hash chain the records (Roadmap Phase 123, chain.go): Prev is the previous record's Hash, Hash covers
+	// everything else on the line. Records written before the chain existed carry none. Keep Hash last: Verify strips it textually.
+	Seq  uint64 `json:"seq,omitempty"`
+	Prev string `json:"prev,omitempty"`
+	Hash string `json:"hash,omitempty"`
 }
 
 // Reserved keys of the detail map that AuditBackground-style callers (which have no request) use to hand over the stable identity: they are
@@ -40,6 +46,11 @@ const (
 type Logger struct {
 	out  io.Writer
 	path string // the live file, for reading the log back (query.go)
+
+	mu   sync.Mutex // the chain: one record at a time, in order
+	key  []byte     // optional HMAC key (SetChainKey); nil: a plain SHA-256 chain
+	seq  uint64
+	last string // Hash of the last record written ("" before the first)
 }
 
 // Retention policy (Phase 17's own risk note: decide this explicitly
@@ -56,13 +67,15 @@ const (
 
 // NewLogger opens (creating if needed) a rotated audit log at path.
 func NewLogger(path string) *Logger {
-	return &Logger{path: path, out: &lumberjack.Logger{
+	l := &Logger{path: path, out: &lumberjack.Logger{
 		Filename:   path,
 		MaxSize:    maxSizeMB,
 		MaxBackups: maxBackups,
 		MaxAge:     maxAgeDays,
 		Compress:   compressOld,
 	}}
+	l.resumeChain()
+	return l
 }
 
 // Close releases the open log file (tests on Windows cannot remove a directory with an open file in it; a process may call it on shutdown).
@@ -78,13 +91,21 @@ func (l *Logger) Close() {
 // alongside every call to this) remains the fallback record.
 func (l *Logger) Write(e Entry) {
 	e.Time = time.Now().UTC()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e.Seq, e.Prev, e.Hash = l.seq+1, l.last, ""
 	data, err := json.Marshal(e)
 	if err != nil {
 		slog.Error("audit: marshal entry failed", "error", err)
 		return
 	}
-	data = append(data, '\n')
-	if _, err := l.out.Write(data); err != nil {
+	hash := l.sum(data)
+	line := append(data[:len(data)-1:len(data)-1], []byte(`,"hash":"`+hash+`"}`+"\n")...)
+	if _, err := l.out.Write(line); err != nil {
 		slog.Error("audit: write entry failed", "error", err)
+		return // the chain does not advance past a record that was not written
 	}
+	l.seq, l.last = e.Seq, hash
+	// the chain position on stdout too: a copy in a log system is what shows records cut off the end of the file (chain.go)
+	slog.Info("audit chain", "seq", e.Seq, "hash", hash, "action", e.Action)
 }
