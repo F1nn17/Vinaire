@@ -242,7 +242,7 @@ func TestTLSIsTheDefaultAndNeverSkipsVerification(t *testing.T) {
 }
 
 func FuzzParseLease(f *testing.F) {
-	for _, s := range []string{"", "a|1", "|", "a|b", "a|99999999999999999999", "||", "a|-1"} {
+	for _, s := range []string{"", "a|1", "|", "a|b", "a|99999999999999999999", "||", "a|-1", "|123", "|"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {

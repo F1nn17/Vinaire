@@ -294,7 +294,7 @@ func (b *Backend) PutIfPresent(ctx context.Context, key string, sealed []byte) (
 
 func parseLease(v []byte) (holder string, until time.Time) {
 	h, e, ok := strings.Cut(string(v), "|")
-	if !ok {
+	if !ok || h == "" {
 		return "", time.Time{}
 	}
 	n, err := strconv.ParseInt(e, 10, 64)
