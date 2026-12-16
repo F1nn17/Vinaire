@@ -57,6 +57,18 @@ type SizedKV interface {
 	Limits() (sessions, bytes int)
 }
 
+// BudgetedKV is implemented by a KV that can keep the session count and the byte budget in counters of its own and decide a write
+// against them without reading the whole store (the Redis one, Roadmap Phase 129): reading everything for every login and renewal
+// costs more the more sessions there are. Both methods say ok=false when they cannot decide cheaply or the counters show no room;
+// the caller then takes the exact path above (PutGuarded / ReplaceGuarded), which reads the store, counts only live sessions and
+// puts the counters right. So a counter that drifted can only cost a slower write, never a session over the limit that matters.
+type BudgetedKV interface {
+	// TryInsert adds the session key if the counters show room for it (fewer than maxSessions, maxBytes not exceeded).
+	TryInsert(ctx context.Context, key string, sealed []byte, maxSessions, maxBytes int) (ok bool, err error)
+	// TryReplace replaces key only if it is there (present) and the budget allows; ok=false means "decide it the exact way".
+	TryReplace(ctx context.Context, key string, sealed []byte, maxBytes int) (present, ok bool, err error)
+}
+
 // ErrStoreUnavailable is returned when the shared store can't be written to.
 var ErrStoreUnavailable = errors.New("the shared session store is unavailable")
 
@@ -319,7 +331,7 @@ func (s *SharedStore) Update(sess *Session) error {
 	}
 	// The store decides, not this replica's snapshot: another replica may have revoked the session a moment ago. The byte
 	// budget is checked on the Secret as the write sees it, with this key's old value replaced (not added); lease keys count.
-	present, err := s.kv.ReplaceGuarded(ctx, key, func(cur map[string][]byte) ([]byte, error) {
+	present, err := s.replaceInStore(ctx, key, sealed, func(cur map[string][]byte) ([]byte, error) {
 		size := 0
 		for k, v := range cur {
 			if k != key {
@@ -366,7 +378,7 @@ func (s *SharedStore) Create(sess *Session) error {
 	key := storeKey(sess.ID)
 	// The count and the size are checked against the Secret as the write sees it (a version-checked patch), not
 	// against this replica's snapshot: two logins racing at the limit can't both get the last place.
-	err = s.kv.PutGuarded(ctx, key, func(cur map[string][]byte) ([]byte, error) {
+	err = s.insertInStore(ctx, key, sealed, func(cur map[string][]byte) ([]byte, error) {
 		now := time.Now()
 		live, size := 0, 0
 		for k, v := range cur {
@@ -402,6 +414,27 @@ func (s *SharedStore) Create(sess *Session) error {
 	s.snap[key] = &stored
 	s.mu.Unlock()
 	return nil
+}
+
+// insertInStore adds a session: through the store's own counters when it has them (no read of the whole store), otherwise — or when
+// the counters say it is full — the exact way, deciding on the store's content in build.
+func (s *SharedStore) insertInStore(ctx context.Context, key string, sealed []byte, build func(map[string][]byte) ([]byte, error)) error {
+	if b, ok := s.kv.(BudgetedKV); ok {
+		if done, err := b.TryInsert(ctx, key, sealed, s.maxSessions, s.maxBytes); err != nil || done {
+			return err
+		}
+	}
+	return s.kv.PutGuarded(ctx, key, build)
+}
+
+// replaceInStore is insertInStore for a renewal of a session that must still be there.
+func (s *SharedStore) replaceInStore(ctx context.Context, key string, sealed []byte, build func(map[string][]byte) ([]byte, error)) (bool, error) {
+	if b, ok := s.kv.(BudgetedKV); ok {
+		if present, done, err := b.TryReplace(ctx, key, sealed, s.maxBytes); err != nil || done {
+			return present, err
+		}
+	}
+	return s.kv.ReplaceGuarded(ctx, key, build)
 }
 
 // Delete is a person signing out: this replica forgets the session at once and the Secret is cleaned best-effort (the
