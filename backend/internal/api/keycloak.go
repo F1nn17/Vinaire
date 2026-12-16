@@ -305,6 +305,8 @@ type keycloakSetupBody struct {
 	LoginTheme bool `json:"loginTheme"`
 	// BackchannelLogout makes Keycloak tell Vinaire when a person's SSO session ends (Roadmap Phase 124); Keycloak must be able to reach Vinaire's public address.
 	BackchannelLogout bool `json:"backchannelLogout"`
+	// GroupsMapper adds a mapper that puts the person's Keycloak groups into the ID token (Roadmap Phase 127), as the claim Vinaire reads.
+	GroupsMapper bool `json:"groupsMapper"`
 }
 
 // KeycloakSetupResult is the answer to a setup.
@@ -375,6 +377,9 @@ func (h *Handler) KeycloakSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	if b.BackchannelLogout {
 		p.BackchannelLogoutURL = origin + "/api/v1/auth/oidc/backchannel-logout"
+	}
+	if b.GroupsMapper {
+		p.GroupsClaim = h.groupsClaim()
 	}
 	b.AdminPassword, b.UserPassword = "", "" // out of the plain struct as soon as they're wrapped
 	if err := p.Validate(); err != nil {
@@ -510,7 +515,8 @@ func (h *Handler) brokerFor(mode, adoptLegacyIssuer string) authn.IdentityBroker
 	if ok, _ := h.brokerAvailable(); !ok {
 		return nil
 	}
-	return &oidcbroker.Broker{Clientset: h.BrokerClientset, Namespace: h.BrokerNamespace, TTL: h.BrokerTTL, Audit: h.AuditBackground, AdoptLegacyIssuer: adoptLegacyIssuer}
+	return &oidcbroker.Broker{Clientset: h.BrokerClientset, Namespace: h.BrokerNamespace, TTL: h.BrokerTTL, Audit: h.AuditBackground, AdoptLegacyIssuer: adoptLegacyIssuer,
+		GroupRules: h.GroupRulesSource(), RolePrefix: h.RolePrefix}
 }
 
 // chooseIdentityMode picks and checks the mode before anything is created in Keycloak. A Keycloak on plain

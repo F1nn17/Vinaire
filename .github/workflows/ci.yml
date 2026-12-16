@@ -600,12 +600,72 @@ jobs:
         if: always()
         run: k3d cluster delete vinaire-upgrade
 
+  # Roadmap Phase 127: a person in Keycloak groups gets bindings from the rules at sign-in and loses them when they leave the group (scripts/e2e-keycloak-groups.sh); Vinaire's own identity cannot bind anything but the chart's reader/viewer. About 5 minutes; PR-only.
+  keycloak-groups:
+    name: Groups become rights through Keycloak (real Keycloak, real cluster)
+    needs: guard
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && needs.guard.result == 'success')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install k3d and Helm
+        run: .github/scripts/install-tools.sh k3d helm
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+
+      - name: Build the image from this checkout
+        run: docker build -t vinaire:groups .
+
+      - name: Create the cluster and load the image
+        run: |
+          k3d cluster create vinaire-groups --agents 0 --no-lb --wait --timeout 180s
+          k3d image import vinaire:groups -c vinaire-groups
+
+      - name: Wait until the cluster's API answers steadily
+        run: .github/scripts/wait-for-cluster.sh
+
+      - name: Run the stand
+        run: IMAGE_REPO=vinaire IMAGE_TAG=groups bash scripts/e2e-keycloak-groups.sh
+
+      - name: Delete k3d cluster
+        if: always()
+        run: k3d cluster delete vinaire-groups
+
+  # Roadmap Phase 127: direct OIDC like Headlamp — a NEW k3d cluster whose API server trusts a Dex over https with a private CA, sign-in through Vinaire, a Group binding gives rights, removing it takes them away (scripts/e2e-oidc-groups.sh). About 4 minutes; PR-only.
+  oidc-groups:
+    name: Groups through an API server that trusts the provider (k3d with --oidc-*, Dex over https)
+    needs: guard
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && needs.guard.result == 'success')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install k3d and Helm
+        run: .github/scripts/install-tools.sh k3d helm
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+
+      - name: Build the image from this checkout
+        run: docker build -t vinaire:groups .
+
+      - name: Run the stand
+        run: IMAGE_REPO=vinaire IMAGE_TAG=groups bash scripts/e2e-oidc-groups.sh
+
+      - name: Clean up
+        if: always()
+        run: k3d cluster delete e2e-oidc || true
+
   # Roadmap Phase 117: the one job the Release gate looks for. It runs (always) on a manual run only and fails unless every
   # job it needs finished `success` - skipped, cancelled and failure all count as not verified.
   full-verification:
     name: Full verification passed
     if: ${{ always() && github.event_name == 'workflow_dispatch' }}
-    needs: [guard, integration, keycloak-e2e, chart-upgrade, ha-chaos, ha-keycloak, ha-redis]
+    needs: [guard, integration, keycloak-e2e, chart-upgrade, ha-chaos, ha-keycloak, ha-redis, keycloak-groups, oidc-groups]
     runs-on: ubuntu-latest
     steps:
       - name: Every verification job must have succeeded
@@ -616,7 +676,7 @@ jobs:
           printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           bad=$(printf '%s' "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success") | .key] | join(", ")')
           n=$(printf '%s' "$NEEDS" | jq 'length')
-          if [ "$n" -ne 7 ]; then echo "::error::expected 7 verification jobs, saw $n"; exit 1; fi
+          if [ "$n" -ne 9 ]; then echo "::error::expected 9 verification jobs, saw $n"; exit 1; fi
           if [ -n "$bad" ]; then
             echo "::error::not verified - these jobs did not succeed: $bad"; exit 1
           fi

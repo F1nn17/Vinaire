@@ -397,7 +397,7 @@ kubectl create clusterrolebinding shiraku-admin --clusterrole=cluster-admin \
 
 Имя — `oidc-` и имя пользователя (его показывает меню пользователя); дальше роли можно привязывать на странице Access control
 в Vinaire. Если Keycloak недоступен, в кластере ничего не ломается — ждут только новые входы, а вставка токена работает.
-Группы Keycloak не переносятся (в токене ServiceAccount их нет) — по решению, а не по недосмотру: учёт групп заставил бы Vinaire выдавать права от своего имени (см. [docs/decisions.md](docs/decisions.md)). Привязывайте роли к каждому аккаунту или используйте https и собственный OIDC API-сервера, где группы работают штатно.
+Группы Keycloak могут стать правами двумя способами ([docs/sso.ru.md](docs/sso.ru.md#группы-и-права)): если API-сервер доверяет провайдеру — обычный binding на субъект `Group`; в режиме ServiceAccount — установите с `groupRoles.enabled=true` и задайте в Settings → Sign-in правила «группа → `reader`/`viewer`» (решение владельца от 2026-12-16, [docs/decisions.md](docs/decisions.md)): Vinaire привязывает только эти две роли чарта, только вошедшему человеку, и снимает их, когда человек выходит из группы (при ближайшем продлении).
 
 Подключение корпоративного SSO (SAML/LDAP через Keycloak или OIDC-провайдер напрямую, и чему должен доверять API-сервер): [docs/sso.ru.md](./docs/sso.ru.md).
 

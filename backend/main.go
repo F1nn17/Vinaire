@@ -71,6 +71,15 @@ func main() {
 		slog.Error("invalid configuration", "error", "OIDC_USERNAME_CLAIM must be a claim name: letters, digits and . _ : / - only, at most 64 characters")
 		os.Exit(1)
 	}
+	extraScopes, err := authn.ParseExtraScopes(cfg.OIDCExtraScopes)
+	if err != nil {
+		slog.Error("invalid configuration", "error", err)
+		os.Exit(1)
+	}
+	if !authn.ValidGroupsClaim(cfg.OIDCGroupsClaim) {
+		slog.Error("invalid configuration", "error", "OIDC_GROUPS_CLAIM must be a claim name: letters, digits and . _ : / - only, at most 64 characters")
+		os.Exit(1)
+	}
 	if err := config.ValidateCORSOrigins(cfg.CORSAllowedOrigins); err != nil {
 		slog.Error("invalid configuration", "error", err)
 		os.Exit(1)
@@ -94,7 +103,9 @@ func main() {
 		OIDCClientSecret:  cfg.OIDCClientSecret,
 		OIDCRedirectURL:   cfg.OIDCRedirectURL,
 		OIDCUsernameClaim: cfg.OIDCUsernameClaim,
+		OIDCGroupsClaim:   cfg.OIDCGroupsClaim,
 		OIDCOfflineAccess: cfg.OIDCOfflineAccess,
+		OIDCExtraScopes:   extraScopes,
 
 		SessionMaxTTL:     cfg.SessionMaxTTL,
 		SessionTokenTTL:   cfg.SessionTokenTTL,
@@ -290,6 +301,7 @@ func main() {
 		workloadsHandler.BrokerTTL = cfg.SessionMaxTTL
 	}
 	workloadsHandler.RolePrefix = os.Getenv("ROLE_PREFIX")
+	workloadsHandler.GroupRolesEnabled = os.Getenv("GROUP_ROLES_ENABLED") == "true"
 	// Roadmap Phase 96: which reverse proxies' X-Forwarded-Proto is believed. A list that cannot be read is fatal — silently
 	// trusting nobody would break every sign-in behind the proxy, silently trusting everybody would be worse.
 	proxies, proxyWarnings, err := trustedproxy.Parse(cfg.TrustedProxies)

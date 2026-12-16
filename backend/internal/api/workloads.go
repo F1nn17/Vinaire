@@ -107,6 +107,10 @@ type Handler struct {
 	BrokerClientset kubernetes.Interface
 	BrokerNamespace string
 	BrokerTTL       time.Duration
+	// GroupRolesEnabled (GROUP_ROLES_ENABLED, set by the chart's groupRoles.enabled; Roadmap Phase 127): the cluster has been told
+	// Vinaire may bind the reader and viewer roles, so groups can become RoleBindings (grouproles.go).
+	GroupRolesEnabled bool
+	groupRules        groupRolesCache
 	// RolePrefix (ROLE_PREFIX, set by the chart to its full name) is the prefix of the chart's ClusterRoles —
 	// <prefix>-viewer, -installer, -node-admin, -rbac-admin, -lifecycle-admin, -admin — so the wizard can print
 	// commands that name them. Empty outside the chart.

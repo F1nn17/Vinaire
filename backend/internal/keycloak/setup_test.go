@@ -19,14 +19,15 @@ type fakeKeycloak struct {
 	realms   map[string]bool
 	clients  map[string]map[string]any // clientId -> representation
 	users    map[string]bool
-	themes   []string                  // login themes the server lists
-	realmRep map[string]map[string]any // realm representations
+	themes   []string                    // login themes the server lists
+	realmRep map[string]map[string]any   // realm representations
+	mappers  map[string][]map[string]any // client uuid -> protocol mappers
 	gotToken string
 	bodies   []string // every request body, to prove no password leaks beyond the user's own credential
 }
 
 func newFake(t *testing.T) (*fakeKeycloak, *httptest.Server) {
-	f := &fakeKeycloak{realms: map[string]bool{"master": true}, clients: map[string]map[string]any{}, users: map[string]bool{}, realmRep: map[string]map[string]any{}}
+	f := &fakeKeycloak{realms: map[string]bool{"master": true}, clients: map[string]map[string]any{}, users: map[string]bool{}, mappers: map[string][]map[string]any{}, realmRep: map[string]map[string]any{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -84,6 +85,14 @@ func newFake(t *testing.T) (*fakeKeycloak, *httptest.Server) {
 			f.clients[body["clientId"].(string)] = body
 			w.Header().Set("Location", r.URL.Path+"/"+id)
 			w.WriteHeader(http.StatusCreated)
+		case strings.Contains(r.URL.Path, "/protocol-mappers/models"):
+			cid := strings.Split(r.URL.Path, "/")[5]
+			if r.Method == "POST" {
+				f.mappers[cid] = append(f.mappers[cid], body)
+				w.WriteHeader(http.StatusCreated)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(f.mappers[cid])
 		case r.Method == "GET" && strings.Contains(r.URL.Path, "/clients/") && strings.HasSuffix(r.URL.Path, "/client-secret"):
 			_, _ = w.Write([]byte(`{"type":"secret","value":"the-client-secret"}`))
 		case r.Method == "GET" && strings.Contains(r.URL.Path, "/clients/"):
@@ -300,5 +309,44 @@ func TestBackchannelLogoutIsSetOnlyWhenAsked(t *testing.T) {
 	bad.BackchannelLogoutURL = "javascript:alert(1)"
 	if err := bad.Validate(); err == nil {
 		t.Error("a non-http URL was accepted as the logout URL")
+	}
+}
+
+// Roadmap Phase 127: the groups mapper is added only when asked, once, with the claim Vinaire reads and no leading slash.
+func TestTheGroupsMapperIsAddedOnlyWhenAsked(t *testing.T) {
+	ctx := context.Background()
+	f, srv := newFake(t)
+	if _, err := Setup(ctx, srv.Client(), params(srv.URL)); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.mappers["id-vinaire"]) != 0 {
+		t.Fatalf("a mapper without being asked: %v", f.mappers)
+	}
+	asked := params(srv.URL)
+	asked.GroupsClaim = "groups"
+	res, err := Setup(ctx, srv.Client(), asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms := f.mappers["id-vinaire"]
+	if len(ms) != 1 || ms[0]["protocolMapper"] != "oidc-group-membership-mapper" {
+		t.Fatalf("mappers: %v", ms)
+	}
+	cfg, _ := ms[0]["config"].(map[string]any)
+	if cfg["claim.name"] != "groups" || cfg["full.path"] != "false" || cfg["id.token.claim"] != "true" {
+		t.Errorf("config: %v", cfg)
+	}
+	if !strings.Contains(fmt.Sprint(res.Steps), "Groups in the ID token created") {
+		t.Errorf("steps: %v", res.Steps)
+	}
+	if res, _ = Setup(ctx, srv.Client(), asked); !strings.Contains(fmt.Sprint(res.Steps), "Groups in the ID token reused") || len(f.mappers["id-vinaire"]) != 1 {
+		t.Errorf("a second run must add nothing: %v %v", res.Steps, f.mappers)
+	}
+	for _, bad := range []string{"a b", "g\"x", strings.Repeat("a", 65)} {
+		p := asked
+		p.GroupsClaim = bad
+		if err := p.Validate(); err == nil {
+			t.Errorf("claim %q accepted", bad)
+		}
 	}
 }

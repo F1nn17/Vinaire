@@ -63,9 +63,14 @@ type Config struct {
 	// OIDCUsernameClaim names the ID-token claim shown as the person's name (display and audit only, never an identity); empty
 	// means preferred_username, then name, then email.
 	OIDCUsernameClaim string
+	// OIDCGroupsClaim (OIDC_GROUPS_CLAIM) names the ID-token claim that lists a person's groups; empty means "groups". Used only to
+	// turn groups into RoleBindings by the saved rules (Roadmap Phase 127).
+	OIDCGroupsClaim string
 	// OIDCOfflineAccess adds the scope offline_access to the sign-in (AuthMode "oidc" only), so a provider that issues refresh
 	// tokens only for it (Dex, Entra ID, Okta) lets a session be renewed. Off by default.
 	OIDCOfflineAccess bool
+	// OIDCExtraScopes is the raw OIDC_EXTRA_SCOPES (validated in main with authn.ParseExtraScopes).
+	OIDCExtraScopes string
 
 	// StaticDir, if set and the directory exists, is served as the
 	// frontend's static export (Roadmap Phase 10's single combined image —
@@ -203,7 +208,9 @@ const (
 	envOIDCClientSecret     = "OIDC_CLIENT_SECRET"
 	envOIDCRedirectURL      = "OIDC_REDIRECT_URL"
 	envOIDCUsernameClaim    = "OIDC_USERNAME_CLAIM"
+	envOIDCGroupsClaim      = "OIDC_GROUPS_CLAIM"
 	envOIDCOfflineAccess    = "OIDC_OFFLINE_ACCESS"
+	envOIDCExtraScopes      = "OIDC_EXTRA_SCOPES"
 	envStaticDir            = "STATIC_DIR"
 	envClusterContexts      = "CLUSTER_CONTEXTS"
 	envClusterName          = "CLUSTER_NAME"
@@ -267,7 +274,9 @@ func Load() Config {
 		OIDCClientSecret:   os.Getenv(envOIDCClientSecret),
 		OIDCRedirectURL:    getEnv(envOIDCRedirectURL, defaultOIDCRedirectURL),
 		OIDCUsernameClaim:  os.Getenv(envOIDCUsernameClaim),
+		OIDCGroupsClaim:    os.Getenv(envOIDCGroupsClaim),
 		OIDCOfflineAccess:  os.Getenv(envOIDCOfflineAccess) == "true",
+		OIDCExtraScopes:    strings.TrimSpace(os.Getenv(envOIDCExtraScopes)),
 		StaticDir:          os.Getenv(envStaticDir),
 		ClusterContexts:    splitCSV(os.Getenv(envClusterContexts)),
 		ClusterName:        os.Getenv(envClusterName),

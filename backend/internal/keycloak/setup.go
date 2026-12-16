@@ -54,6 +54,10 @@ type Params struct {
 	// the Keycloak server (an address inside a cluster is not reachable from Keycloak outside it). Empty leaves the client alone.
 	BackchannelLogoutURL string
 
+	// GroupsClaim, when set, adds a protocol mapper to the client that puts the person's Keycloak groups into the ID token under this
+	// claim name (Roadmap Phase 127; names without the leading "/"). Empty leaves the client's mappers alone.
+	GroupsClaim string
+
 	// An optional first user.
 	User      string
 	UserEmail string
@@ -83,6 +87,7 @@ var (
 
 	nameRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
 	userRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$`)
+	claimRe = regexp.MustCompile(`^[A-Za-z0-9._:/-]{1,64}$`)
 	emailRe = regexp.MustCompile(`^[^@\s]{1,64}@[^@\s]{1,255}$`)
 )
 
@@ -110,6 +115,9 @@ func (p Params) Validate() error {
 		if err != nil || (ru.Scheme != "https" && ru.Scheme != "http") || ru.Host == "" || ru.User != nil || ru.Fragment != "" || strings.ContainsAny(v, "*") {
 			return fmt.Errorf("%w: the %s must be a plain http(s) URL (no wildcard)", ErrInvalid, field)
 		}
+	}
+	if p.GroupsClaim != "" && !claimRe.MatchString(p.GroupsClaim) {
+		return fmt.Errorf("%w: the groups claim must be letters, digits, '.', '_', ':', '/' or '-' (up to 64)", ErrInvalid)
 	}
 	if p.User != "" {
 		if !userRe.MatchString(p.User) {
@@ -197,6 +205,14 @@ func Setup(ctx context.Context, hc *http.Client, p Params) (Result, error) {
 			return res, fmt.Errorf("set the back-channel logout URL: %w", err)
 		}
 		res.Steps = append(res.Steps, Step{"Back-channel logout", st})
+	}
+
+	if p.GroupsClaim != "" {
+		st, err := c.ensureGroupsMapper(ctx, realmPath, id, p.GroupsClaim)
+		if err != nil {
+			return res, fmt.Errorf("add the groups mapper: %w", err)
+		}
+		res.Steps = append(res.Steps, Step{"Groups in the ID token", st})
 	}
 
 	if p.LoginTheme {
@@ -413,6 +429,41 @@ func (c *client) ensureBackchannelLogout(ctx context.Context, realmPath, id, log
 		return "", orStatus(err, status)
 	}
 	return "updated", nil
+}
+
+// groupsMapperName is the name of the mapper Vinaire adds; it is how a second run finds it.
+const groupsMapperName = "vinaire-groups"
+
+// ensureGroupsMapper adds a "group membership" mapper to the client, so the ID token carries the person's groups (Roadmap Phase 127).
+// An existing mapper of that name is left as it is. Nothing else on the client changes.
+func (c *client) ensureGroupsMapper(ctx context.Context, realmPath, id, claim string) (string, error) {
+	path := realmPath + "/clients/" + url.PathEscape(id) + "/protocol-mappers/models"
+	status, _, body, err := c.doBody(ctx, http.MethodGet, path, nil)
+	if err != nil || status != http.StatusOK {
+		return "", orStatus(err, status)
+	}
+	var have []map[string]any
+	if err := json.Unmarshal(body, &have); err != nil {
+		return "", err
+	}
+	for _, m := range have {
+		if m["name"] == groupsMapperName {
+			if cfg, _ := m["config"].(map[string]any); cfg["claim.name"] == claim {
+				return "reused", nil
+			}
+			return "reused (claim differs: change it in Keycloak or delete the mapper " + groupsMapperName + ")", nil
+		}
+	}
+	status, _, err = c.do(ctx, http.MethodPost, path, map[string]any{
+		"name": groupsMapperName, "protocol": "openid-connect", "protocolMapper": "oidc-group-membership-mapper",
+		"config": map[string]string{
+			"claim.name": claim, "full.path": "false", "id.token.claim": "true", "access.token.claim": "true", "userinfo.token.claim": "false",
+		},
+	})
+	if err != nil || status != http.StatusCreated {
+		return "", orStatus(err, status)
+	}
+	return "created", nil
 }
 
 // LoginThemeName is the theme Vinaire hands out (frontend/src/lib/keycloakTheme.ts).

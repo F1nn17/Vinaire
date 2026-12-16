@@ -14,6 +14,8 @@ named, with the reason, in `backend/router_test.go`.
 | GET | `/api/v1/audit` | yes | — |
 | GET | `/api/v1/audit/verify` | yes | — |
 | GET | `/api/v1/auth/config` | no | — |
+| GET | `/api/v1/auth/group-roles` | yes | — |
+| PUT | `/api/v1/auth/group-roles` | yes | yes |
 | DELETE | `/api/v1/auth/keycloak` | yes | yes |
 | GET | `/api/v1/auth/keycloak` | yes | — |
 | POST | `/api/v1/auth/keycloak/login-theme` | yes | yes |

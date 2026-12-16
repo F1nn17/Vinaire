@@ -98,6 +98,10 @@ spec:
             - name: OIDC_OFFLINE_ACCESS
               value: "true"
             {{- end }}
+            {{- with .Values.oidc.extraScopes }}
+            - name: OIDC_EXTRA_SCOPES
+              value: {{ join " " . | quote }}
+            {{- end }}
             {{- with .Values.oidc.usernameClaim }}
             - name: OIDC_USERNAME_CLAIM
               value: {{ . | quote }}
@@ -107,6 +111,14 @@ spec:
             # is right unless frontendURL says otherwise (e.g. the UI is on another address).
             - name: FRONTEND_URL
               value: {{ default "/" .Values.frontendURL | quote }}
+            {{- if .Values.groupRoles.enabled }}
+            - name: GROUP_ROLES_ENABLED
+              value: "true"
+            {{- end }}
+            {{- with .Values.groupRoles.claim }}
+            - name: OIDC_GROUPS_CLAIM
+              value: {{ . | quote }}
+            {{- end }}
             # the prefix of this chart's roles, so Settings -> Sign-in can print commands that name them
             - name: ROLE_PREFIX
               value: {{ include "vinaire.fullname" . | quote }}
@@ -316,9 +328,15 @@ spec:
             {{- if and (eq (include "vinaire.sessionStore" .) "redis") (((.Values.sessions.redis).caSecret).name) }}
             - {name: redis-ca, mountPath: /etc/vinaire/redis-ca, readOnly: true}
             {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
       volumes:
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
         - name: audit
           {{- if .Values.audit.persistence.enabled }}
           persistentVolumeClaim:

@@ -23,11 +23,12 @@ import (
 // providerControl steers the fake identity provider of the renewal tests.
 type providerControl struct {
 	mu             sync.Mutex
-	refresh        string // "" ok, "invalid_grant", "down", "hang" (never answers until the caller gives up)
-	strict         bool   // like a Keycloak that rotates: only the newest refresh token is accepted, a spent one is refused
-	current        string // the newest refresh token (strict mode)
-	refreshSubject string // the subject the refreshed ID token names ("" = the same person)
-	noRefreshToken bool   // the code exchange gives no refresh token
+	refresh        string   // "" ok, "invalid_grant", "down", "hang" (never answers until the caller gives up)
+	strict         bool     // like a Keycloak that rotates: only the newest refresh token is accepted, a spent one is refused
+	current        string   // the newest refresh token (strict mode)
+	refreshSubject string   // the subject the refreshed ID token names ("" = the same person)
+	noRefreshToken bool     // the code exchange gives no refresh token
+	groups         []string // the groups claim of every ID token the provider signs from now on (nil: no such claim)
 	refreshCalls   atomic.Int32
 	rotations      atomic.Int32
 }
@@ -51,7 +52,15 @@ func renewalProvider(t *testing.T) (*httptest.Server, *providerControl) {
 		raw, err := jwt.Signed(sig).Claims(jwt.Claims{
 			Issuer: srv.URL + "/realms/vinaire", Subject: sub, Audience: jwt.Audience{"vinaire"},
 			IssuedAt: jwt.NewNumericDate(time.Now()), Expiry: jwt.NewNumericDate(time.Now().Add(5 * time.Minute)),
-		}).Claims(map[string]any{"preferred_username": "shiraku"}).Serialize()
+		}).Claims(func() map[string]any {
+			ctl.mu.Lock()
+			defer ctl.mu.Unlock()
+			c := map[string]any{"preferred_username": "shiraku"}
+			if ctl.groups != nil {
+				c["groups"] = ctl.groups
+			}
+			return c
+		}()).Serialize()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -131,7 +140,9 @@ type renewingBroker struct {
 	gone             atomic.Bool
 	failRenew        atomic.Bool // the Kubernetes call that mints the new credential fails
 	lastTTL          atomic.Int64
-	onRenew          atomic.Pointer[func()] // runs while a renewal is under way (after the provider, before the save)
+	onRenew          atomic.Pointer[func()]   // runs while a renewal is under way (after the provider, before the save)
+	lastLogin        atomic.Pointer[Identity] // what the broker was told at sign-in, and at the last renewal
+	lastRenewed      atomic.Pointer[Identity]
 }
 
 func (b *renewingBroker) token(prefix string, n int32, ttl time.Duration) BrokeredToken {
@@ -142,9 +153,11 @@ func (b *renewingBroker) token(prefix string, n int32, ttl time.Duration) Broker
 	return BrokeredToken{Token: fmt.Sprintf("%s-%d", prefix, n), Expiry: time.Now().Add(ttl), KubernetesUser: "system:serviceaccount:vinaire-users:oidc-shiraku"}
 }
 func (b *renewingBroker) TokenFor(_ context.Context, id Identity) (BrokeredToken, error) {
+	b.lastLogin.Store(&id)
 	return b.token("login", b.logins.Add(1), id.TokenTTL), nil
 }
 func (b *renewingBroker) RenewToken(ctx context.Context, id Identity) (BrokeredToken, error) {
+	b.lastRenewed.Store(&id)
 	if b.gone.Load() {
 		return BrokeredToken{}, ErrAccountGone
 	}
@@ -547,5 +560,70 @@ func TestDirectModeRenewsTheIDTokenWithTheRefreshToken(t *testing.T) {
 	r2.AddCookie(cookie)
 	if _, ok := m.Authenticate(r2); ok {
 		t.Fatal("a session the provider no longer vouches for was kept")
+	}
+}
+
+// Roadmap Phase 127: the groups the provider vouches for reach the broker at sign-in, and again at every renewal that brought a
+// fresh ID token — which is how a person who left a group loses its rights within one credential lifetime.
+func TestTheGroupsOfTheIDTokenReachTheBrokerAtSignInAndAtEveryRenewal(t *testing.T) {
+	p, ctl := renewalProvider(t)
+	ctl.set(func(c *providerControl) { c.groups = []string{"/team/admins", "readers"} })
+	m := newTokenManager(t)
+	b := &renewingBroker{}
+	m.SetIdentityBroker(b)
+	if err := m.ConfigureOIDC(context.Background(), http.DefaultClient, p.URL+"/realms/vinaire", "vinaire", "s", "https://v/cb", true); err != nil {
+		t.Fatal(err)
+	}
+	w := signIn(t, m)
+	if w.Code != http.StatusFound {
+		t.Fatalf("sign-in: %d %s", w.Code, w.Body)
+	}
+	id := b.lastLogin.Load()
+	if id == nil || !id.GroupsKnown || len(id.Groups) != 2 || id.Groups[0] != "readers" || id.Groups[1] != "team/admins" {
+		t.Fatalf("the broker was told %+v at sign-in", id)
+	}
+	var cookie *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == sessionCookie {
+			cookie = c
+		}
+	}
+	sessID := cookie.Value
+	due := func() {
+		cur, _ := m.Sessions.Get(sessID)
+		cp := *cur
+		cp.TokenExpiresAt = time.Now().Add(time.Minute)
+		if err := m.Sessions.Update(&cp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the person is taken out of "readers" at the provider; the next renewal says so
+	ctl.set(func(c *providerControl) { c.groups = []string{"/team/admins"} })
+	due()
+	r := httptest.NewRequest("GET", "/api/v1/pods", nil)
+	r.AddCookie(cookie)
+	if _, ok := m.Authenticate(r); !ok {
+		t.Fatal("the renewal ended the session")
+	}
+	got := b.lastRenewed.Load()
+	if got == nil || !got.GroupsKnown || len(got.Groups) != 1 || got.Groups[0] != "team/admins" {
+		t.Fatalf("the broker was told %+v at the renewal", got)
+	}
+}
+
+// A provider that sends no groups claim says the person has none (GroupsKnown, empty), not that nothing is known.
+func TestAnIDTokenWithoutTheClaimMeansNoGroups(t *testing.T) {
+	p, _ := renewalProvider(t)
+	m := newTokenManager(t)
+	b := &renewingBroker{}
+	m.SetIdentityBroker(b)
+	if err := m.ConfigureOIDC(context.Background(), http.DefaultClient, p.URL+"/realms/vinaire", "vinaire", "s", "https://v/cb", true); err != nil {
+		t.Fatal(err)
+	}
+	if w := signIn(t, m); w.Code != http.StatusFound {
+		t.Fatalf("sign-in: %d", w.Code)
+	}
+	if id := b.lastLogin.Load(); id == nil || !id.GroupsKnown || len(id.Groups) != 0 {
+		t.Fatalf("%+v", id)
 	}
 }

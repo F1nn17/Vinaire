@@ -168,7 +168,15 @@
         "existingSecretKey": { "type": "string" },
         "redirectURL": { "type": "string" },
         "usernameClaim": { "type": "string", "pattern": "^[A-Za-z0-9._:/-]{0,64}$" },
-        "offlineAccess": { "type": "boolean" }
+        "offlineAccess": { "type": "boolean" },
+        "extraScopes": { "type": "array", "maxItems": 10, "items": { "type": "string", "pattern": "^[A-Za-z0-9._:/-]{1,64}$" } }
+      }
+    },
+    "groupRoles": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "claim": { "type": "string", "pattern": "^[A-Za-z0-9._:/-]{0,64}$" }
       }
     },
     "frontendURL": { "type": "string" },

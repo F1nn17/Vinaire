@@ -1,0 +1,39 @@
+{{- $_ := include "vinaire.defaults" . -}}
+{{- if and .Values.groupRoles.enabled .Values.keycloak.serviceAccountSignIn.enabled }}
+# Groups become rights (Roadmap Phase 127). Vinaire's own ServiceAccount may create and delete RoleBindings and
+# ClusterRoleBindings — and bind ONLY this chart's -reader and -viewer roles: Kubernetes' escalation check refuses a binding to
+# any other role unless the creator already holds all of its rights or has `bind` on it, and `bind` is given here by name.
+# Vinaire creates no Role or ClusterRole, only bindings it labels (managed-by: vinaire, vinaire.io/group-role-for) and removes
+# only those. Every change is audited (group-roles-applied).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "vinaire.fullname" . }}-group-roles
+  labels:
+    {{- include "vinaire.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["rolebindings", "clusterrolebindings"]
+    verbs: ["get", "list", "create", "delete"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    verbs: ["bind"]
+    resourceNames:
+      - {{ include "vinaire.fullname" . }}-reader
+      - {{ include "vinaire.fullname" . }}-viewer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "vinaire.fullname" . }}-group-roles
+  labels:
+    {{- include "vinaire.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "vinaire.fullname" . }}-group-roles
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "vinaire.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
