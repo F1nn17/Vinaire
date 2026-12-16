@@ -58,6 +58,9 @@ type Session struct {
 	RefreshToken string
 	// Subject and Issuer are who the session was made for; a renewal that comes back for someone else ends it.
 	Subject, Issuer string
+	// Sid is the identity provider's id of the SSO session this sign-in belongs to (the ID token's `sid` claim); a back-channel
+	// logout (backchannel.go) ends the sessions that carry it. Empty when the provider sends none.
+	Sid string
 	// TokenExpiresAt is when K8sToken stops working — earlier than ExpiresAt for a renewable session.
 	TokenExpiresAt time.Time
 	// ValidatedAt is when the identity provider last confirmed the person (at sign-in or at a renewal).
@@ -215,4 +218,18 @@ func (s *MemoryStore) Revoke(ref string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// RevokeMatching ends every session a back-channel logout names (backchannel.go).
+func (s *MemoryStore) RevokeMatching(m LogoutMatch) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for id, sess := range s.sessions {
+		if m.matches(sess) {
+			delete(s.sessions, id)
+			n++
+		}
+	}
+	return n, nil
 }

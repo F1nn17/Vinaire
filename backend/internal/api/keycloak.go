@@ -303,6 +303,8 @@ type keycloakSetupBody struct {
 	IdentityMode string `json:"identityMode"`
 	// LoginTheme asks Keycloak to show its sign-in page in Vinaire's look (the "vinaire" theme, if it is installed there).
 	LoginTheme bool `json:"loginTheme"`
+	// BackchannelLogout makes Keycloak tell Vinaire when a person's SSO session ends (Roadmap Phase 124); Keycloak must be able to reach Vinaire's public address.
+	BackchannelLogout bool `json:"backchannelLogout"`
 }
 
 // KeycloakSetupResult is the answer to a setup.
@@ -370,6 +372,9 @@ func (h *Handler) KeycloakSetup(w http.ResponseWriter, r *http.Request) {
 		Realm: b.Realm, ClientID: b.ClientID, RedirectURL: redirect, Origin: origin,
 		LoginTheme: b.LoginTheme,
 		User:       b.User, UserEmail: b.UserEmail, UserPass: keycloak.NewSecret(b.UserPassword), UserMustChangePassword: b.UserChangePassword,
+	}
+	if b.BackchannelLogout {
+		p.BackchannelLogoutURL = origin + "/api/v1/auth/oidc/backchannel-logout"
 	}
 	b.AdminPassword, b.UserPassword = "", "" // out of the plain struct as soon as they're wrapped
 	if err := p.Validate(); err != nil {

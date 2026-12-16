@@ -217,6 +217,7 @@ func (m *Manager) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt:      expiry,
 		Subject:        idToken.Subject,
 		Issuer:         idToken.Issuer,
+		Sid:            sidFromClaims(rawClaims),
 		TokenExpiresAt: tokenExpiry,
 		ValidatedAt:    time.Now(),
 		Cluster:        m.loginCluster(),

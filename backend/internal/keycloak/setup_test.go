@@ -269,3 +269,36 @@ func asked2(base string) Params {
 	p.LoginTheme = true
 	return p
 }
+
+// Roadmap Phase 124: the back-channel logout URL is set on the client only when asked, and nothing else on the client changes.
+func TestBackchannelLogoutIsSetOnlyWhenAsked(t *testing.T) {
+	ctx := context.Background()
+	f, srv := newFake(t)
+	if _, err := Setup(ctx, srv.Client(), params(srv.URL)); err != nil {
+		t.Fatal(err)
+	}
+	if attrs, _ := f.clients["vinaire"]["attributes"].(map[string]any); attrs["backchannel.logout.url"] != nil {
+		t.Fatalf("set without being asked: %v", attrs)
+	}
+	asked := params(srv.URL)
+	asked.BackchannelLogoutURL = "https://vinaire.example.com/api/v1/auth/oidc/backchannel-logout"
+	res, err := Setup(ctx, srv.Client(), asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attrs, _ := f.clients["vinaire"]["attributes"].(map[string]any)
+	if attrs["backchannel.logout.url"] != asked.BackchannelLogoutURL || attrs["backchannel.logout.session.required"] != "true" || attrs["pkce.code.challenge.method"] != "S256" {
+		t.Fatalf("attributes: %v", attrs)
+	}
+	if !strings.Contains(fmt.Sprint(res.Steps), "Back-channel logout updated") {
+		t.Errorf("steps: %v", res.Steps)
+	}
+	if res, _ = Setup(ctx, srv.Client(), asked); !strings.Contains(fmt.Sprint(res.Steps), "Back-channel logout reused") {
+		t.Errorf("a second run should change nothing: %v", res.Steps)
+	}
+	bad := asked
+	bad.BackchannelLogoutURL = "javascript:alert(1)"
+	if err := bad.Validate(); err == nil {
+		t.Error("a non-http URL was accepted as the logout URL")
+	}
+}

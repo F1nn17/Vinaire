@@ -387,7 +387,16 @@ flow.
   within seconds anyway). Concurrent requests share one renewal (`singleflight`, per replica) and, between replicas, a **lease** (key `l-<hash>` of the shared Secret, taken with a `resourceVersion` precondition — `patch` is all the Role needs; `RenewalCoordinator`) lets only one replica present the refresh token while the others wait for its result — a rotated refresh token must not be used twice, the provider may end the whole session on a second use; a renewal is saved with `PutIfPresent` (a version-checked patch that never creates the key), so a session revoked meanwhile is not brought back and the renewed credential is dropped (Phase 100); a lease that can't be taken means no rotation; the lease's length is **computed from the worst renewal** (`renewLeaseTTL()`: both outward calls, the save's retry budget `renewSaveBudget` and its last store call, plus a margin) — change any of those and the lease follows, and `TestAReplicaCannotTakeTheLeaseWhileTheOtherIsStillTryingToSaveTheRotatedToken` fails if it ever stops covering the save (Phase 114). Exposure after a person
   is disabled in Keycloak is at most one credential lifetime. Keycloak groups are **deliberately not mapped to roles** (owner's decision of 2026-10-24, Phase 87 — a
   ServiceAccount token carries none, and honouring them would make Vinaire grant rights on its own authority; see
-  docs/decisions.md — don't add it quietly; roles are bound per account) and back-channel logout (Keycloak telling Vinaire at once).
+  docs/decisions.md — don't add it quietly; roles are bound per account) 
+  Back-channel logout exists since Phase 124 (see the next entry).
+- Back-channel logout and shared login blocks (Roadmap Phase 124, `internal/authn/backchannel.go`, `internal/api/backchannel.go`,
+  `internal/authn/sharedblocks.go`): `POST /api/v1/auth/oidc/backchannel-logout` is the one state-changing route with **no session and no
+  Origin check on purpose** — the identity provider calls it, and the signed logout token is the credential. Keep every check in
+  `Manager.BackchannelLogout` (signature/issuer/audience/expiry, the logout event, **no `nonce`**, `sub` or `sid`, a `jti` used once, `iat`
+  within 5 minutes); never log or echo the token; keep the route's own limiter. It ends sessions only by issuer + subject/`sid` as the
+  verified token names them, and writes nothing else. `Session.Sid` is stored with the session. The Keycloak setup sets the client's
+  `backchannel.logout.url` only when asked (`backchannelLogout`). Login blocks are shared through `b-<hash>` keys of the sessions Secret:
+  hashes only, capped, never every failure (a write per failure would be a flood), and an unreachable Secret must change nothing.
 - "Update the look of the sign-in page" (Roadmap Phase 99, `internal/keycloak/theme.go`, `app/(shell)/settings/KeycloakLook.tsx`) adds
   one Keycloak admin call and one read, both about the **saved** realm — a request never names a Keycloak or a realm:
   `GET /api/v1/auth/keycloak/theme-check` (right `get` on `auth.vinaire.io`) loads the realm's public sign-in page through the guarded

@@ -23,6 +23,7 @@ named, with the reason, in `backend/router_test.go`.
 | POST | `/api/v1/auth/login` | no | no |
 | POST | `/api/v1/auth/logout` | no | no |
 | GET | `/api/v1/auth/me` | yes | — |
+| POST | `/api/v1/auth/oidc/backchannel-logout` | no | no |
 | GET | `/api/v1/auth/oidc/callback` | no | — |
 | GET | `/api/v1/auth/oidc/login` | no | — |
 | GET | `/api/v1/auth/sessions` | yes | — |

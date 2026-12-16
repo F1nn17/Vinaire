@@ -322,6 +322,8 @@ function SetupForm({
     allowTokenLogin: true,
     // Keycloak's page in Vinaire's look
     loginTheme: true,
+    // end Vinaire sessions when Keycloak ends the SSO session (off: Keycloak must be able to reach Vinaire)
+    backchannelLogout: false,
     // "" = automatic: ServiceAccounts for an http address, the API server for an https one
     identityMode: "" as IdentityMode | "",
   });
@@ -354,6 +356,7 @@ function SetupForm({
         userChangePassword: f.userChangePassword,
         allowTokenLogin: f.allowTokenLogin,
         loginTheme: f.loginTheme,
+        backchannelLogout: f.backchannelLogout,
         ...(f.identityMode ? { identityMode: f.identityMode } : {}),
       });
       // the passwords leave this form's state as soon as they were sent
@@ -550,6 +553,20 @@ function SetupForm({
       )}
 
       <div className="flex flex-col gap-1 text-xs text-text-muted">
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={f.backchannelLogout}
+            onChange={(e) => set({ backchannelLogout: e.target.checked })}
+          />
+          End Vinaire sessions when the person signs out of Keycloak
+        </label>
+        <Hint>
+          Back-channel logout: Keycloak calls Vinaire&apos;s address at once
+          when a person signs out, is disabled or has the session ended by an
+          administrator, instead of Vinaire noticing at the next renewal.
+          Keycloak must be able to reach this Vinaire&apos;s public address.
+        </Hint>
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
