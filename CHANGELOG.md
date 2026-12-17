@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-17
+
 ### Added
 - **Groups become rights** (Roadmap Phase 127; owner's decision of 2026-12-16, which supersedes the decision of 2026-10-24 that groups are never mapped): with `groupRoles.enabled=true` and the Keycloak ServiceAccount sign-in, Settings → Sign-in has a **Groups and roles** editor — "people in group X get `reader` or `viewer`, cluster-wide or in these namespaces". At every sign-in and renewal Vinaire makes the person's own RoleBindings match their groups (leaving a group removes the role at the next renewal). Off by default; it gives Vinaire's identity only `create`/`delete` on bindings and `bind` on exactly the chart's `-reader` and `-viewer` roles (new ClusterRole `<fullname>-group-roles`); never a Role; every change audited (`group-roles-update`, `group-roles-applied`). New: `GET`/`PUT /api/v1/auth/group-roles`, `OIDC_GROUPS_CLAIM` / `groupRoles.claim`, and a Keycloak setup option that adds the group-membership mapper to Vinaire's client. With an API server that trusts the provider nothing changes: bind a `Group` subject. See docs/sso.md.
 - **`oidc.extraScopes` (`OIDC_EXTRA_SCOPES`)**: extra scopes for the sign-in request — Dex and Okta send the person's groups only when the scope `groups` is asked for, so direct OIDC with an API server that reads groups did not work with them before. **`extraVolumes` / `extraVolumeMounts`** in the chart, for example to mount a private certificate authority of the identity provider. Found by the new live stand `scripts/e2e-oidc-groups.sh`.
