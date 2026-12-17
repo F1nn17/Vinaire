@@ -38,7 +38,7 @@ Vinaire — веб-интерфейс для Kubernetes, сделанный с �
 На любом кластере, где есть `kubectl` и [Helm](https://helm.sh/docs/intro/install/):
 
 ```bash
-helm upgrade --install vinaire oci://ghcr.io/f1nn17/charts/vinaire --version 1.8.0 \
+helm upgrade --install vinaire oci://ghcr.io/f1nn17/charts/vinaire --version 1.9.0 \
   --namespace vinaire --create-namespace
 
 kubectl -n vinaire port-forward svc/vinaire 8080:8080      # затем откройте http://localhost:8080
@@ -53,7 +53,7 @@ HTTPS и OIDC — в разделе [Установка](#установка-hel
 Проверить перед запуском:
 
 ```bash
-cosign verify ghcr.io/f1nn17/vinaire:1.8.0 \
+cosign verify ghcr.io/f1nn17/vinaire:1.9.0 \
   --certificate-identity-regexp 'https://github.com/F1nn17/Vinaire/\.github/workflows/release\.yml@.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -477,6 +477,8 @@ trustedProxies:
 передайте файл значений через `-f`). CI проверяет релизы, обновляя прежние с `--reuse-values`.
 
 **Обновление до 1.7.0 — одно, что стоит проверить при нескольких репликах** (полный список — в [журнале изменений](./CHANGELOG.md)). (1) При `replicaCount > 1` и незаданном `configMaxStaleness` предел теперь `auto` (2 минуты или четыре `configSyncInterval`): реплика, которая столько времени не может прочитать или применить сохранённые настройки, выходит из Service (`/readyz` 503) и не принимает новые входы, пока не сможет; `configMaxStaleness: "0"` возвращает прежнее поведение. С одной репликой ничего не меняется. (2) При включённом пределе кластер, чьи сохранённые учётные данные заменили в другом месте и не удалось применить на реплике, убирается с неё по истечении предела (только он). (3) Записи аудита теперь несут `subject` и `kubernetesUser` рядом с именем; страница аудита фильтрует по ним. (4) Новое, необязательное: `oidc.usernameClaim` и `oidc.offlineAccess` для собственного OIDC-провайдера компании (если нет `preferred_username`, имя берётся из `name`, затем из `email`) — см. [docs/sso.ru.md](./docs/sso.ru.md).
+
+**Обновление до 1.9.0 — делать ничего не обязательно; две вещи, о которых стоит знать** (полный список — в [журнале изменений](./CHANGELOG.md)). (1) Права по группам (`groupRoles.enabled`, по умолчанию выключено) теперь идут с `ValidatingAdmissionPolicy` на Kubernetes 1.30+ (`groupRoles.admissionPolicy: auto`); на более старом кластере или при рендере без кластера (`helm template`) она пропускается, и Настройки → Безопасность предупреждает — см. [docs/air-gapped.ru.md](docs/air-gapped.ru.md#офлайн-рендер-чарта). (2) При `SESSION_STORE=redis` первый запуск добавляет рядом с хешем сессий три маленьких ключа-счётчика и сам их перестраивает; делать ничего не нужно.
 
 **Обновление до 1.8.0 — менять ничего не нужно** (полный список — в [changelog](./CHANGELOG.md)). Открытые терминалы, логи и живые потоки теперь заканчиваются примерно за 10 секунд, когда их кластер убран из реестра (в том числе строгой границей отзыва); CI теперь падает на неотформатированном коде Go.
 
