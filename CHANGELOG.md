@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Two live stands in CI** (`keycloak-groups`, `oidc-groups`): groups become rights through a real Keycloak, and through an API server that trusts a real Dex over https. The full verification now needs nine jobs.
 
 ### Documentation
+- **Offline render: what warns and what doesn't** (audit of 2026-12-17, VNR-20): docs/air-gapped (EN+RU) said NOTES warn on an offline render, but `helm template` does not print NOTES.txt — only `helm install`/`upgrade` do, and after the install Settings → Security. Fixed, and added how Kustomize `helmCharts` (`apiVersions`), Argo CD and Flux supply the API list.
 - **Rendering the chart offline with group rights** (audit of 2026-12-17, VNR-19): without a cluster `helm template` knows no `ValidatingAdmissionPolicy` API, so `groupRoles.admissionPolicy: auto` skipped the policy. The docs (sso, air-gapped, EN+RU), the values comment and NOTES.txt now say to pass `--api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy` or set `true`; NOTES warns when the policy is missing.
 
 ### Security

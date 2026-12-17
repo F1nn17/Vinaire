@@ -31,11 +31,30 @@
 
 ## Офлайн-рендер чарта
 
-`helm template` без кластера не знает API. При `groupRoles.enabled` чарт решает о `ValidatingAdmissionPolicy` по списку API, поэтому офлайн-рендер в режиме `auto` её пропускает (NOTES предупреждает). Передайте рендеру API или задайте `groupRoles.admissionPolicy=true`, чтобы он падал:
+`helm template` без кластера не знает API. При `groupRoles.enabled` чарт решает о `ValidatingAdmissionPolicy` по списку API, поэтому офлайн-рендер в режиме `auto` её пропускает. **`helm template` ни о чём не предупреждает** (NOTES.txt он не выводит); NOTES.txt предупреждает только при `helm install` / `helm upgrade`, а после установки — Settings → Security (`inst-grouproles-no-policy`). Передайте рендеру API или задайте `groupRoles.admissionPolicy=true`, чтобы он падал:
 
 ```bash
 helm template vinaire charts/vinaire -n vinaire --set groupRoles.enabled=true --set keycloak.serviceAccountSignIn.enabled=true --api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy
 ```
+
+Другие инструменты, которые рендерят чарт:
+
+- **Kustomize `helmCharts`** — у записи есть список `apiVersions`, он передаётся Helm как `--api-versions` (проверено по исходникам Kustomize, `api/types/helmchartargs.go`):
+
+  ```yaml
+  helmCharts:
+    - name: vinaire
+      releaseName: vinaire
+      namespace: vinaire
+      apiVersions:
+        - admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy
+      valuesInline:
+        groupRoles: {enabled: true}
+        keycloak: {serviceAccountSignIn: {enabled: true}}
+  ```
+
+- **Argo CD** — по умолчанию рендерит с API-версиями целевого кластера (в Helm-источнике их можно переопределить через `apiVersions`), поэтому ничего передавать не нужно.
+- **Flux `HelmRelease`** — helm-controller запускает Helm против кластера, поэтому берётся собственный список API кластера и флаг не нужен. Не проверено: точное место в helm-controller, где читается список API.
 
 ## Не проверено
 

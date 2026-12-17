@@ -31,11 +31,30 @@ This page says what to mirror and what to expect to be off. It was written from 
 
 ## Rendering the chart offline
 
-`helm template` without a cluster knows no APIs. With `groupRoles.enabled` the chart decides about its `ValidatingAdmissionPolicy` by the API list, so an offline render in `auto` mode skips it (the notes warn). Give the render the API, or set `groupRoles.admissionPolicy=true` so it fails instead:
+`helm template` without a cluster knows no APIs. With `groupRoles.enabled` the chart decides about its `ValidatingAdmissionPolicy` by the API list, so an offline render in `auto` mode skips it. **`helm template` warns about nothing** (it does not print NOTES.txt); NOTES.txt warns only on `helm install` / `helm upgrade`, and after the install Settings → Security does (`inst-grouproles-no-policy`). Give the render the API, or set `groupRoles.admissionPolicy=true` so it fails instead:
 
 ```bash
 helm template vinaire charts/vinaire -n vinaire --set groupRoles.enabled=true --set keycloak.serviceAccountSignIn.enabled=true --api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy
 ```
+
+Other tools that render the chart:
+
+- **Kustomize `helmCharts`** — the entry has an `apiVersions` list, passed to Helm as `--api-versions` (checked in Kustomize's source, `api/types/helmchartargs.go`):
+
+  ```yaml
+  helmCharts:
+    - name: vinaire
+      releaseName: vinaire
+      namespace: vinaire
+      apiVersions:
+        - admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy
+      valuesInline:
+        groupRoles: {enabled: true}
+        keycloak: {serviceAccountSignIn: {enabled: true}}
+  ```
+
+- **Argo CD** — by default it renders with the target cluster's API versions (its Helm source can override them with `apiVersions`), so nothing needs to be passed.
+- **Flux `HelmRelease`** — helm-controller runs Helm against the cluster, so the cluster's own API list is used and no flag is needed. Not verified: the exact place in helm-controller where the API list is read.
 
 ## Not verified
 
