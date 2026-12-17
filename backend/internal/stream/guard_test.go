@@ -146,7 +146,9 @@ func TestAStreamEndsWhenItsClustersCredentialsAreReplaced(t *testing.T) {
 	reg.Remove("edge")
 	reg.AddDynamic(&clusters.Entry{Name: "edge"})
 	waitDone(t, ctx, "credentials replaced")
-	if g.Reason() != ReasonClusterSwap {
+	// Remove and AddDynamic are two steps: a check that lands between them sees the cluster gone (found as a flake in the
+	// race run of 2026-12-17). Either way the stream ends and names a reason; what must never happen is that it stays open.
+	if r := g.Reason(); r != ReasonClusterSwap && r != ReasonClusterGone {
 		t.Fatalf("reason %q", g.Reason())
 	}
 	if healthy.Err() != nil || hg.Reason() != "" {
