@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`oidc.extraScopes` (`OIDC_EXTRA_SCOPES`)**: extra scopes for the sign-in request — Dex and Okta send the person's groups only when the scope `groups` is asked for, so direct OIDC with an API server that reads groups did not work with them before. **`extraVolumes` / `extraVolumeMounts`** in the chart, for example to mount a private certificate authority of the identity provider. Found by the new live stand `scripts/e2e-oidc-groups.sh`.
 - **Two live stands in CI** (`keycloak-groups`, `oidc-groups`): groups become rights through a real Keycloak, and through an API server that trusts a real Dex over https. The full verification now needs nine jobs.
 
+### Documentation
+- **Rendering the chart offline with group rights** (audit of 2026-12-17, VNR-19): without a cluster `helm template` knows no `ValidatingAdmissionPolicy` API, so `groupRoles.admissionPolicy: auto` skipped the policy. The docs (sso, air-gapped, EN+RU), the values comment and NOTES.txt now say to pass `--api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy` or set `true`; NOTES warns when the policy is missing.
+
 ### Security
 - **Group rights: an admission policy limits Vinaire's delete right** (Roadmap Phase 128, audit of 2026-12-16 VNR-17): with `groupRoles.enabled` Vinaire's ServiceAccount may delete any RoleBinding/ClusterRoleBinding as far as RBAC goes. The chart now installs a `ValidatingAdmissionPolicy` (Kubernetes 1.30+, `groupRoles.admissionPolicy: auto|true|false`) that lets it create/delete only `vinaire-gr-*` bindings with its own labels; without the API Settings → Security warns (`inst-grouproles-no-policy`), `true` fails the install. Verified live on k3d (foreign binding refused, own deleted, sign-in unchanged).
 

@@ -104,5 +104,14 @@ Vinaire {{ .Chart.AppVersion }} (chart {{ .Chart.Version }}) is installing.
    reach the URL can use it. Not for anything shared.
 {{- end }}
 
+{{- if eq (include "vinaire.groupRolesPolicy" .) "missing" }}
+
+WARNING: groupRoles is on, but the admission policy that limits Vinaire's right to delete role bindings to its own is not
+installed (groupRoles.admissionPolicy is false, or this render does not know the ValidatingAdmissionPolicy API). If the cluster is
+Kubernetes 1.30+ and you render without it (helm template, Kustomize, GitOps), add
+  --api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy
+or set groupRoles.admissionPolicy=true so a render without the API fails instead of skipping the policy.
+{{- end }}
+
 Troubleshooting (ImagePullBackOff, a login loop, "forbidden"): see the README's
 Troubleshooting section.

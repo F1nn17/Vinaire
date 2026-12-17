@@ -141,7 +141,9 @@ Things to know:
   `ValidatingAdmissionPolicy` (`groupRoles.admissionPolicy: auto`) that lets that one ServiceAccount create or delete only bindings named `vinaire-gr-*`
   that carry `app.kubernetes.io/managed-by=vinaire` and `vinaire.io/group-role-for`. On an older cluster, or with `admissionPolicy: false`, the guard is
   Vinaire's code alone and Settings → Security warns (`inst-grouproles-no-policy`): enforce the same rule with Kyverno or Gatekeeper, or accept that a
-  compromised Vinaire could remove any binding in that cluster. `admissionPolicy: true` makes the install fail where the API is missing.
+  compromised Vinaire could remove any binding in that cluster. `admissionPolicy: true` makes the install fail where the API is missing. **Rendering without a cluster** (`helm template`, Kustomize `helmCharts`, a GitOps pipeline)
+  knows no APIs, so `auto` would silently skip the policy: pass the API to the render, or set `true` so that a render without it fails.
+  `helm template vinaire charts/vinaire -n vinaire --set groupRoles.enabled=true --set keycloak.serviceAccountSignIn.enabled=true --api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy`
 - Switching `groupRoles.enabled` off stops new changes; it does not remove bindings already made (list them with
   `kubectl get clusterrolebindings,rolebindings -A -l vinaire.io/group-role-for`).
 - Groups are not mapped in `apiserver` identity mode — there mechanism 1 applies.
