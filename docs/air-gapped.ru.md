@@ -29,6 +29,14 @@
 - DNS для Kubernetes API (`kubernetes.default.svc`) и для вашего провайдера входа.
 - Prometheus, которому доступен порт метрик, если вы пользуетесь алертами (`metrics.prometheusRule`).
 
+## Офлайн-рендер чарта
+
+`helm template` без кластера не знает API. При `groupRoles.enabled` чарт решает о `ValidatingAdmissionPolicy` по списку API, поэтому офлайн-рендер в режиме `auto` её пропускает (NOTES предупреждает). Передайте рендеру API или задайте `groupRoles.admissionPolicy=true`, чтобы он падал:
+
+```bash
+helm template vinaire charts/vinaire -n vinaire --set groupRoles.enabled=true --set keycloak.serviceAccountSignIn.enabled=true --api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy
+```
+
 ## Не проверено
 
 Полная установка в сети без пути в интернет и что показывает каждая необязательная возможность, когда её узел недоступен (код возвращает для неё ошибку; текст страницы разобран не для каждого случая).

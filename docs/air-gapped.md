@@ -29,6 +29,14 @@ This page says what to mirror and what to expect to be off. It was written from 
 - DNS for the Kubernetes API (`kubernetes.default.svc`) and for your identity provider.
 - A Prometheus that can reach the metrics port, if you use the alerts (`metrics.prometheusRule`).
 
+## Rendering the chart offline
+
+`helm template` without a cluster knows no APIs. With `groupRoles.enabled` the chart decides about its `ValidatingAdmissionPolicy` by the API list, so an offline render in `auto` mode skips it (the notes warn). Give the render the API, or set `groupRoles.admissionPolicy=true` so it fails instead:
+
+```bash
+helm template vinaire charts/vinaire -n vinaire --set groupRoles.enabled=true --set keycloak.serviceAccountSignIn.enabled=true --api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy
+```
+
 ## Not verified
 
 A full install in a network with no route to the internet, and what each optional feature shows when its host is unreachable (the code returns an error for it; the page text was not reviewed for every case).

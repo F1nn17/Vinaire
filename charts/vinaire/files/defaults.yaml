@@ -239,6 +239,7 @@ groupRoles:
   # (named vinaire-gr-*, labelled managed-by=vinaire) - RBAC alone cannot limit `delete` that way (Roadmap Phase 128).
   # auto = on where the cluster serves the API, otherwise Settings -> Security warns; "true" = required (the install fails
   # without the API); "false" = off, you guard it another way (Kyverno, Gatekeeper ...).
+  # Rendering without a cluster (`helm template`, Kustomize, a GitOps pipeline) knows no APIs: pass --api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy or set "true".
   admissionPolicy: auto
 
 # Where the browser is sent after an OIDC login. Empty (the default) means "/": Vinaire serves its own

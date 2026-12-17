@@ -78,3 +78,23 @@ func TestGroupRolesPolicyFalseAndGroupRolesOffRenderNoPolicy(t *testing.T) {
 		t.Error("a default render mentions the group-roles policy")
 	}
 }
+
+// VNR-19: an offline render (no APIs known) in auto mode skips the policy; NOTES.txt must say so and how to fix it.
+func TestGroupRolesNotesWarnWhenThePolicyIsMissing(t *testing.T) {
+	notes, err := renderChartWithAPIs(t, groupRolesValues(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"WARNING: groupRoles is on", "--api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy"} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("NOTES lacks %q", want)
+		}
+	}
+	ok, err := renderChartWithAPIs(t, groupRolesValues(nil), vapAPI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(ok, "WARNING: groupRoles is on") {
+		t.Error("a warning although the policy is installed")
+	}
+}
