@@ -139,7 +139,7 @@ API-сервер которого доверяет Dex по https.
   и метками `app.kubernetes.io/managed-by=vinaire` и `vinaire.io/group-role-for`. На более старом кластере или при `admissionPolicy: false` защита — только код
   Vinaire, и Настройки → Безопасность предупреждает (`inst-grouproles-no-policy`): задайте то же правило через Kyverno или Gatekeeper либо примите, что
   скомпрометированный Vinaire может удалить любую привязку в этом кластере. `admissionPolicy: true` останавливает установку там, где API нет. **Рендер без кластера** (`helm template`, Kustomize `helmCharts`, GitOps-конвейер)
-  не знает API, и `auto` молча пропустил бы политику: передайте API рендеру или задайте `true`, тогда рендер без него упадёт.
+  не знает API, и `auto` молча пропустил бы политику, а `helm template` ничего не предупредит (NOTES.txt показывают только `helm install`/`upgrade`): передайте API рендеру или задайте `true`, тогда рендер без него упадёт. По инструментам (Kustomize `apiVersions`, Argo CD, Flux): [air-gapped.ru.md](air-gapped.ru.md#офлайн-рендер-чарта).
   `helm template vinaire charts/vinaire -n vinaire --set groupRoles.enabled=true --set keycloak.serviceAccountSignIn.enabled=true --api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy`
 - Выключение `groupRoles.enabled` останавливает новые изменения, но уже созданные привязки не удаляет (их список:
   `kubectl get clusterrolebindings,rolebindings -A -l vinaire.io/group-role-for`).
