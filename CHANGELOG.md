@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Measure how full a volume claim is** (Roadmap Phase 133): on a claim's page, **Measure** runs `du` in a pod that mounts it, for storage the kubelet reports nothing about (local-path and the like). As you (needs `pods/exec`), audited, only on request.
+
+### Changed
+- **Overview** (Roadmap Phase 131): the Namespaces card has its own scroll bar, so a long list no longer stretches the page; Recent events takes the height of the right column.
+- **Usage bars move smoothly** (Roadmap Phase 132) instead of jumping when new figures arrive (off with the system's reduced-motion setting).
+
+### Security
+- **`es-toolkit` 1.52.0 → 1.53.1** (GHSA-mc5p-3gj7-h877, high; a transitive dependency of the frontend).
+
+### Fixed
+- **Ctrl+V pastes in the pod terminal** (Roadmap Phase 130): the terminal sent `^V` to the shell and cancelled the key, so nothing was pasted. Ctrl+V, Ctrl+Shift+V and Cmd+V now go to the browser, with any keyboard layout.
+
 ## [1.9.0] - 2026-12-17
 
 ### Added

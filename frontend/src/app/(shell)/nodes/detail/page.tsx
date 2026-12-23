@@ -425,7 +425,7 @@ function UsageRow({
       </div>
       <div className="h-2 overflow-hidden rounded bg-surface-2">
         <div
-          className="h-full"
+          className="h-full motion-safe:transition-[width,background-color] motion-safe:duration-700"
           style={{ width: `${usage.pct}%`, background: color }}
         />
       </div>

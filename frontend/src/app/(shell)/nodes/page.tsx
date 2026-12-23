@@ -46,7 +46,7 @@ function UsageBar({
       </span>
       <div className="h-1.5 w-24 overflow-hidden rounded bg-surface-2">
         <div
-          className="h-full"
+          className="h-full motion-safe:transition-[width,background-color] motion-safe:duration-700"
           style={{ width: `${usage.pct}%`, background: color }}
         />
       </div>
@@ -66,7 +66,7 @@ function CapacityBar({ usage }: { usage: CapacityUsage }) {
       </span>
       <div className="h-1.5 w-24 overflow-hidden rounded bg-surface-2">
         <div
-          className="h-full"
+          className="h-full motion-safe:transition-[width,background-color] motion-safe:duration-700"
           style={{
             width: `${usage.pct}%`,
             background: colorVar[usage.color] ?? colorVar.ok,
@@ -163,7 +163,7 @@ function CapacitySummaryCard({
       </div>
       <div className="h-2 overflow-hidden rounded bg-surface-2">
         <div
-          className="h-full"
+          className="h-full motion-safe:transition-[width,background-color] motion-safe:duration-700"
           style={{
             width: `${usage.pct}%`,
             background: colorVar[usage.color] ?? colorVar.ok,

@@ -5,6 +5,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { buildStreamURL } from "@/lib/api/wsUrl";
+import { isPasteShortcut } from "@/lib/terminalKeys";
 import { terminalThemes, useResolvedTheme } from "@/lib/theme";
 import type { ContainerSummary } from "@/lib/types";
 
@@ -54,6 +55,8 @@ export function TerminalTab({
     termRef.current = term;
     term.loadAddon(fitAddon);
     term.open(el);
+    // false = xterm leaves the key alone, so the browser pastes
+    term.attachCustomKeyEventHandler((e) => !isPasteShortcut(e));
     fitAddon.fit();
 
     let ws: WebSocket | undefined;

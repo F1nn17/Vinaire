@@ -43,15 +43,22 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid grid-cols-[1.6fr_1fr] gap-4">
-        <div className="flex max-h-110 flex-col rounded-[10px] border border-border bg-surface p-5">
-          <div className="mb-3.5 text-[13px] font-semibold">Recent events</div>
-          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-            <div className="flex flex-col gap-0.5">
-              {data.events.length === 0 ? (
-                <div className="text-xs text-text-faint">No recent events.</div>
-              ) : (
-                data.events.map((event, i) => <EventRow key={i} {...event} />)
-              )}
+        {/* the right column sets the row's height; the events scroll inside it */}
+        <div className="relative min-h-110 rounded-[10px] border border-border bg-surface">
+          <div className="absolute inset-0 flex flex-col p-5">
+            <div className="mb-3.5 text-[13px] font-semibold">
+              Recent events
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+              <div className="flex flex-col gap-0.5">
+                {data.events.length === 0 ? (
+                  <div className="text-xs text-text-faint">
+                    No recent events.
+                  </div>
+                ) : (
+                  data.events.map((event, i) => <EventRow key={i} {...event} />)
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -69,7 +76,7 @@ export default function DashboardPage() {
             {data.cpu ? (
               <div className="h-2 overflow-hidden rounded bg-surface-2">
                 <div
-                  className="h-full bg-accent"
+                  className="h-full bg-accent motion-safe:transition-[width,background-color] motion-safe:duration-700"
                   style={{ width: `${data.cpu.pct}%` }}
                 />
               </div>
@@ -90,7 +97,7 @@ export default function DashboardPage() {
             {data.memory ? (
               <div className="h-2 overflow-hidden rounded bg-surface-2">
                 <div
-                  className="h-full bg-warn"
+                  className="h-full bg-warn motion-safe:transition-[width,background-color] motion-safe:duration-700"
                   style={{ width: `${data.memory.pct}%` }}
                 />
               </div>
@@ -115,7 +122,7 @@ export default function DashboardPage() {
             {data.disk?.used ? (
               <div className="h-2 overflow-hidden rounded bg-surface-2">
                 <div
-                  className={`h-full ${data.disk.pct >= 90 ? "bg-err" : data.disk.pct >= 75 ? "bg-warn" : "bg-ok"}`}
+                  className={`h-full ${data.disk.pct >= 90 ? "bg-err" : data.disk.pct >= 75 ? "bg-warn" : "bg-ok"} motion-safe:transition-[width,background-color] motion-safe:duration-700`}
                   style={{ width: `${data.disk.pct}%` }}
                 />
               </div>
@@ -134,7 +141,7 @@ export default function DashboardPage() {
 
           <div className="rounded-[10px] border border-border bg-surface p-[18px]">
             <span className="text-[13px] font-semibold">Namespaces</span>
-            <div className="mt-3 flex flex-col gap-2.5">
+            <div className="mt-3 flex max-h-48 flex-col gap-2.5 overflow-y-auto pr-1">
               {data.namespaces.length === 0 ? (
                 <div className="text-xs text-text-faint">No pods found.</div>
               ) : (

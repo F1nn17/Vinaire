@@ -146,6 +146,7 @@ named, with the reason, in `backend/router_test.go`.
 | GET | `/api/v1/pvcs` | yes | — |
 | DELETE | `/api/v1/pvcs/{namespace}/{name}` | yes | yes |
 | GET | `/api/v1/pvcs/{namespace}/{name}` | yes | — |
+| POST | `/api/v1/pvcs/{namespace}/{name}/usage` | yes | yes |
 | GET | `/api/v1/pvs` | yes | — |
 | POST | `/api/v1/rbac/bindings` | yes | yes |
 | POST | `/api/v1/rbac/check` | yes | no |
