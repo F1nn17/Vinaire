@@ -62,6 +62,23 @@
   box-sizing: border-box;
 }
 
+/* Scrollbars are thin and show only while the pointer is over what scrolls (the owner's wish of 2026-12-23):
+   they stay reachable and still say that there is more. ".scrollbar-none" hides one altogether, where the
+   content is obviously a list to scroll (the sidebar). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+*:hover,
+*:focus-visible {
+  scrollbar-color: var(--text-faint) transparent;
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
+
 body {
   background: var(--bg);
   color: var(--text);
