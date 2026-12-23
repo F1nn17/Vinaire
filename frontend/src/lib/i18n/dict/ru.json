@@ -2195,5 +2195,18 @@
  "Measure": "Подсчитать",
  "Some files could not be read, so the real figure is higher.": "Часть файлов прочитать не удалось, поэтому на самом деле занято больше.",
  "Only a part of the volume is mounted, and only it was counted.": "Смонтирована только часть тома, посчитана только она.",
- "Runs du in a pod that mounts the claim, as you; it needs the right to exec into pods and is audited. Slow on large volumes. The requested size is not necessarily enforced.": "Запускает du в поде, который монтирует этот claim, от вашего имени; нужно право exec в поды, действие пишется в аудит. На больших томах медленно. Запрошенный размер не обязательно ограничивает том."
+ "Runs du in a pod that mounts the claim, as you; it needs the right to exec into pods and is audited. Slow on large volumes. The requested size is not necessarily enforced.": "Запускает du в поде, который монтирует этот claim, от вашего имени; нужно право exec в поды, действие пишется в аудит. На больших томах медленно. Запрошенный размер не обязательно ограничивает том.",
+ "Node terminal": "Терминал ноды",
+ "An SSH shell on a node of this cluster. What you may do there is what the SSH account may do on that machine, not your rights in the cluster. The login is not stored; opening and closing are audited, what you type is not.": "SSH-терминал на ноде этого кластера. Что в нём можно — определяется правами SSH-учётной записи на машине, а не вашими правами в кластере. Логин не сохраняется; открытие и закрытие пишутся в аудит, набранные команды — нет.",
+ "The node terminal is switched off. An administrator can turn it on with the chart value nodeTerminal.enabled.": "Терминал ноды выключен. Администратор может включить его значением чарта nodeTerminal.enabled.",
+ "Disconnect": "Отключиться",
+ "Connect again": "Подключиться снова",
+ "The session has ended.": "Сеанс завершён.",
+ "SSH port": "Порт SSH",
+ "Sign in with": "Вход по",
+ "Key passphrase": "Пароль ключа",
+ "Key passphrase (if any)": "Пароль ключа (если есть)",
+ "Compare the server's key with the machine's own (ssh-keygen -lf on it) before you connect:": "Перед подключением сравните ключ сервера с ключом самой машины (ssh-keygen -lf на ней):",
+ "Check server key": "Проверить ключ сервера",
+ "The key matches — connect": "Ключ совпадает — подключиться"
 }

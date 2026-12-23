@@ -1,0 +1,78 @@
+package provision
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"golang.org/x/crypto/ssh"
+)
+
+// Shell is an interactive login shell on a server, for the node terminal (owner's decision of 2026-12-23).
+// It runs as the SSH account that logged in: no sudo is added.
+type Shell struct {
+	client  *ssh.Client
+	session *ssh.Session
+	stdin   io.WriteCloser
+}
+
+// OpenShell dials with the pinned host key (see Dial) and starts a shell on a PTY whose output goes to out.
+func OpenShell(ctx context.Context, address string, creds Credentials, pinnedFingerprint string, cols, rows int, out io.Writer) (*Shell, error) {
+	runner, err := Dial(ctx, address, creds, pinnedFingerprint)
+	if err != nil {
+		// the SSH library's own words for a refused login are hard to read
+		if strings.Contains(err.Error(), "ssh: handshake failed") && !strings.Contains(err.Error(), "host key mismatch") {
+			err = fmt.Errorf("%w (check the username and the password or key)", err)
+		}
+		return nil, err
+	}
+	r, ok := runner.(*sshRunner)
+	if !ok {
+		return nil, errors.New("no SSH connection")
+	}
+	s := &Shell{client: r.client}
+	if s.session, err = r.client.NewSession(); err == nil {
+		s.session.Stdout, s.session.Stderr = out, out
+		s.stdin, err = s.session.StdinPipe()
+	}
+	if err == nil {
+		err = s.session.RequestPty("xterm-256color", rows, cols, ssh.TerminalModes{ssh.ECHO: 1})
+	}
+	if err == nil {
+		err = s.session.Shell()
+	}
+	if err != nil {
+		s.Close()
+		return nil, fmt.Errorf("opening a shell: %w", err)
+	}
+	return s, nil
+}
+
+func (s *Shell) Write(p []byte) (int, error) { return s.stdin.Write(p) }
+
+// Resize tells the server the terminal's new size.
+func (s *Shell) Resize(cols, rows int) error { return s.session.WindowChange(rows, cols) }
+
+// Wait returns when the shell ends.
+func (s *Shell) Wait() error { return s.session.Wait() }
+
+// Close ends the shell and the connection.
+func (s *Shell) Close() {
+	if s.session != nil {
+		_ = s.session.Close()
+	}
+	_ = s.client.Close()
+}
+
+// NodeTerminalTarget is a validated login for the node terminal.
+type NodeTerminalTarget struct {
+	Host        string
+	Port        int
+	Address     string // host:port as it will be dialed
+	Creds       Credentials
+	AuthType    string
+	Fingerprint string
+	Cols, Rows  int
+}

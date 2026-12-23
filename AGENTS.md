@@ -763,6 +763,22 @@ path, and only that one context's credentials are extracted. It returns names,
 URLs, types and "is cluster-admin" — never a credential — and reports itself
 unavailable when Vinaire runs as a pod.
 
+## Node terminal (Phase 135) — a shell on the cluster's machines
+
+Owner's decision of 2026-12-23. `internal/stream/node_terminal.go`, `internal/api/node_terminal.go`, `internal/provision/shell.go`,
+`app/(shell)/nodes/terminal`. `GET /api/v1/nodes/terminal` (status and node addresses), `POST .../terminal/hostkey`, and the WebSocket
+`.../terminal/session`. The shell has **the SSH account's rights, not the caller's Kubernetes rights** — say so wherever it is offered.
+Rules to keep:
+- **Off by default** (`NODE_TERMINAL_ENABLED`, chart `nodeTerminal.enabled`); `requireSecureTransport` and `requireNodeCreate` on the
+  host-key probe and on the socket; rate limited; at most 2 per person and 5 in all.
+- **Only an address of a node of the selected cluster** can be reached (`nodeTerminalAddress`), then `ValidateTarget` and the SSH port list.
+  Never accept an arbitrary host: that would make Vinaire a jump host.
+- The login is the **first message on the socket** (never the URL), wrapped in `provision.Secret`, never stored, logged or audited; the host
+  key the person confirmed is pinned (no `InsecureIgnoreHostKey`); no `sudo` is added.
+- The session ends with the Vinaire session, on idle and at the maximum lifetime (`EXEC_IDLE_TIMEOUT`, `EXEC_MAX_LIFETIME`), or when its
+  cluster is removed (the stream guard). Audited `node-terminal`, `node-terminal-failed`, `node-terminal-ended` (host, user, auth type,
+  duration). **What is typed is not recorded** — a documented gap, not something to half-do.
+
 ## Authentication (Phase 10) and multi-cluster (Phase 11)
 
 Every `/api/v1/*` request (except `/api/v1/auth/*` itself) requires a

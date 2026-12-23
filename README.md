@@ -412,6 +412,14 @@ renewed while Keycloak still vouches for the person (the credential lasts `sessi
 `sessionMaxTTL`), so someone disabled in Keycloak loses access within one credential lifetime. The running version
 of Vinaire is shown in the user menu and at the top of Settings.
 
+#### SSH terminal on the nodes (`nodeTerminal`, off by default)
+
+`--set nodeTerminal.enabled=true` adds **Node terminal** to the Nodes page: an SSH shell on a node of the cluster. You type the SSH
+login each time (it is not stored) and confirm the server's key. **What you may do there is what that SSH account may do on the
+machine — not your rights in the cluster**, so an account with `sudo` or an admin kubeconfig can do anything. Only the cluster's own
+node addresses can be reached, only by someone who may create nodes, only over HTTPS; opening and closing are audited, typed commands
+are not. With `networkPolicy.enabled` also set `networkPolicy.allowSSH=true`.
+
 #### Behind a reverse proxy that ends TLS (`trustedProxies`)
 
 When TLS ends at your ingress controller or reverse proxy, Vinaire itself sees plain HTTP. It believes the proxy's

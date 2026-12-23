@@ -27,6 +27,8 @@ type routerDeps struct {
 	streamHandler   http.HandlerFunc
 	logsHandler     http.HandlerFunc
 	execHandler     http.HandlerFunc
+	// nodeTerminalHandler is the SSH terminal on a node (off unless NODE_TERMINAL_ENABLED); nil in most tests
+	nodeTerminalHandler http.HandlerFunc
 	provisionStream http.HandlerFunc
 	writeLimiter    *api.WriteRateLimiter
 	ready           *readiness // nil: always ready (tests)
@@ -39,6 +41,10 @@ type routerDeps struct {
 func newRouter(d routerDeps) *chi.Mux {
 	cfg, auth, workloadsHandler := d.cfg, d.auth, d.h
 	streamHandler, logsHandler, execHandler, provisionStream, writeLimiter := d.streamHandler, d.logsHandler, d.execHandler, d.provisionStream, d.writeLimiter
+	nodeTerminalHandler := d.nodeTerminalHandler
+	if nodeTerminalHandler == nil {
+		nodeTerminalHandler = unavailableWSHandler
+	}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	if d.metrics != nil {
@@ -138,6 +144,8 @@ func newRouter(d routerDeps) *chi.Mux {
 		protected.Get("/provision/options", workloadsHandler.ProvisionOptionsHandler)
 		protected.Get("/nodes/provision/{id}", workloadsHandler.ProvisionStatus)
 		protected.Get("/nodes/provision/{id}/stream", provisionStream)
+		protected.Get("/nodes/terminal", workloadsHandler.NodeTerminalStatus)
+		protected.Get("/nodes/terminal/session", nodeTerminalHandler)
 		protected.Get("/nodes", workloadsHandler.Nodes)
 		protected.Get("/nodes/{name}", workloadsHandler.NodeDetail)
 		protected.Get("/nodes/{name}/drain-plan", workloadsHandler.DrainPlan)
@@ -278,6 +286,7 @@ func newRouter(d routerDeps) *chi.Mux {
 			w.Post("/clusters/create-ssh", workloadsHandler.ClusterSSHStart(provision.ModeCreate))
 			w.Post("/nodes/reset", workloadsHandler.ProvisionReset)
 			w.Post("/nodes/provision/hostkey", workloadsHandler.ProvisionHostKey)
+			w.Post("/nodes/terminal/hostkey", workloadsHandler.NodeTerminalHostKey)
 			w.Post("/nodes/provision", workloadsHandler.ProvisionStart)
 			// Roadmap Phase 25's generic YAML create/update (any kind the
 			// cluster serves; the caller's own RBAC decides) — see

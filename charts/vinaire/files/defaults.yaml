@@ -410,6 +410,13 @@ resources:
   limits:
     memory: 512Mi
 
+# An SSH terminal on the cluster's nodes (Nodes page -> Node terminal). Off by default. The person types the SSH
+# login each time (it is not stored); what they may do in the shell is what that SSH account may do on the machine,
+# not their Kubernetes rights. Only addresses of the cluster's own nodes can be reached, only by someone who may
+# create nodes, only over HTTPS. With networkPolicy.enabled it also needs networkPolicy.allowSSH.
+nodeTerminal:
+  enabled: false
+
 # Roadmap Phase 36. Off by default because the right egress depends on your
 # cluster (and it needs a CNI that enforces NetworkPolicy). When on: inbound only
 # from ingressFrom, outbound only to DNS, 443/6443 (never the metadata address)

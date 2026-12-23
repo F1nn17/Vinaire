@@ -124,6 +124,9 @@ named, with the reason, in `backend/router_test.go`.
 | GET | `/api/v1/nodes/provision/{id}` | yes | — |
 | GET | `/api/v1/nodes/provision/{id}/stream` | yes | — |
 | POST | `/api/v1/nodes/reset` | yes | yes |
+| GET | `/api/v1/nodes/terminal` | yes | — |
+| POST | `/api/v1/nodes/terminal/hostkey` | yes | yes |
+| GET | `/api/v1/nodes/terminal/session` | yes | — |
 | DELETE | `/api/v1/nodes/{name}` | yes | yes |
 | GET | `/api/v1/nodes/{name}` | yes | — |
 | POST | `/api/v1/nodes/{name}/cordon` | yes | yes |
