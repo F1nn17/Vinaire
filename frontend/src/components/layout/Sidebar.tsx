@@ -232,7 +232,7 @@ export function Sidebar() {
   return (
     <nav
       aria-label="Primary"
-      className="flex w-[232px] shrink-0 flex-col gap-5 overflow-auto border-r border-border bg-surface px-3.5 py-5"
+      className="scrollbar-none flex w-[232px] shrink-0 flex-col gap-5 overflow-auto border-r border-border bg-surface px-3.5 py-5"
     >
       <div className="flex items-center gap-2.5 px-2">
         <div className="flex h-7 w-7 items-center justify-center rounded-[7px] bg-accent text-white">

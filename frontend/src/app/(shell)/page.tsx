@@ -42,6 +42,13 @@ export default function DashboardPage() {
         )}
       </div>
 
+      <div className="rounded-[10px] border border-border bg-surface p-5">
+        <div className="mb-3.5 text-[13px] font-semibold">
+          {t("Cluster usage history")}
+        </div>
+        <MetricsPanel resourceType="cluster" namespace="" name="cluster" />
+      </div>
+
       <div className="grid grid-cols-[1.6fr_1fr] gap-4">
         {/* the right column sets the row's height; the events scroll inside it */}
         <div className="relative min-h-110 rounded-[10px] border border-border bg-surface">
@@ -160,13 +167,6 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
-      </div>
-
-      <div className="rounded-[10px] border border-border bg-surface p-5">
-        <div className="mb-3.5 text-[13px] font-semibold">
-          {t("Cluster usage history")}
-        </div>
-        <MetricsPanel resourceType="cluster" namespace="" name="cluster" />
       </div>
     </div>
   );
