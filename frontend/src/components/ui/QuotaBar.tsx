@@ -24,7 +24,7 @@ export function QuotaBar({
         className={`h-1.5 overflow-hidden rounded bg-surface-2 ${wide ? "w-56" : "w-28"}`}
       >
         <div
-          className="h-full"
+          className="h-full motion-safe:transition-[width,background-color] motion-safe:duration-700"
           style={{ width: `${row.pct}%`, background: colorVar[row.color] }}
         />
       </div>

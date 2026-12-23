@@ -55,7 +55,7 @@ function Bar({
         aria-valuenow={Math.min(pct ?? 0, 100)}
       >
         <div
-          className="h-full rounded"
+          className="h-full rounded motion-safe:transition-[width,background-color] motion-safe:duration-700"
           style={{
             width: `${Math.min(pct ?? 0, 100)}%`,
             background: color,

@@ -198,7 +198,7 @@ function MiniBars({
           aria-valuenow={Math.min(pct, 100)}
         >
           <div
-            className="h-full"
+            className="h-full motion-safe:transition-[width,background-color] motion-safe:duration-700"
             style={{ width: `${Math.min(pct, 100)}%`, background: color }}
           />
         </div>

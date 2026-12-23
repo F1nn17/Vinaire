@@ -175,7 +175,7 @@ function PodDetailPage() {
                 </div>
                 <div className="h-2 overflow-hidden rounded bg-surface-2">
                   <div
-                    className="h-full bg-accent"
+                    className="h-full bg-accent motion-safe:transition-[width,background-color] motion-safe:duration-700"
                     style={{ width: `${pod.cpu.pct}%` }}
                   />
                 </div>
@@ -189,7 +189,7 @@ function PodDetailPage() {
                 </div>
                 <div className="h-2 overflow-hidden rounded bg-surface-2">
                   <div
-                    className="h-full bg-warn"
+                    className="h-full bg-warn motion-safe:transition-[width,background-color] motion-safe:duration-700"
                     style={{ width: `${pod.memory.pct}%` }}
                   />
                 </div>
