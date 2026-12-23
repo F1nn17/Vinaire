@@ -447,7 +447,7 @@ func main() {
 		streamHandler: streamHandler, logsHandler: logsHandler, execHandler: execHandler,
 		provisionStream: provisionStream, writeLimiter: writeLimiter,
 		nodeTerminalHandler: nodeTerminalHandler,
-		ready: ready, metrics: metricsMW,
+		ready:               ready, metrics: metricsMW,
 	})
 
 	server := &http.Server{

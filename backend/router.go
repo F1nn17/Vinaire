@@ -24,14 +24,14 @@ type routerDeps struct {
 	auth *authn.Manager
 	h    *api.Handler
 
-	streamHandler   http.HandlerFunc
-	logsHandler     http.HandlerFunc
-	execHandler     http.HandlerFunc
+	streamHandler http.HandlerFunc
+	logsHandler   http.HandlerFunc
+	execHandler   http.HandlerFunc
 	// nodeTerminalHandler is the SSH terminal on a node (off unless NODE_TERMINAL_ENABLED); nil in most tests
 	nodeTerminalHandler http.HandlerFunc
-	provisionStream http.HandlerFunc
-	writeLimiter    *api.WriteRateLimiter
-	ready           *readiness // nil: always ready (tests)
+	provisionStream     http.HandlerFunc
+	writeLimiter        *api.WriteRateLimiter
+	ready               *readiness // nil: always ready (tests)
 	// metrics, when set (METRICS_ADDR), measures every request by route pattern (internal/metrics). nil: off.
 	metrics func(http.Handler) http.Handler
 	// tracing, when set (TRACING_ENABLED), records one span per request (internal/tracing). nil: off.
