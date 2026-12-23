@@ -12,6 +12,7 @@ import { EventRow } from "@/components/ui/EventRow";
 import { ActionBar, ActionButton } from "@/components/ui/ActionBar";
 import { TrashIcon } from "@/components/icons";
 import { DeletePVCModal } from "@/components/storage/DeletePVCModal";
+import { MeasureUsage } from "@/components/storage/MeasureUsage";
 
 type Tab = "overview" | "events" | "yaml";
 
@@ -105,6 +106,11 @@ function PVCDetailPage() {
               <Row label="Volume" value={pvc.volumeName} />
               <Row label="Age" value={pvc.age} />
             </div>
+            <MeasureUsage
+              key={`${pvc.namespace}/${pvc.name}`}
+              namespace={pvc.namespace}
+              name={pvc.name}
+            />
             <div className="mt-4 border-t border-border pt-4">
               <div className="mb-2 text-xs text-text-muted">Labels</div>
               <div className="flex flex-wrap gap-1.5">

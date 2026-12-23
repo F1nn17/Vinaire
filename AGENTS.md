@@ -111,6 +111,11 @@ flow.
   are refused, and a claim that a pod still mounts is refused with `409` naming the pods. Audited as
   `delete-pvc` (namespace, name, the PersistentVolume and the class — never anything from inside the
   volume). The chart's `-installer` role grants the verb; `-viewer` does not.
+- Measuring a volume claim (owner's decision of 2026-12-23, Phase 133; `internal/api/pvc_usage.go`, `internal/k8s/pvc_usage.go`):
+  `POST /api/v1/pvcs/{namespace}/{name}/usage` changes nothing, but it **runs a command in a pod**: the fixed `du -s -k -x -- <mount path>`
+  (never a shell, nothing from the request but the claim's name) in a running pod that already mounts the claim, as the caller
+  (`pods/exec`), only when a person clicks — never on a schedule or for the Overview card. System namespaces refused, two at a time, 90 s,
+  audited `measure-pvc`. Don't add another command or run it automatically without a new decision.
 - `POST /api/v1/resources`, `PUT /api/v1/resources`, and the non-mutating
   `POST /api/v1/resources/dry-run` (Roadmap Phase 25) — generic YAML
   create/update for **any kind the cluster serves** (dynamic client), used

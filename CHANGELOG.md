@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Measure how full a volume claim is** (Roadmap Phase 133): on a claim's page, **Measure** runs `du` in a pod that mounts it, for storage the kubelet reports nothing about (local-path and the like). As you (needs `pods/exec`), audited, only on request.
+
 ### Changed
 - **Overview** (Roadmap Phase 131): the Namespaces card has its own scroll bar, so a long list no longer stretches the page; Recent events takes the height of the right column.
 - **Usage bars move smoothly** (Roadmap Phase 132) instead of jumping when new figures arrive (off with the system's reduced-motion setting).

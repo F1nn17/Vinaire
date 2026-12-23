@@ -50,3 +50,21 @@ export async function getPVC(
     throw err;
   }
 }
+
+export type PVCUsage = {
+  usedBytes: number;
+  used: string;
+  capacity: string;
+  pct: number;
+  pod: string;
+  partial: boolean;
+  subPathOnly: boolean;
+};
+
+// Runs `du` in a pod that mounts the claim — only when a person clicks.
+export function measurePVC(namespace: string, name: string): Promise<PVCUsage> {
+  return apiFetch<PVCUsage>(
+    `/api/v1/pvcs/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/usage`,
+    { method: "POST" },
+  );
+}

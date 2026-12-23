@@ -252,6 +252,8 @@ func newRouter(d routerDeps) *chi.Mux {
 			w.Delete("/pods/{namespace}/{name}", workloadsHandler.DeletePod)
 			// the volume claims Helm leaves behind after an uninstall — see AGENTS.md
 			w.Delete("/pvcs/{namespace}/{name}", workloadsHandler.DeletePVC)
+			// owner's decision of 2026-12-23: how full a claim is, by `du` in a pod that mounts it — see AGENTS.md
+			w.Post("/pvcs/{namespace}/{name}/usage", workloadsHandler.MeasurePVC)
 			// what an uninstalled chart leaves behind (a database's password) — see AGENTS.md
 			w.Delete("/secrets/{namespace}/{name}", workloadsHandler.DeleteSecret)
 			// Roadmap Phase 27: irreversible, cascading — see AGENTS.md and
