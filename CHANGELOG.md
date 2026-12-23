@@ -13,8 +13,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **SSH terminal on the nodes** (Roadmap Phase 135, `nodeTerminal.enabled`, off by default): Nodes → Node terminal. The login is typed each time and not stored; only the cluster's node addresses; needs the right to create nodes and HTTPS; opening and closing are audited. The shell has the SSH account's rights, not your cluster rights.
-
-### Added
 - **Measure how full a volume claim is** (Roadmap Phase 133): on a claim's page, **Measure** runs `du` in a pod that mounts it, for storage the kubelet reports nothing about (local-path and the like). As you (needs `pods/exec`), audited, only on request.
 
 ### Changed
