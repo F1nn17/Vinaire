@@ -232,3 +232,7 @@ Back-channel logout (OpenID Connect Back-Channel Logout 1.0): `POST /api/v1/auth
 Аудит № 6 (2026-12-16), VNR-17: при `groupRoles.enabled` ServiceAccount Vinaire по RBAC мог удалить любую RoleBinding/ClusterRoleBinding. Чарт теперь ставит `ValidatingAdmissionPolicy` + Binding (Kubernetes 1.30+): этот ServiceAccount создаёт/удаляет только привязки `vinaire-gr-*` с метками Vinaire. `groupRoles.admissionPolicy`: `auto` (по умолчанию; где нет API — предупреждение `inst-grouproles-no-policy`), `true` (нет API — установка падает), `false`. Проверено: тесты шаблона и проверок, `helm lint`, живой стенд `e2e-keycloak-groups.sh` на k3d (чужая привязка — отказ политики, своя — удаляется, вход с группой работает).
 
 Не проверено: Kyverno/Gatekeeper как замена политики; кластер старше 1.30 вживую (только рендер без API).
+
+## Phase 130 — Вставка в терминале пода (Ctrl+V) (размер S) ✅ done
+
+xterm отправлял в под `^V` и отменял клавишу; `frontend/src/lib/terminalKeys.ts` отдаёт Ctrl/Cmd+V браузеру (по физической клавише, так что работает и в русской раскладке). Проверено в Chromium на поде busybox в k3d. Не проверено: Firefox и Safari, само переключение раскладки. Документация в `docs/` не менялась: там терминал и клавиши не описаны.
