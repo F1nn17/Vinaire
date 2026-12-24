@@ -166,7 +166,7 @@ while [ $((SECONDS-start)) -lt "$REVOKE_SECONDS" ]; do
   took=$((SECONDS-made))
   [ "$got" = fresh ] || { wrong=$((wrong+1)); echo "   at $((SECONDS-start))s the list still says: $got"; }
   [ "$took" -gt "$worst" ] && worst=$took
-  if [ "$refused_at" = -1 ] && k -n "$NS" logs "$POD" 2>&1 | grep -q 'pods is forbidden'; then
+  if [ "$refused_at" = -1 ] && grep -q 'pods is forbidden' <<<"$(k -n "$NS" logs "$POD" 2>&1)"; then
     refused_at=$((SECONDS-start)); echo "   the informer was refused ${refused_at}s after the right was taken away"
   fi
   prev=$new

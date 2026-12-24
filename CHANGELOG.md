@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Live-update counters** (Roadmap Phase 144): `vinaire_stream_events_total{stage}` and `vinaire_stream_clients` on the metrics
   listener, see docs/observability.md. The load-test bench gained log streams, terminals, several clusters, OIDC sign-in and Redis
   over TLS.
+- **Tests, CI and supply chain** (Roadmap Phase 143): a coverage minimum for each security package and a separate figure for the
+  screens; `scripts/verify-release.sh` checks the signature of the CI evidence and that it is for the tag's commit
+  (`--without-evidence` for older releases); a `Release rehearsal` workflow that signs and verifies evidence without publishing;
+  `docs/ci-status.md` lists the open code scanning alerts with the decision on each.
+- **Security:** development and build dependencies updated for published advisories (`cross-spawn`, `semver`, `zod`, `shell-quote`).
 - **Resilience drills in CI** (Roadmap Phase 146): a revoked session against a Redis failover (how often it comes back, with and without
   `min-replicas-to-write`), a live Redis primary cut off from Sentinel, token guessing spread over two pods, recovery with the store
   key in Vault/OpenBao Transit, and how old the pod list can be after a silent cut of the API server connection. Figures and a

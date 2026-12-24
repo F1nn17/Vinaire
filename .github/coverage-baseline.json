@@ -1,4 +1,13 @@
 {
   "frontend": 20.24,
-  "go": 51.02
+  "go": 55.82,
+  "goPackages": {
+    "internal/api": 36.73,
+    "internal/authn": 91.61,
+    "internal/clusters": 65.62,
+    "internal/gitops": 84.24,
+    "internal/oidcbroker": 93.12,
+    "internal/stream": 71.94
+  },
+  "screens": 42.73
 }

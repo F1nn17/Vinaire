@@ -88,13 +88,15 @@ For each: the code, the property to try to break, and what the tests already pro
 * **Supply chain:** SBOM (CycloneDX) for the repository on every run and for each released image;
   released images are signed with cosign (keyless) with a provenance attestation
   (`.github/workflows/release.yml`); every workflow pins every action by commit and installs its tools at pinned versions with checked hashes (`.github/tool-versions.env`; `TestWorkflowsInstallNothingUnpinned`, `TestWorkflowActionsArePinnedByCommitAndLeastPrivilege`).
-* **Coverage and mutation:** coverage may not drop by more than 0.5 points (CI); `authn`, `oidcbroker`, `stream` and `provision`
-  are mutation-tested weekly (`mutation.yml`). **CodeQL** and **OpenSSF Scorecard** report to the Security tab.
+* **Coverage and mutation:** coverage may not drop by more than 0.5 points (CI), with a minimum of its own for each of `api`,
+  `authn`, `clusters`, `gitops`, `oidcbroker` and `stream`; `authn`, `oidcbroker`, `stream` and `provision` are mutation-tested
+  weekly (`mutation.yml`). **CodeQL** and **OpenSSF Scorecard** report to the Security tab.
 * **Node terminal end to end** (`scripts/e2e-node-terminal.sh`): a real sshd on a k3d node, token sign-in.
 * **Resilience drills** (on pull requests): revocation against a Redis failover, a primary cut off from Sentinel, the failed-login
   count over two pods (`ha-redis`), the age of the pod list after a cut or a lost right (`ha-chaos`); weekly, recovery with a local
   and a Vault-wrapped key (`recovery.yml`). The drills report figures; they assert bounds, not that nothing is lost.
-* **Release evidence and admission:** a signed archive of job results and coverage on each release (`ci-evidence.sh`); an example
+* **Release evidence and admission:** a signed archive of job results and coverage on each release (`ci-evidence.sh`), checked
+  against the tag's commit by `scripts/verify-release.sh` (`TestVerifyReleaseChecksTheCIEvidence`); an example
   policy admitting only the signed image (`deploy/policy/`, checked weekly).
 
 ## 5. What is *not* covered — please look here

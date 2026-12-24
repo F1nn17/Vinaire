@@ -1,0 +1,16 @@
+# Roadmap Phase 143: what was decided about each code scanning alert, by its number (stable on GitHub). ci-status.sh joins
+# this with the alerts that are open; a new alert shows as "not triaged". Nothing here dismisses an alert: that is the
+# owner's action on GitHub. Columns, tab separated: numbers, decision, reason.
+17-56	false positive	the only logger is slog's text handler, which quotes a value with a line break, so a request cannot write a line of its own (TestAValueFromARequestCannotForgeALogLine, TestTheLogIsWrittenOnlyThroughSlog)
+16	false positive	the logged error is about CATALOG_RECIPES, the operator's file; a recipe has no password value, only the names of Secrets and keys
+14,15	won't fix	by design: the Keycloak address is typed by a person with the auth.vinaire.io right and is reached only through internal/netguard (https, no loopback or link-local)
+13	false positive	a root-relative Location is given the proxy's prefix, so it stays on Vinaire's origin (TestAPodsRootRelativeRedirectStaysUnderTheProxy)
+11,12	false positive	the path is checked by contained() before it is opened (TestStaticHandlerCannotEscapeItsDirectory)
+9,10	won't fix	reviewed: the hop to a pod inside the API server's tunnel, and an identity probe of a local cluster that sends nothing (TestInsecureSkipVerifyOnlyWhereReviewed)
+8	owner	OpenSSF Best Practices badge: needs the owner to register the project
+7	owner	the repository is younger than 90 days; closes by itself
+6	owner	one maintainer: there is nobody to approve a pull request
+5	no action	counts analysed commits since CodeQL was added; rises as pull requests are merged
+4	fixed in Phase 143	dependency updates in the two lockfiles; see CHANGELOG
+3	fixed in Phase 143	SECURITY.md links the private reporting page; private vulnerability reporting still has to be switched on by the owner
+2	owner	branch protection is a repository setting

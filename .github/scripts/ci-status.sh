@@ -10,6 +10,34 @@ repo="${EVIDENCE_REPO:-${GITHUB_REPOSITORY:?set GITHUB_REPOSITORY}}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 sha=$(gh api "repos/$repo/commits/main" --jq .sha)
 
+# alert_table <triage file>: reads "number tool rule path" lines and prints one row per decision and rule
+alert_table() {
+  awk -F'\t' '
+    FNR == NR {
+      if ($0 ~ /^#/ || NF < 3) next
+      n = split($1, parts, ",")
+      for (i = 1; i <= n; i++) {
+        m = split(parts[i], r, "-")
+        for (a = r[1] + 0; a <= r[m] + 0; a++) { decision[a] = $2; reason[a] = $3 }
+      }
+      next
+    }
+    NF >= 3 {
+      a = $1 + 0
+      d = (a in decision) ? decision[a] : "not triaged"
+      why = (a in reason) ? reason[a] : ""
+      key = $2 " | " $3 " | " d " | " why
+      if (!(key in seen)) { order[++k] = key; seen[key] = "#" $1 } else seen[key] = seen[key] " #" $1
+      total++
+    }
+    END {
+      if (!total) { print "None open."; exit }
+      print "| Tool | Rule | Decision | Reason | Alerts |"
+      print "|---|---|---|---|---|"
+      for (i = 1; i <= k; i++) print "| " order[i] " | " seen[order[i]] " |"
+    }' "$1" -
+}
+
 {
   echo "# CI status"
   echo
@@ -18,7 +46,7 @@ sha=$(gh api "repos/$repo/commits/main" --jq .sha)
   echo
   echo "- Date: $(date -u +%Y-%m-%d)"
   echo "- Head of main: \`$sha\`"
-  echo "- Coverage baseline (CI fails on a drop of more than 0.5 points): $(jq -r '"Go \(.go)% of statements, frontend logic \(.frontend)% of lines"' "$root/.github/coverage-baseline.json" | tr -d '\r')"
+  echo "- Coverage baseline (CI fails on a drop of more than 0.5 points): $(jq -r '"Go \(.go)% of statements, frontend logic \(.frontend)% of lines, screens \(.screens)% of lines"' "$root/.github/coverage-baseline.json" | tr -d '\r')"
   echo
   echo "## Newest run of each workflow on main"
   echo
@@ -35,5 +63,19 @@ sha=$(gh api "repos/$repo/commits/main" --jq .sha)
       echo "| $wf | $conclusion | $date | \`$short\` | [run]($url) |"
     fi
   done
+
+  echo
+  echo "## Open code scanning alerts"
+  echo
+  echo "Decisions are kept by alert number in [alert-triage.tsv](../.github/alert-triage.tsv). Nothing is dismissed by this"
+  echo "file: dismissing an alert on GitHub is the owner's action."
+  echo
+  # the token may not be allowed to read the alerts, or there may be none yet: say so, don't fail the report
+  if alerts=$(gh api --paginate "repos/$repo/code-scanning/alerts?state=open&per_page=100" \
+    --jq '.[] | "\(.number)\t\(.tool.name)\t\(.rule.id)\t\(.most_recent_instance.location.path)"' 2> /dev/null); then
+    printf '%s\n' "$alerts" | tr -d '\r' | alert_table "$root/.github/alert-triage.tsv"
+  else
+    echo "Not available: the alerts could not be read."
+  fi
 } > "$out"
 echo "wrote $out"

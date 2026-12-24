@@ -123,7 +123,7 @@ jobs:
   # .github/coverage-baseline.json (frontend/scripts/coverage.mjs). The numbers are also this run's "coverage" artifact,
   # which the release's evidence archive carries (.github/scripts/ci-evidence.sh).
   coverage:
-    name: Coverage (Go and frontend logic)
+    name: Coverage (Go, frontend logic and screens)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -161,6 +161,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run test:coverage
+          npm run test:screens-coverage
 
       - name: Compare with the baseline
         run: |
@@ -168,8 +169,12 @@ jobs:
           rc=0
           node frontend/scripts/coverage.mjs go "$RUNNER_TEMP/cover.out" | tee -a coverage.txt || rc=1
           node frontend/scripts/coverage.mjs frontend frontend/lcov.info | tee -a coverage.txt || rc=1
+          node frontend/scripts/coverage.mjs screens frontend/coverage-screens/lcov.info | tee -a coverage.txt || rc=1
+          # the same lines, with the per-package table, on the run's summary page
+          cat coverage.txt >> "$GITHUB_STEP_SUMMARY"
           cp "$RUNNER_TEMP/cover.out" go-cover.out
           cp frontend/lcov.info frontend-lcov.info
+          cp frontend/coverage-screens/lcov.info screens-lcov.info
           exit "$rc"
 
       - name: Keep the numbers
@@ -181,6 +186,7 @@ jobs:
             coverage.txt
             go-cover.out
             frontend-lcov.info
+            screens-lcov.info
           retention-days: 90
 
   # Roadmap Phase 23: real requests against a real, disposable k3d cluster

@@ -1,0 +1,102 @@
+name: Release rehearsal
+
+# Roadmap Phase 143: the release's evidence steps on real data, without releasing. It runs ci-evidence.sh for a commit that
+# is on main, signs the archive with the same keyless cosign command as release.yml, verifies it, and checks that the
+# verification refuses a changed archive and a signature from the wrong workflow. It can publish nothing: no contents or
+# packages write. `id-token: write` is what keyless signing needs; the signature (with this workflow's identity, never
+# release.yml's) is recorded in Sigstore's public transparency log.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/release-rehearsal.yml
+      - .github/scripts/ci-evidence.sh
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Full 40-character sha of a commit on main (empty = the newest one whose CI and Security passed)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  rehearse:
+    name: Collect, sign and verify CI evidence
+    # a fork's pull request gets no OIDC token: nothing to rehearse there
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # list the runs, download the coverage artifact
+      id-token: write # keyless signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Collect the evidence of a commit on main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          passed() { # the commits of main whose push run of a workflow succeeded, newest first
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs?branch=main&event=push&status=success&per_page=30" \
+              --jq '.workflow_runs[].head_sha'
+          }
+          sha="$INPUT_SHA"
+          if [ -z "$sha" ]; then
+            # not simply the head of main: its own runs may still be going
+            secured=$(passed security.yml)
+            for c in $(passed ci.yml); do
+              case "$secured" in *"$c"*) sha="$c"; break ;; esac
+            done
+          fi
+          printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::not a full commit sha"; exit 1; }
+          git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$sha is not on main"; exit 1; }
+          # A release requires the full verification run; a rehearsal says so when the commit has none, instead of failing.
+          full=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&event=workflow_dispatch&status=success" --jq .total_count)
+          mode=required
+          if [ "$full" = 0 ]; then
+            mode=skipped
+            echo "::warning::no successful full verification run for $sha: rehearsing the path of fullVerification=false"
+          fi
+          echo "SHA=$sha" >> "$GITHUB_ENV"
+          FULL_VERIFICATION=$mode bash .github/scripts/ci-evidence.sh "$sha" "$RUNNER_TEMP/rehearsal-evidence.tar.gz"
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign, verify, and make sure a wrong signature is refused
+        run: |
+          cd "$RUNNER_TEMP"
+          file=rehearsal-evidence.tar.gz
+          issuer=https://token.actions.githubusercontent.com
+          cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
+          cosign verify-blob "$file" --bundle "$file.sigstore.json" \
+            --certificate-identity "https://github.com/${GITHUB_WORKFLOW_REF}" --certificate-oidc-issuer "$issuer"
+
+          cp "$file" changed.tar.gz
+          printf 'x' >> changed.tar.gz
+          if cosign verify-blob changed.tar.gz --bundle "$file.sigstore.json" \
+            --certificate-identity "https://github.com/${GITHUB_WORKFLOW_REF}" --certificate-oidc-issuer "$issuer"; then
+            echo "::error::a changed archive verified"; exit 1
+          fi
+          # what scripts/verify-release.sh asks for: only release.yml's signature will do
+          if cosign verify-blob "$file" --bundle "$file.sigstore.json" \
+            --certificate-identity-regexp "^https://github\.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/(heads/main|tags/v[^/]+)\$" \
+            --certificate-oidc-issuer "$issuer"; then
+            echo "::error::a rehearsal signature passed as a release signature"; exit 1
+          fi
+
+          tar -xzf "$file" ci-evidence/SHA ci-evidence/results.json
+          [ "$(cat ci-evidence/SHA)" = "$SHA" ] || { echo "::error::the archive names another commit"; exit 1; }
+          jq '{commit, fullVerification, runs: [.runs[] | {workflow, event, conclusion, jobs: (.jobs | length)}]}' ci-evidence/results.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rehearsal-evidence
+          path: |
+            ${{ runner.temp }}/rehearsal-evidence.tar.gz
+            ${{ runner.temp }}/rehearsal-evidence.tar.gz.sigstore.json
+          retention-days: 14

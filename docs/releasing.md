@@ -99,22 +99,35 @@ cosign verify-blob vinaire-<version>-ci-evidence.tar.gz \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+`scripts/verify-release.sh` does this and also checks that the commit named in the archive is the commit of the tag.
+
+The same steps without a release: `release-rehearsal.yml` (on a pull request that touches it or `ci-evidence.sh`, or by hand)
+collects the evidence of a commit on `main`, signs and verifies it, and checks that a changed archive and its own signature are
+refused. It has no right to publish anything.
+
 ## Coverage, mutation tests and the weekly report
 
-- **Coverage** (`coverage` job of CI): Go statements and the lines of `frontend/src/lib` must not fall more than 0.5 points below
-  `.github/coverage-baseline.json`. When the number rises, raise the baseline (`node frontend/scripts/coverage.mjs go|frontend
-  <report> --update`) with the value **CI** printed; a run on another machine gives slightly different numbers.
+- **Coverage** (`coverage` job of CI): Go statements, the lines of `frontend/src/lib` and, as a figure of their own, the lines of
+  the screens that the component tests run (`src/app` and `src/components`) must not fall more than 0.5 points below
+  `.github/coverage-baseline.json`. The security packages (`api`, `authn`, `clusters`, `gitops`, `oidcbroker`, `stream`) each have
+  their own minimum there; the job prints a table per package. When a number rises, raise the baseline
+  (`node frontend/scripts/coverage.mjs go|frontend|screens <report> --update`) with the value **CI** printed; a run on another
+  machine gives slightly different numbers.
 - **Mutation tests** (`mutation.yml`, weekly) for `authn`, `oidcbroker`, `stream` and `provision`; each package's minimum efficacy is
-  in `.github/mutation-thresholds.env` (the first measured run minus 2). It is not part of the release gate.
+  in `.github/mutation-thresholds.env` (a measured run minus 2), which also lists the surviving mutants of `authn` and
+  `oidcbroker` that cannot be killed, and why. It is not part of the release gate.
 - **[ci-status.md](./ci-status.md)** is rewritten weekly by `ci-status.yml`, which opens a pull request. That needs *Allow GitHub
   Actions to create and approve pull requests* (Settings → Actions → General).
 
 ## Checking a release
 
 ```bash
-scripts/verify-release.sh 1.0.1             # signatures of image and chart, SBOM, the chart renders
-scripts/verify-release.sh 1.0.1 --install   # ... and installs it into a throwaway namespace
+scripts/verify-release.sh <version>             # signatures of image, chart and CI evidence, SBOM, the chart renders
+scripts/verify-release.sh <version> --install   # ... and installs it into a throwaway namespace
 ```
+
+A release made before the CI evidence was attached is checked with `--without-evidence`; the script then says that the evidence
+was not verified.
 
 ## The first release (1.0.0) — checklist for opening the repository
 
@@ -133,7 +146,7 @@ On GitHub, in this order:
 4. **Release** — run the workflow as above with version `1.0.0`. (The first run creates the tag `v1.0.0`.)
 5. **Make the packages public** — ghcr.io packages start private: your profile → Packages → `vinaire` and
    `charts/vinaire` → Package settings → *Change visibility* → Public. Until then, nobody else can pull them.
-6. **Verify from a clean machine** — `scripts/verify-release.sh 1.0.0 --install` (or the README's quick start on a
+6. **Verify from a clean machine** — `scripts/verify-release.sh 1.0.0 --install --without-evidence` (or the README's quick start on a
    throwaway cluster).
 7. Optionally: add a repository description and topics (`kubernetes`, `k3s`, `dashboard`, `helm`), and pin the
    release.
