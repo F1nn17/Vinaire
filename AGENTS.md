@@ -614,6 +614,8 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 - **A cache of cluster data is keyed by the credential it was read with and expires** (`internal/api/searchcache.go`, 10 s); it is never
   filled with Vinaire's own identity and never keeps an error. A new cache, or serving anything beyond the pod lists of the exception
   above from the shared informers to a caller, is a decision to raise first.
+- **A live update is never dropped silently** (Phase 144, `internal/stream/pump.go`): a loss marks the connection, which is sent
+  one `resync` (at most per 10 s) so the page fetches its list again. A new consumer of the stream handles `resync`.
 - **No question per node, namespace or object** where one list answers it (`capacity` and `nodes` each made one call per node).
 - A load-test figure is quoted with its hardware. "Not slower" is judged against `scripts/perf/baseline-ref` built and run on the same
   runner; move that file only in a reviewed change.

@@ -49,6 +49,9 @@ type eventAuthorizer struct {
 	check accessCheck
 	now   func() time.Time
 
+	// unanswered is called when an event is held back only because the cluster did not answer the question
+	unanswered func()
+
 	mu    sync.Mutex
 	cache map[string]cachedAnswer
 }
@@ -79,20 +82,26 @@ func (a *eventAuthorizer) allow(ctx context.Context, evt Event) bool {
 	// Someone who may list the kind cluster-wide may see it in every namespace: one check then covers them all.
 	// Without that, a busy cluster made every connection ask once per namespace, and events queued behind the
 	// questions were dropped (Roadmap Phase 140).
-	if ns != "" && a.may(ctx, ref, evt.Kind, "") {
-		return true
+	if ns != "" {
+		if allowed, _ := a.may(ctx, ref, evt.Kind, ""); allowed {
+			return true
+		}
 	}
-	return a.may(ctx, ref, evt.Kind, ns)
+	allowed, err := a.may(ctx, ref, evt.Kind, ns)
+	if err != nil && a.unanswered != nil {
+		a.unanswered()
+	}
+	return allowed
 }
 
 // may answers from the cache, or asks the cluster.
-func (a *eventAuthorizer) may(ctx context.Context, ref resourceRef, kind, ns string) bool {
+func (a *eventAuthorizer) may(ctx context.Context, ref resourceRef, kind, ns string) (bool, error) {
 	key := kind + "/" + ns
 	now := a.now()
 	a.mu.Lock()
 	if c, ok := a.cache[key]; ok && now.Sub(c.at) < authzCacheTTL {
 		a.mu.Unlock()
-		return c.allowed
+		return c.allowed, nil
 	}
 	a.mu.Unlock()
 
@@ -100,12 +109,12 @@ func (a *eventAuthorizer) may(ctx context.Context, ref resourceRef, kind, ns str
 	if err != nil {
 		// can't tell: refuse, and don't cache the failure
 		slog.Debug("stream: access check failed, dropping the event", "kind", kind, "namespace", ns, "error", err)
-		return false
+		return false, err
 	}
 	a.mu.Lock()
 	a.cache[key] = cachedAnswer{allowed: allowed, at: now}
 	a.mu.Unlock()
-	return allowed
+	return allowed, nil
 }
 
 // ssarCheck checks access with a SelfSubjectAccessReview made as the user the

@@ -5,7 +5,8 @@
 #   IMAGE_REPO=vinaire IMAGE_TAG=perf CONTEXT=... scripts/perf/ha.sh <loadtest-binary> <tokens-file> <out-dir>
 #
 # Only for a disposable cluster whose node port NODE_PORT (default 30080) is reachable at NODE_URL, with the image
-# already on the nodes. The Redis here is a plain one without TLS or password: it measures the store, not TLS.
+# already on the nodes. STORES (default "secret redis redis-tls"): "redis" is a plain Redis, "redis-tls" one that only
+# speaks TLS, with a certificate made here for this run (Vinaire verifies it against that CA). Neither has a password.
 set -euo pipefail
 
 : "${CONTEXT:?set CONTEXT to the kube context of a disposable cluster}"
@@ -42,17 +43,56 @@ spec: {selector: {app: redis}, ports: [{port: 6379}]}
 YAML
 k -n "$NS" rollout status deploy/redis --timeout=120s >/dev/null
 
+# a CA and a certificate for this run only
+certs=$(mktemp -d)
+trap 'rm -rf "$certs"' EXIT
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=perf-ca -keyout "$certs/ca.key" -out "$certs/ca.crt" 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj /CN=redis-tls -keyout "$certs/tls.key" -out "$certs/tls.csr" 2>/dev/null
+printf 'subjectAltName=DNS:redis-tls.%s.svc\nextendedKeyUsage=serverAuth\n' "$NS" >"$certs/ext"
+openssl x509 -req -in "$certs/tls.csr" -CA "$certs/ca.crt" -CAkey "$certs/ca.key" -CAcreateserial -days 2 -extfile "$certs/ext" -out "$certs/tls.crt" 2>/dev/null
+k -n "$NS" delete secret perf-redis-tls --ignore-not-found >/dev/null
+k -n "$NS" create secret generic perf-redis-tls --from-file=ca.crt="$certs/ca.crt" --from-file=tls.crt="$certs/tls.crt" --from-file=tls.key="$certs/tls.key" >/dev/null
+k -n "$NS" apply -f - >/dev/null <<YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: redis-tls}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: redis-tls}}
+  template:
+    metadata: {labels: {app: redis-tls}}
+    spec:
+      containers:
+        - name: redis
+          image: "$REDIS_IMAGE"
+          args: ["--save", "", "--port", "0", "--tls-port", "6379", "--tls-auth-clients", "no",
+                 "--tls-cert-file", "/tls/tls.crt", "--tls-key-file", "/tls/tls.key", "--tls-ca-cert-file", "/tls/ca.crt"]
+          ports: [{containerPort: 6379}]
+          volumeMounts: [{name: tls, mountPath: /tls, readOnly: true}]
+      volumes: [{name: tls, secret: {secretName: perf-redis-tls}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: redis-tls}
+spec: {selector: {app: redis-tls}, ports: [{port: 6379}]}
+YAML
+k -n "$NS" rollout status deploy/redis-tls --timeout=120s >/dev/null
+
 table=()
 failed=0
-for store in secret redis; do
+for store in ${STORES:-secret redis redis-tls}; do
+  # what differs between the stores, as chart values
+  case $store in
+    redis-tls) backend=redis; extra=(--set sessions.redis.addr="redis-tls.$NS.svc:6379" --set sessions.redis.tls=true --set sessions.redis.caSecret.name=perf-redis-tls) ;;
+    *) backend=$store; extra=(--set sessions.redis.addr="redis.$NS.svc:6379" --set sessions.redis.tls=false) ;;
+  esac
   for replicas in 1 3; do
     name=$store-$replicas
     h uninstall perf -n "$NS" --wait >/dev/null 2>&1 || true
     k -n "$NS" delete secret vinaire-sessions --ignore-not-found >/dev/null
     h install perf "$here/../../charts/vinaire" -n "$NS" --wait --timeout 240s \
       --set image.repository="${IMAGE_REPO:-vinaire}" --set image.tag="${IMAGE_TAG:-perf}" --set image.pullPolicy=Never \
-      --set replicaCount="$replicas" --set sessions.store="$store" \
-      --set sessions.redis.addr="redis.$NS.svc:6379" --set sessions.redis.tls=false \
+      --set replicaCount="$replicas" --set sessions.store="$backend" "${extra[@]}" \
       --set authMode=token --set cookie.secure=false --set auth.allowInsecureTokenLogin=true \
       --set trustForwardedFor=true --set 'trustedProxies={10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}' \
       --set resources.limits.cpu=2 --set resources.limits.memory=1Gi >/dev/null

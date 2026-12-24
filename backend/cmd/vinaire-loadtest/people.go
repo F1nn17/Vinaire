@@ -15,8 +15,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/gorilla/websocket"
 )
 
 // person is one virtual user: which replica it talks to and who it is.
@@ -128,38 +126,40 @@ func signInOne(client *http.Client, p person, token string) (string, time.Durati
 }
 
 type streamRep struct {
-	Wanted  int   `json:"wanted"`
-	Opened  int   `json:"opened"`
-	Dropped int   `json:"closedByServer"` // streams that ended before the run did
-	Events  int64 `json:"events"`
+	Wanted  int              `json:"wanted"`
+	Opened  int              `json:"opened"`
+	Dropped int              `json:"closedByServer"` // streams that ended before the run did
+	Events  int64            `json:"events"`         // live updates received, over all sockets
+	Resyncs int64            `json:"resyncs"`        // "fetch the list again" messages: the server could not deliver something
+	ByKind  map[string]int64 `json:"eventsByKind,omitempty"`
 }
 
 // holdStreams keeps one live-update WebSocket open per person until ctx ends; the returned function waits for
 // them to close and says what happened (nil when none were asked for).
-func holdStreams(ctx context.Context, people []person, cluster string) func() *streamRep {
+func holdStreams(ctx context.Context, people []person, cluster func(int) string) func() *streamRep {
 	if len(people) == 0 {
 		return func() *streamRep { return nil }
 	}
 	var (
 		wg              sync.WaitGroup
 		opened, dropped atomic.Int64
-		events          atomic.Int64
+		events, resyncs atomic.Int64
+		mu              sync.Mutex
+		byKind          = map[string]int64{}
 	)
-	for _, p := range people {
+	for i, p := range people {
 		wg.Add(1)
-		go func(p person) {
+		go func(i int, p person) {
 			defer wg.Done()
-			u := "ws" + strings.TrimPrefix(p.base, "http") + "/api/v1/stream/workloads"
-			if cluster != "" {
-				u += "?cluster=" + cluster
-			}
-			h := http.Header{}
-			p.apply(h)
-			h.Set("Origin", p.base)
-			conn, resp, err := websocket.DefaultDialer.DialContext(ctx, u, h)
-			if resp != nil && resp.Body != nil {
-				resp.Body.Close()
-			}
+			mine := map[string]int64{}
+			defer func() {
+				mu.Lock()
+				defer mu.Unlock()
+				for k, n := range mine {
+					byKind[k] += n
+				}
+			}()
+			conn, err := dialStream(ctx, p, "/api/v1/stream/workloads", cluster(i))
 			if err != nil {
 				return
 			}
@@ -168,18 +168,28 @@ func holdStreams(ctx context.Context, people []person, cluster string) func() *s
 			defer stop()
 			defer conn.Close()
 			for {
-				if _, _, err := conn.ReadMessage(); err != nil {
+				_, raw, err := conn.ReadMessage()
+				if err != nil {
 					if ctx.Err() == nil {
 						dropped.Add(1)
 					}
 					return
 				}
+				var e struct{ Type, Kind string }
+				if json.Unmarshal(raw, &e) != nil {
+					continue
+				}
+				if e.Type == "resync" {
+					resyncs.Add(1)
+					continue
+				}
 				events.Add(1)
+				mine[e.Kind+"/"+e.Type]++
 			}
-		}(p)
+		}(i, p)
 	}
 	return func() *streamRep {
 		wg.Wait()
-		return &streamRep{Wanted: len(people), Opened: int(opened.Load()), Dropped: int(dropped.Load()), Events: events.Load()}
+		return &streamRep{Wanted: len(people), Opened: int(opened.Load()), Dropped: int(dropped.Load()), Events: events.Load(), Resyncs: resyncs.Load(), ByKind: byKind}
 	}
 }

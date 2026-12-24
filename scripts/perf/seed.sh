@@ -5,6 +5,7 @@
 #
 #   CONTEXT=k3d-vinaire-perf PODS=1000 scripts/perf/seed.sh
 #   scripts/perf/seed.sh tokens 200 tokens.txt     # one ServiceAccount token per line (CONTEXT too)
+#   scripts/perf/seed.sh real                      # 5 pods that really run, for the log and terminal scenarios (CONTEXT too)
 set -euo pipefail
 
 : "${CONTEXT:?set CONTEXT to the kube context of a disposable cluster}"
@@ -41,6 +42,50 @@ YAML
   done
   echo "wrote $count tokens to $out (secret: delete it after the run)"
 }
+
+# The fake pods have no containers, so logs and terminals need a few real ones; the people may read and exec into these
+# only, in this one namespace.
+real() {
+  k create namespace perf-real --dry-run=client -o yaml | k apply --server-side -f - >/dev/null
+  k apply --server-side -f - >/dev/null <<YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: talker, namespace: perf-real}
+spec:
+  replicas: 5
+  selector: {matchLabels: {app: talker}}
+  template:
+    metadata: {labels: {app: talker}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: talker
+          image: busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+          command: [sh, -c, 'i=0; while true; do i=\$((i+1)); echo "line \$i of the load test"; sleep 1; done']
+          resources: {requests: {cpu: 5m, memory: 8Mi}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: perf-terminal, namespace: perf-real}
+rules:
+  - {apiGroups: [""], resources: [pods], verbs: [get, list]}
+  - {apiGroups: [""], resources: [pods/log], verbs: [get]}
+  - {apiGroups: [""], resources: [pods/exec], verbs: [create, get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: perf-terminal, namespace: perf-real}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: perf-terminal}
+subjects: [{kind: Group, apiGroup: rbac.authorization.k8s.io, name: "system:serviceaccounts:perf-users"}]
+YAML
+  k -n perf-real rollout status deployment/talker --timeout=240s >/dev/null
+  echo "ready: 5 pods in perf-real"
+}
+
+if [ "${1:-}" = real ]; then
+  real
+  exit 0
+fi
 
 if [ "${1:-}" = tokens ]; then
   tokens "${2:?count}" "${3:?output file}"

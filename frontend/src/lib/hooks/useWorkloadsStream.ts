@@ -2,8 +2,10 @@
 
 import { useEffect, useRef } from "react";
 import { useSWRConfig } from "swr";
+import { getWorkloads } from "@/lib/api/workloads";
 import { buildStreamURL } from "@/lib/api/wsUrl";
 import { useCurrentCluster } from "@/lib/clusterStore";
+import { createResync } from "@/lib/streamResync";
 import type { WorkloadKind, WorkloadRow } from "@/lib/types";
 
 type StreamEvent = {
@@ -11,6 +13,9 @@ type StreamEvent = {
   kind: WorkloadKind;
   row: WorkloadRow;
 };
+
+// "resync": the server could not deliver something, so the list is fetched again (Roadmap Phase 144).
+type StreamMessage = StreamEvent | { type: "resync" };
 
 function rowKey(row: WorkloadRow): string {
   return `${row.namespace}/${row.name}`;
@@ -50,6 +55,29 @@ export function useWorkloadsStream(kind: WorkloadKind, namespace: string) {
   useEffect(() => {
     let ws: WebSocket | undefined;
     let cancelled = false;
+    const resync = createResync<StreamEvent>();
+
+    const reload = () =>
+      resync.run(() => {
+        const kind = kindRef.current;
+        const namespace = namespaceRef.current;
+        return {
+          fetch: () => getWorkloads(kind, namespace),
+          done: (fresh: WorkloadRow[], missed: StreamEvent[]) => {
+            if (cancelled) return;
+            const rows = missed
+              .filter(
+                (e) =>
+                  e.kind === kind &&
+                  (!namespace || e.row.namespace === namespace),
+              )
+              .reduce(applyEvent, fresh);
+            mutate(["workloads", kind, namespace, cluster], rows, {
+              revalidate: false,
+            });
+          },
+        };
+      });
 
     (async () => {
       const wsUrl = await buildStreamURL("/api/v1/stream/workloads");
@@ -57,22 +85,28 @@ export function useWorkloadsStream(kind: WorkloadKind, namespace: string) {
       ws = new WebSocket(wsUrl);
 
       ws.onmessage = (message) => {
-        let event: StreamEvent;
+        let event: StreamMessage;
         try {
           event = JSON.parse(message.data);
         } catch {
           return;
         }
+        if (event.type === "resync") {
+          void reload();
+          return;
+        }
+        resync.record(event);
 
         const activeKind = kindRef.current;
         const activeNamespace = namespaceRef.current;
         if (event.kind !== activeKind) return;
         if (activeNamespace && event.row.namespace !== activeNamespace) return;
 
+        const diff = event;
         mutate(
           ["workloads", activeKind, activeNamespace, cluster],
           (current: WorkloadRow[] | undefined) =>
-            applyEvent(current ?? [], event),
+            applyEvent(current ?? [], diff),
           { revalidate: false },
         );
       };
