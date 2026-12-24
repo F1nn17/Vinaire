@@ -4,17 +4,17 @@ Written by a weekly workflow ([ci-status.yml](../.github/workflows/ci-status.yml
 live view: the Actions tab is the source.
 
 - Date: 2026-12-24
-- Head of main: `2fa2a3748e8fdbd56e181572cad7d37cd3cbbc84`
-- Coverage baseline (CI fails on a drop of more than 0.5 points): Go 55.82% of statements, frontend logic 20.24% of lines, screens 6.37% of lines
+- Head of main: `14787a14209e17bdf8266b93e734d328d04f212e`
+- Coverage baseline (CI fails on a drop of more than 0.5 points): Go 55.82% of statements, frontend logic 20.24% of lines, screens 42.73% of lines
 
 ## Newest run of each workflow on main
 
 | Workflow | Result | Date | Commit | Run |
 |---|---|---|---|---|
-| ci.yml | success | 2026-12-24 | `2fa2a37` | [run](https://github.com/F1nn17/Vinaire/actions/runs/51576183540) |
-| security.yml | success | 2026-12-24 | `2fa2a37` | [run](https://github.com/F1nn17/Vinaire/actions/runs/51564435336) |
-| codeql.yml | success | 2026-12-24 | `2fa2a37` | [run](https://github.com/F1nn17/Vinaire/actions/runs/51564435337) |
-| scorecard.yml | success | 2026-12-24 | `2fa2a37` | [run](https://github.com/F1nn17/Vinaire/actions/runs/51564435298) |
+| ci.yml | success | 2026-12-24 | `14787a1` | [run](https://github.com/F1nn17/Vinaire/actions/runs/51606680071) |
+| security.yml | success | 2026-12-24 | `14787a1` | [run](https://github.com/F1nn17/Vinaire/actions/runs/51606679659) |
+| codeql.yml | success | 2026-12-24 | `14787a1` | [run](https://github.com/F1nn17/Vinaire/actions/runs/51606679776) |
+| scorecard.yml | success | 2026-12-24 | `14787a1` | [run](https://github.com/F1nn17/Vinaire/actions/runs/51606679853) |
 | mutation.yml | no run | | | |
 | image-policy.yml | no run | | | |
 | release.yml | success | 2026-12-17 | `1ec0361` | [run](https://github.com/F1nn17/Vinaire/actions/runs/50074394949) |
@@ -33,7 +33,6 @@ file: dismissing an alert on GitHub is the owner's action.
 | CodeQL | go/path-injection | false positive | the path is checked by contained() before it is opened (TestStaticHandlerCannotEscapeItsDirectory) | #12 #11 |
 | CodeQL | go/disabled-certificate-check | won't fix | reviewed: the hop to a pod inside the API server's tunnel, and an identity probe of a local cluster that sends nothing (TestInsecureSkipVerifyOnlyWhereReviewed) | #10 #9 |
 | Scorecard | CIIBestPracticesID | owner | OpenSSF Best Practices badge: needs the owner to register the project | #8 |
-| Scorecard | MaintainedID | owner | the repository is younger than 90 days; closes by itself | #7 |
 | Scorecard | CodeReviewID | owner | one maintainer: there is nobody to approve a pull request | #6 |
 | Scorecard | SASTID | no action | counts analysed commits since CodeQL was added; rises as pull requests are merged | #5 |
 | Scorecard | VulnerabilitiesID | fixed in Phase 143 | dependency updates in the two lockfiles; see CHANGELOG | #4 |
