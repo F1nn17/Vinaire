@@ -5,13 +5,13 @@ live view: the Actions tab is the source.
 
 - Date: 2026-12-24
 - Head of main: `2fa2a3748e8fdbd56e181572cad7d37cd3cbbc84`
-- Coverage baseline (CI fails on a drop of more than 0.5 points): Go 56.11% of statements, frontend logic 20.24% of lines, screens 6.37% of lines
+- Coverage baseline (CI fails on a drop of more than 0.5 points): Go 55.82% of statements, frontend logic 20.24% of lines, screens 6.37% of lines
 
 ## Newest run of each workflow on main
 
 | Workflow | Result | Date | Commit | Run |
 |---|---|---|---|---|
-| ci.yml | success | 2026-12-24 | `2fa2a37` | [run](https://github.com/F1nn17/Vinaire/actions/runs/51564435301) |
+| ci.yml | success | 2026-12-24 | `2fa2a37` | [run](https://github.com/F1nn17/Vinaire/actions/runs/51576183540) |
 | security.yml | success | 2026-12-24 | `2fa2a37` | [run](https://github.com/F1nn17/Vinaire/actions/runs/51564435336) |
 | codeql.yml | success | 2026-12-24 | `2fa2a37` | [run](https://github.com/F1nn17/Vinaire/actions/runs/51564435337) |
 | scorecard.yml | success | 2026-12-24 | `2fa2a37` | [run](https://github.com/F1nn17/Vinaire/actions/runs/51564435298) |

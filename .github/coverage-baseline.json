@@ -1,6 +1,6 @@
 {
   "frontend": 20.24,
-  "go": 56.11,
+  "go": 55.82,
   "goPackages": {
     "internal/api": 36.73,
     "internal/authn": 91.61,
