@@ -54,7 +54,10 @@ func FailureReason(err error) string {
 		return "timeout"
 	case errors.Is(err, errUnreachable):
 		return "unreachable"
-	case errors.Is(err, errBadCredentials) || (err != nil && strings.Contains(err.Error(), "ssh: unable to authenticate")):
+	// The second text: what x/crypto says when OpenSSH refuses a wrong password and then the keyboard-interactive
+	// attempt outright (message 51, a refusal, where it waited for the server's questions). Found by the e2e stand.
+	case errors.Is(err, errBadCredentials) || (err != nil && (strings.Contains(err.Error(), "ssh: unable to authenticate") ||
+		strings.Contains(err.Error(), "ssh: unexpected message type 51 (expected 60)"))):
 		return "auth"
 	}
 	return "other"

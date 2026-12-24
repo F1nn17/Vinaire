@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases will carry a signed archive of CI results and coverage (`vinaire-<version>-ci-evidence.tar.gz`); a weekly pull
   request updates `docs/ci-status.md`.
 - `deploy/policy/`: an example Kyverno policy that admits only the signed Vinaire image.
+- Fixed: a wrong SSH password in the node terminal (and node setup) could be audited as `other` instead of `auth` (OpenSSH
+  refusing the keyboard-interactive attempt); found by the new end-to-end test.
 
 ### Changed
 - **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.

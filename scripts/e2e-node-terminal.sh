@@ -87,7 +87,7 @@ rc=0
 
 echo "== the audit trail and the log"
 k -n "$NS" logs deploy/vinaire --tail=-1 > "$WORK/vinaire.log" || rc=1
-for want in '"node-terminal"' '"node-terminal-ended"' '"node-terminal-failed"' '"host-key"' '"auth"' 'session-ended'; do
+for want in 'action=node-terminal ' 'action=node-terminal-ended ' 'action=node-terminal-failed ' 'reason=host-key' 'reason=auth' 'closed_by=session-ended'; do
   if grep -q -- "$want" "$WORK/vinaire.log"; then echo "   ok   the log has $want"; else echo "   FAIL the log lacks $want"; rc=1; fi
 done
 if grep -qF -- "$NT_PASSWORD" "$WORK/vinaire.log"; then echo "   FAIL the SSH password is in Vinaire's log"; rc=1; else echo "   ok   no password in the log"; fi
