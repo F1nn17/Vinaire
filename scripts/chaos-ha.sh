@@ -162,7 +162,7 @@ trap 'cut_off; cleanup' EXIT
 cut_effective=no
 for _ in $(seq 1 40); do
   me $P2 "$KEEP" > /dev/null
-  if kubectl -n "$NS" logs "$POD2" 2>/dev/null | grep -q "couldn't read it"; then cut_effective=yes; break; fi
+  if grep -q "couldn't read it" <<<"$(kubectl -n "$NS" logs "$POD2" 2>/dev/null)"; then cut_effective=yes; break; fi
   sleep 2
 done
 if [ "$cut_effective" = no ]; then

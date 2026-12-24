@@ -225,7 +225,7 @@ if [ "$KEY_PROVIDER" = vault ]; then
   stop_forwards
   bao operator seal > /dev/null || die "seal"
   kubectl --context "k3d-$MAIN" -n $NS delete pod -l app.kubernetes.io/instance=vinaire > /dev/null
-  failed() { kubectl --context "k3d-$MAIN" -n $NS logs -l app.kubernetes.io/instance=vinaire --tail=40 --prefix=false 2>/dev/null | grep -qE "waiting for the key provider|unwrap the store key" && echo yes || echo no; }
+  failed() { grep -qE "waiting for the key provider|unwrap the store key" <<<"$(kubectl --context "k3d-$MAIN" -n $NS logs -l app.kubernetes.io/instance=vinaire --tail=40 --prefix=false 2>/dev/null)" && echo yes || echo no; }
   check "the new pod says it cannot unwrap the store key" yes "$(wait_status yes 90 failed)"
   check "no replica is ready" "" "$(kubectl --context "k3d-$MAIN" -n $NS get deploy vinaire -o jsonpath='{.status.readyReplicas}')"
   check "the stored key is what it was" "$BEFORE_KEY" "$(wrapped_now)"
