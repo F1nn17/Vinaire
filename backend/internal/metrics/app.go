@@ -29,6 +29,11 @@ type App struct {
 	httpDuration *HistogramVec
 	logins       *CounterVec
 	renewals     *CounterVec
+
+	terminalRefusals *CounterVec
+	terminalClosed   *CounterVec
+	terminalReasons  map[string]bool
+	terminalCloses   map[string]bool
 }
 
 // NewApp builds the registry with exactly the metrics Vinaire exports. version must already be a validated version
@@ -43,6 +48,43 @@ func NewApp(version string) *App {
 	r.NewGaugeVec("vinaire_build_info", "Build information; the value is always 1.", "version").Set(1, version)
 	r.AddCollector(runtimeCollector)
 	return a
+}
+
+// AddNodeTerminal exports the node terminal's figures (Roadmap Phase 141): slots() is what is open now and how many this
+// replica takes; refusals and closes are the only values the two counters' reason label can have. Every series starts at
+// zero, so that the first refusal is an increase an alert can see.
+func (a *App) AddNodeTerminal(slots func() (open, limit int), refusals, closes []string) {
+	a.terminalRefusals = a.Reg.NewCounterVec("vinaire_node_terminal_refusals_total", "Node terminals not opened, by reason.", "reason")
+	a.terminalClosed = a.Reg.NewCounterVec("vinaire_node_terminal_closed_total", "Node terminals closed by the guard (the session ended, idle, too long, the cluster changed), by reason.", "reason")
+	a.terminalReasons, a.terminalCloses = map[string]bool{}, map[string]bool{}
+	for _, r := range refusals {
+		a.terminalReasons[r] = true
+		a.terminalRefusals.Add(0, r)
+	}
+	for _, r := range closes {
+		a.terminalCloses[r] = true
+		a.terminalClosed.Add(0, r)
+	}
+	a.Reg.AddCollector(func(e *Emitter) {
+		open, limit := slots()
+		e.Gauge("vinaire_node_terminals_open", "Node terminals open on this replica.", float64(open))
+		e.Gauge("vinaire_node_terminal_slots", "Node terminals this replica takes at once.", float64(limit))
+	})
+}
+
+// ObserveTerminalRefusal and ObserveTerminalClosed count one, ignoring a word that is not in the fixed lists.
+func (a *App) ObserveTerminalRefusal(reason string) {
+	if a == nil || !a.terminalReasons[reason] {
+		return
+	}
+	a.terminalRefusals.Inc(reason)
+}
+
+func (a *App) ObserveTerminalClosed(reason string) {
+	if a == nil || !a.terminalCloses[reason] {
+		return
+	}
+	a.terminalClosed.Inc(reason)
 }
 
 // AddReadiness exports vinaire_readyz_ok from fn (true: ready). fn must be cheap (the readiness check caches).

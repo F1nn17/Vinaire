@@ -75,6 +75,9 @@ spec:
         {{- toYaml .Values.sessions.redis.egress.to | nindent 8 }}
       ports:
         - {port: {{ int (.Values.sessions.redis.egress.port | default 6379) }}, protocol: TCP}
+        {{- if ((.Values.sessions.redis).sentinel).addrs }}
+        - {port: {{ int (.Values.sessions.redis.sentinel.port | default 26379) }}, protocol: TCP}
+        {{- end }}
     {{- end }}
     {{- with .Values.networkPolicy.extraEgress }}
     {{- toYaml . | nindent 4 }}

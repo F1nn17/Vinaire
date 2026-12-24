@@ -252,3 +252,54 @@ func FuzzParseLease(f *testing.F) {
 		}
 	})
 }
+
+// Roadmap Phase 141: Sentinel settings are checked like the address is, and never mixed with it.
+func TestSentinelOptions(t *testing.T) {
+	good := Options{SentinelAddrs: []string{"sentinel-0.sentinel.redis.svc:26379", "sentinel-1.sentinel.redis.svc:26379"}, SentinelMaster: "mymaster"}
+	if err := good.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []Options{
+		{SentinelAddrs: []string{"s:26379"}},                                                       // no master name
+		{SentinelAddrs: []string{"s:26379"}, SentinelMaster: "a b"},                                // a bad name
+		{SentinelAddrs: []string{"redis://s:26379"}, SentinelMaster: "m"},                          // a URL
+		{SentinelAddrs: []string{"s:26379"}, SentinelMaster: "m", Addr: "h:6379"},                  // both
+		{Addr: "h:6379", SentinelMaster: "m"},                                                      // a name without Sentinels
+		{Addr: "h:6379", SentinelPassword: "x"},                                                    // a password without Sentinels
+		{SentinelAddrs: strings.Split(strings.Repeat("s:1,", 17)+"s:1", ","), SentinelMaster: "m"}, // too many
+	} {
+		o := o
+		if err := o.Validate(); err == nil {
+			t.Errorf("accepted %+v", o)
+		}
+	}
+}
+
+// Roadmap Phase 141: after a failed read the cached hash is dropped - another Redis may answer with the same version number
+// and other content (a failover that lost writes, a restart without its data).
+func TestAFailedReadDropsTheCachedSessions(t *testing.T) {
+	mr := miniredis.RunT(t)
+	b := New(redis.NewClient(&redis.Options{Addr: mr.Addr(), MaxRetries: -1}), "t", 10)
+	ctx := context.Background()
+	if err := b.Put(ctx, "s-old", []byte("v")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Snapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ver, _ := mr.Get("t:sessions:ver")
+	mr.SetError("down")
+	if _, err := b.Snapshot(ctx); err == nil {
+		t.Fatal("a failing Redis answered")
+	}
+	mr.SetError("")
+	mr.HDel("t:sessions", "s-old")
+	_ = mr.Set("t:sessions:ver", ver) // the same number, another content
+	got, err := b.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, stale := got["s-old"]; stale {
+		t.Fatal("the cache outlived the failure")
+	}
+}

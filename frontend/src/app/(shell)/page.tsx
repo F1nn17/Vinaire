@@ -54,13 +54,18 @@ export default function DashboardPage() {
         <div className="relative min-h-110 rounded-[10px] border border-border bg-surface">
           <div className="absolute inset-0 flex flex-col p-5">
             <div className="mb-3.5 text-[13px] font-semibold">
-              Recent events
+              {t("Recent events")}
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            <div
+              className="min-h-0 flex-1 overflow-y-auto pr-1"
+              role="region"
+              aria-label={t("Recent events")}
+              tabIndex={0}
+            >
               <div className="flex flex-col gap-0.5">
                 {data.events.length === 0 ? (
                   <div className="text-xs text-text-faint">
-                    No recent events.
+                    {t("No recent events.")}
                   </div>
                 ) : (
                   data.events.map((event, i) => <EventRow key={i} {...event} />)

@@ -24,6 +24,10 @@ type NodeTerminalGate interface {
 	Authorize(w http.ResponseWriter, r *http.Request) (entry *clusters.Entry, ok bool)
 	// Prepare checks the first message: the login and a server that is a node of the cluster.
 	Prepare(ctx context.Context, r *http.Request, first []byte) (provision.NodeTerminalTarget, error)
+	// Refused and Closed count a terminal that was not opened and one the guard closed (Roadmap Phase 141). The reason is
+	// one of the fixed words of package provision and of guard.go.
+	Refused(reason string)
+	Closed(reason string)
 }
 
 const (
@@ -40,11 +44,22 @@ var nodeTerminals = struct {
 	people map[string]int
 }{people: map[string]int{}}
 
-func takeNodeTerminal(who string) (release func(), ok bool) {
+// NodeTerminalSlots is how many node terminals are open on this replica and how many it takes.
+func NodeTerminalSlots() (open, limit int) {
 	nodeTerminals.Lock()
 	defer nodeTerminals.Unlock()
-	if nodeTerminals.total >= nodeTerminalTotal || nodeTerminals.people[who] >= nodeTerminalPerPerson {
-		return nil, false
+	return nodeTerminals.total, nodeTerminalTotal
+}
+
+// takeNodeTerminal takes a slot; refused is the metric's word when there is none.
+func takeNodeTerminal(who string) (release func(), refused string) {
+	nodeTerminals.Lock()
+	defer nodeTerminals.Unlock()
+	if nodeTerminals.total >= nodeTerminalTotal {
+		return nil, provision.TerminalLimitTotal
+	}
+	if nodeTerminals.people[who] >= nodeTerminalPerPerson {
+		return nil, provision.TerminalLimitPerson
 	}
 	nodeTerminals.total++
 	nodeTerminals.people[who]++
@@ -55,7 +70,7 @@ func takeNodeTerminal(who string) (release func(), ok bool) {
 		if nodeTerminals.people[who]--; nodeTerminals.people[who] <= 0 {
 			delete(nodeTerminals.people, who)
 		}
-	}, true
+	}, ""
 }
 
 // ServeNodeTerminal bridges a WebSocket to a login shell over SSH on one of the cluster's nodes. The credentials
@@ -76,8 +91,9 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowed
 		if !ok {
 			return
 		}
-		release, ok := takeNodeTerminal(sess.OwnerKey())
-		if !ok {
+		release, refused := takeNodeTerminal(sess.OwnerKey())
+		if refused != "" {
+			gate.Refused(refused)
 			http.Error(w, "too many node terminals are open", http.StatusTooManyRequests)
 			return
 		}
@@ -85,6 +101,7 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowed
 
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
+			gate.Refused(provision.TerminalHandshake)
 			slog.Error("node terminal: websocket upgrade failed", "error", err)
 			return
 		}
@@ -95,12 +112,14 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowed
 		_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
 		_, first, err := conn.ReadMessage()
 		if err != nil {
+			gate.Refused(provision.TerminalAbandoned)
 			return
 		}
 		_ = conn.SetReadDeadline(time.Time{})
 		target, err := gate.Prepare(r.Context(), r, first)
 		clear(first)
 		if err != nil {
+			gate.Refused(provision.TerminalRequest)
 			_ = out.writeText(err.Error() + "\r\n")
 			return
 		}
@@ -169,6 +188,14 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowed
 		defer cancelDial()
 		shell, err := provision.OpenShell(dialCtx, target.Address, target.Creds, target.Fingerprint, target.Cols, target.Rows, out)
 		if err != nil {
+			switch reason := g.Reason(); {
+			case reason != "": // the guard ended it while it was connecting
+				gate.Closed(reason)
+			case ctx.Err() != nil:
+				gate.Refused(provision.TerminalAbandoned)
+			default:
+				gate.Refused(provision.FailureReason(err))
+			}
 			record("node-terminal-failed", map[string]any{"reason": provision.FailureReason(err)})
 			_ = out.writeText(err.Error() + "\r\n")
 			return
@@ -192,6 +219,7 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowed
 		extra := map[string]any{"duration_s": int(time.Since(started).Seconds())}
 		if reason != "" {
 			extra["closed_by"] = reason
+			gate.Closed(reason)
 		}
 		record("node-terminal-ended", extra)
 		switch {

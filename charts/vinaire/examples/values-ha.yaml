@@ -1,0 +1,78 @@
+# High availability (Roadmap Phase 141): several replicas spread over the nodes, sessions in a Redis with Sentinel (no single
+# point of failure for sign-in), a NetworkPolicy, metrics and alerts. CI installs this file (scripts/ha-profile-drill.sh),
+# drains a node and fails the Redis primary. Edit the names below to match your cluster, then:
+#
+#   kubectl create namespace vinaire
+#   kubectl -n vinaire create secret generic vinaire-redis --from-literal=password='<the Redis password>'
+#   kubectl -n vinaire create secret generic vinaire-redis-ca --from-file=ca.crt=./ca.crt
+#   helm install vinaire oci://ghcr.io/f1nn17/charts/vinaire -n vinaire -f values-ha.yaml
+#
+# You need: at least two nodes, a Redis you run with a replica and Sentinel (Vinaire does not install one; see
+# docs/session-store.md for what it has to look like), and for the alerts the prometheus-operator CRDs. Also the key that seals
+# everything Vinaire stores has to be backed up (docs/key-backup.md).
+
+replicaCount: 3
+
+# one replica per node where there are enough nodes (a preference, so a rolling update can never deadlock on a small cluster);
+# the chart adds a PodDisruptionBudget (at least one replica) and elects one leader for background work by itself
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: vinaire
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 192Mi
+  limits:
+    memory: 1Gi
+
+sessions:
+  store: redis
+  # Fail closed if the sessions cannot be read for longer than this (a revoked session is then not honoured through an outage),
+  # at the price of signing people out of that replica after such a long outage. Remove for availability first.
+  staleLimit: 5m
+  redis:
+    # the Sentinels and the name they know the primary by. A single Redis instead: remove `sentinel` and set `addr`.
+    sentinel:
+      addrs:
+        - sentinel-0.sentinel.redis.svc:26379
+        - sentinel-1.sentinel.redis.svc:26379
+        - sentinel-2.sentinel.redis.svc:26379
+      master: mymaster
+      # only when the Sentinels themselves ask for a password:
+      # passwordSecret: {name: vinaire-redis, key: password}
+    passwordSecret: {name: vinaire-redis, key: password}
+    caSecret: {name: vinaire-redis-ca, key: ca.crt}   # remove with a certificate from a public authority
+    maxSessions: 5000
+    egress:
+      to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: redis}}
+      port: 6379
+
+# Only the ingress controller may reach Vinaire; change these to where yours runs.
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}   # Traefik on k3s
+      podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    # labels: {release: kube-prometheus-stack}
+  prometheusRule:
+    enabled: true
+    # labels: {release: kube-prometheus-stack}
+  networkPolicy:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+
+# The audit log stays on each replica's own disk (audit persistence needs one replica): ship every pod's stdout to your log system.

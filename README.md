@@ -154,6 +154,9 @@ and set `AUTH_MODE`/`OIDC_*` env vars for a real deployment instead of
 
 ## Installation (Helm)
 
+Running it for others? One page with the whole path (install, sign-in, rights, HA, backups, upgrade):
+[docs/admin-guide.md](./docs/admin-guide.md).
+
 For installing onto a real cluster rather than building from source. The Helm chart in
 [`/charts/vinaire`](./charts/vinaire) packages the same single combined image as above and
 creates **everything Vinaire needs** — the Deployment, Service, its own ServiceAccount and its
@@ -471,7 +474,9 @@ GitOps poller, sets client-IP affinity on the Service and adds a PodDisruptionBu
 `vinaire-clusters-key`). Settings → Sign-in lists the signed-in sessions and can end them.
 
 A Secret holds about 200 sessions. For more people, `sessions.store: redis` keeps the sessions — still sealed — in a Redis you run
-(`sessions.redis.addr`, the password from a Secret, TLS by default): see [docs/session-store.md](./docs/session-store.md).
+(`sessions.redis.addr`, or the Sentinels, the password from a Secret, TLS by default): see [docs/session-store.md](./docs/session-store.md).
+The whole profile — three replicas spread over the nodes, Sentinel, NetworkPolicy, metrics and alerts — is
+[`charts/vinaire/examples/values-ha.yaml`](./charts/vinaire/examples/values-ha.yaml); how to upgrade and roll back is in the [runbook](./docs/runbook.md#upgrading-and-rolling-back).
 
 A replica that cannot reach the Kubernetes API keeps admitting the sessions it last saw, so a session revoked meanwhile on
 another replica is honoured there until the API is back. Where a revoke must hold even through an outage, set

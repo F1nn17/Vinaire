@@ -11,8 +11,8 @@ import (
 
 // Event is one add/modify/delete diff for a single resource, broadcast to
 // every connected WebSocket client as JSON. Row's concrete shape depends on
-// Kind (api.WorkloadRow for "pods"/"deployments"/"statefulsets"/
-// "daemonsets"/"jobs", api.NodeRow for "nodes") — kept as `any` rather than
+// Kind (rows.WorkloadRow for "pods"/"deployments"/"statefulsets"/
+// "daemonsets"/"jobs", rows.NodeRow for "nodes") — kept as `any` rather than
 // a shared struct since different resource kinds' rows genuinely have
 // different fields (see registerInformer's generic rowOf parameter).
 type Event struct {

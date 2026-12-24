@@ -273,3 +273,38 @@ has it, and plain where it doesn't.
 `docs/ci-status.md`; пример политики Kyverno в `deploy/policy/` (проверен на подписанном и неподписанном образе).
 Не проверено: новые шаги `release.yml` (только на настоящем релизе); сам еженедельный запуск по расписанию и открытие PR ботом
 (нужна настройка репозитория); политика вне k3d.
+
+## Phase 138 — фронтенд: тесты экранов, доступность, размер (audit № 10, S-2) ✅ done
+
+Done: component tests (Vitest, `frontend/src/tests/`) for deleting (Secret, claim, several objects), a deployment's restart and delete,
+ending a session, revealing a Secret, measuring a claim and the node terminal; the terminal's login is kept in a ref and dropped once
+sent (the test fails on the old code); `e2e/a11y.spec.ts` (axe, both themes) with its findings fixed, among them a global
+`color: inherit` that silenced the colour classes of buttons; settings, "Add cluster" and metrics-stack split into files; `eslint
+--max-warnings 0`; `scripts/check-bundle.mjs` in CI. Not verified: a screen reader; accessibility of dialogs other than "Add cluster"
+and of the node terminal while a shell is open; browsers other than Chromium.
+Left to the owner: `font: inherit` on buttons and fields still overrides their size and weight classes (fixing it changes how most
+buttons look); ending another session asks for no confirmation.
+
+## Phase 139 — audit № 10, S-3: architecture, sign-in, maintainability ✅
+
+Done: every limit kept in memory is listed with what is shared (`docs/session-store.md`); with Redis, failed logins are counted by
+all replicas (two replicas tested with miniredis, the script also on a real Redis 7.4); a test of who may import whom
+(`backend/architecture_test.go`) and `internal/rows`, so that `stream` no longer imports `api`; `gitops/manager.go`,
+`clusters/store.go` and `api/keycloak.go` split by responsibility with no change of behaviour; history moved from AGENTS.md to
+`docs/decisions.md`; an administrator guide. Not verified: two real pods under an attack with a real Redis (`scripts/chaos-redis.sh`
+was not extended or run); the commands of the guide against a new cluster. Left to the owner: whether other limits should be shared;
+whether AGENTS.md's example ClusterRole and write list may move out of it.
+
+## Phase 141 — эксплуатация на 10/10: HA, восстановление, алерты, обновления (аудит № 10, S-5) ✅ done
+
+Профиль `values-ha.yaml` (3 реплики, anti-affinity, Redis с Sentinel, NetworkPolicy, метрики и алерты), CI ставит его и проверяет drain ноды и отказ
+основного Redis (`scripts/ha-profile-drill.sh`, шаг в задании Redis). Поддержка Sentinel (решение — docs/decisions.md). Еженедельное восстановление после
+потери кластера (`scripts/recovery-drill.sh`, workflow `Recovery drill`) с замером времени. `promtool test rules` на каждый алерт
+(`scripts/test-alerts.sh`, promtool из закреплённого установщика). Метрики терминала нод и алерт о занятых местах. Обновление с трёх последних релизов и
+откат (`scripts/upgrade-drill.sh`, задание chart-upgrade).
+
+Проверено в CI (PR #188): профиль HA (drain ноды, переключение Sentinel), обновление и откат с 1.7.0/1.8.0/1.9.0, восстановление (замер 2026-12-24:
+новый кластер 20 с, вход и список кластеров 30 с, пропущенный коммит GitOps применён 30 с).
+
+Не проверено: настоящий кластер из нескольких машин; Sentinel при сетевом разделении (только пропажа основного узла); алерты на живом трафике; восстановление
+с Vault. Вопрос владельцу: `staleLimit: 5m` в HA-профиле (отказ после долгой недоступности) против «доступность прежде всего».

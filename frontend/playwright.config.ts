@@ -10,6 +10,9 @@ export default defineConfig({
   testDir: "./e2e",
   timeout: 30_000,
   retries: process.env.CI ? 1 : 0,
+  // one at a time in CI: the dev server compiles a page on its first visit, and two walks at once made a
+  // click wait past its timeout
+  workers: process.env.CI ? 1 : undefined,
   reporter: process.env.CI ? "github" : "list",
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3100",
