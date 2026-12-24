@@ -107,7 +107,7 @@ jobs:
         run: |
           CONTEXT=k3d-vinaire-perf PODS=1000 scripts/perf/seed.sh
           CONTEXT=k3d-vinaire-perf scripts/perf/seed.sh tokens 200 "$RUNNER_TEMP/tokens.txt"
-          scripts/perf/local.sh "$RUNNER_TEMP/vinaire" "$RUNNER_TEMP/loadtest" "$RUNNER_TEMP/tokens.txt" "$RUNNER_TEMP/out/p1000"
+          CHURN=1 scripts/perf/local.sh "$RUNNER_TEMP/vinaire" "$RUNNER_TEMP/loadtest" "$RUNNER_TEMP/tokens.txt" "$RUNNER_TEMP/out/p1000"
 
       - name: Replicas and session stores (1000 pods)
         run: IMAGE_REPO=vinaire IMAGE_TAG=perf CONTEXT=k3d-vinaire-perf scripts/perf/ha.sh "$RUNNER_TEMP/loadtest" "$RUNNER_TEMP/tokens.txt" "$RUNNER_TEMP/out/ha"

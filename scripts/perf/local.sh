@@ -4,6 +4,7 @@
 #   scripts/perf/local.sh <vinaire-binary> <loadtest-binary> <tokens-file> <out-dir> [scenario ...]
 #
 # KUBECONFIG must point at the disposable, seeded cluster (current context). Every scenario gets a fresh process.
+# With CHURN=1 the ws scenario also restarts one seeded Deployment a second, so the sockets have events to carry.
 set -euo pipefail
 
 server=$1 lt=$2 tokens=$3 out=$4
@@ -24,7 +25,13 @@ for s in "$@"; do
   for _ in $(seq 1 60); do curl -sf "$url/readyz" >/dev/null && break; sleep 1; done
   curl -sf "$url/readyz" >/dev/null || { echo "Vinaire did not become ready" >&2; tail -20 "$out/$s.server.log" >&2; exit 1; }
   sleep 5 # the informers' first sync
+  churn=
+  if [ "${CHURN:-}" = 1 ] && [ "$s" = ws ]; then
+    (i=0; while true; do i=$((i % 200 + 1)); kubectl -n "perf-$i" rollout restart "deployment/web-$i" >/dev/null 2>&1 || true; sleep 1; done) &
+    churn=$!
+  fi
   "$here/run.sh" "$lt" "$url" "$tokens" "$out" "$s"
+  [ -z "$churn" ] || kill "$churn" 2>/dev/null || true
   if [ -r "/proc/$pid/status" ]; then
     printf 'rss_mib=%s\ncpu_s=%s\n' \
       "$(awk '/^VmHWM/ {printf "%d", $2/1024}' "/proc/$pid/status")" \
