@@ -527,6 +527,13 @@ records what was verified and how.
   (`resolveRESTConfig` / `callerConfig`) — never `entry.Clientset`, `entry.MetricsClientset` or
   `entry.GatewayClientset`, which carry Vinaire's own identity, except for the documented informers. Data
   that comes out of a shared cache (the live stream) is checked per event as the user.
+  **One owner-approved exception (decision of 2026-12-24): pod lists** (`/pods`, the pod counts of `/namespaces`,
+  `/capacity`) are served from the live stream's pod informer — `internal/api/podlist.go`, the only reader of
+  `Entry.PodCache()`. Rules to keep: first a `SelfSubjectAccessReview` **as the caller** for `list pods`, cluster-wide or
+  in the one namespace (kept at most 10 s per credential, entry and namespace; an error refuses and isn't kept; "no"
+  falls back to the caller's own list, so the 403 is the API server's); only the informer of the very entry resolved,
+  and only while synced and its list/watch calls succeed; no new informer, no new right for Vinaire's ServiceAccount,
+  never Secrets or ConfigMaps; the cached objects are read only. Another kind or another handler is a new decision.
 - **Validate any input that ends up in a path, a URL, a command or a query**, with a strict pattern; build
   paths with a containment check; fetch only through `internal/netguard` (or `rest.Config.Dial` for
   clusters); take repositories and registries from operator configuration, never from a request.
@@ -605,8 +612,8 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 ## Performance rules (Phase 140)
 
 - **A cache of cluster data is keyed by the credential it was read with and expires** (`internal/api/searchcache.go`, 10 s); it is never
-  filled with Vinaire's own identity and never keeps an error. A new cache, or serving lists from the shared informers to a caller, is a
-  decision to raise first.
+  filled with Vinaire's own identity and never keeps an error. A new cache, or serving anything beyond the pod lists of the exception
+  above from the shared informers to a caller, is a decision to raise first.
 - **No question per node, namespace or object** where one list answers it (`capacity` and `nodes` each made one call per node).
 - A load-test figure is quoted with its hardware. "Not slower" is judged against `scripts/perf/baseline-ref` built and run on the same
   runner; move that file only in a reviewed change.

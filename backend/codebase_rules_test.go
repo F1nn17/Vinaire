@@ -646,3 +646,24 @@ func TestEveryInClusterClientHasRaisedLimits(t *testing.T) {
 		t.Fatalf("nothing checked: %v", err)
 	}
 }
+
+// The informers' pods are read with Vinaire's own identity. The one place that may hand them to a person asks the
+// cluster about that person first (internal/api/podlist.go); another reader is a new decision of the owner.
+func TestPodCacheHasOneReader(t *testing.T) {
+	err := filepath.WalkDir("internal", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		src, err := os.ReadFile(path) // #nosec G304,G122 -- the module's own sources
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(src), ".PodCache()") && filepath.ToSlash(path) != "internal/api/podlist.go" {
+			t.Errorf("%s reads the pod cache: only internal/api/podlist.go may", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

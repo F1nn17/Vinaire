@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Measure how full a volume claim is** (Roadmap Phase 133): on a claim's page, **Measure** runs `du` in a pod that mounts it, for storage the kubelet reports nothing about (local-path and the like). As you (needs `pods/exec`), audited, only on request.
 
 ### Changed
+- **Pod lists come from the live-update cache** (Roadmap Phase 140, owner's decision): the Pods page, the pod counts on
+  Namespaces and Overview capacity no longer fetch every pod from the API server for each person. Vinaire first asks the
+  cluster whether you may list those pods; you see exactly what you saw before. A right taken away may show for up to 10 s.
 - **The chart's default memory limit is 1Gi** (was 512Mi, below the measured peak at 1000 pods). Requests are unchanged.
   `helm upgrade --reuse-values` keeps your old value: set `resources.limits.memory` yourself. Clusters near 5000 pods need more.
 - **Faster under load** (Roadmap Phase 140): search asks for object names only and keeps them for 10 s per identity (a right taken

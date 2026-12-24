@@ -50,6 +50,8 @@ type Handler struct {
 
 	// search keeps each identity's object names for a few seconds (searchcache.go); the zero value is ready.
 	search searchCache
+	// podAccess keeps, for a few seconds, who may list pods (podlist.go).
+	podAccess podAccess
 
 	// ClusterStore backs cluster management via the web UI
 	// (internal/api/clusters.go's AddCluster/RemoveCluster) — nil when this
@@ -205,20 +207,26 @@ func (h *Handler) resolveRESTConfig(w http.ResponseWriter, r *http.Request) (*cl
 // clientset from it. In ModeDisabled it reuses the Entry's own pre-built
 // Clientset rather than constructing an equivalent new one.
 func (h *Handler) resolveCluster(w http.ResponseWriter, r *http.Request) (*clusters.Entry, *kubernetes.Clientset, bool) {
+	entry, _, clientset, ok := h.resolveClusterConfig(w, r)
+	return entry, clientset, ok
+}
+
+// resolveClusterConfig is resolveCluster for the callers that also need the credential the client was made with.
+func (h *Handler) resolveClusterConfig(w http.ResponseWriter, r *http.Request) (*clusters.Entry, *rest.Config, *kubernetes.Clientset, bool) {
 	entry, cfg, ok := h.resolveRESTConfig(w, r)
 	if !ok {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	if h.Auth.Mode == authn.ModeDisabled {
-		return entry, entry.Clientset, true
+		return entry, cfg, entry.Clientset, true
 	}
 
 	clientset, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		respondError(w, http.StatusInternalServerError, "failed to build kubernetes client: "+err.Error())
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
-	return entry, clientset, true
+	return entry, cfg, clientset, true
 }
 
 // resolveDynamic is resolveRESTConfig plus building the dynamic and
@@ -246,13 +254,13 @@ func (h *Handler) resolveDynamic(w http.ResponseWriter, r *http.Request) (dynami
 }
 
 func (h *Handler) Pods(w http.ResponseWriter, r *http.Request) {
-	_, clientset, ok := h.resolveCluster(w, r)
+	entry, cfg, clientset, ok := h.resolveClusterConfig(w, r)
 	if !ok {
 		return
 	}
 	namespace := r.URL.Query().Get("namespace")
 
-	pods, err := k8s.ListPods(r.Context(), clientset, namespace)
+	pods, err := h.listPods(r.Context(), entry, cfg, clientset, namespace)
 	if err != nil {
 		respondK8sError(w, err)
 		return
@@ -260,7 +268,7 @@ func (h *Handler) Pods(w http.ResponseWriter, r *http.Request) {
 
 	rows := make([]WorkloadRow, 0, len(pods))
 	for _, pod := range pods {
-		rows = append(rows, PodRow(pod))
+		rows = append(rows, PodRow(*pod))
 	}
 	respondJSON(w, rows)
 }

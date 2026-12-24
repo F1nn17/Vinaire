@@ -103,7 +103,7 @@ func namespaceStatus(ns corev1.Namespace) (string, StatusColor) {
 
 // Namespaces handles GET /api/v1/namespaces.
 func (h *Handler) Namespaces(w http.ResponseWriter, r *http.Request) {
-	_, clientset, ok := h.resolveCluster(w, r)
+	entry, cfg, clientset, ok := h.resolveClusterConfig(w, r)
 	if !ok {
 		return
 	}
@@ -118,7 +118,7 @@ func (h *Handler) Namespaces(w http.ResponseWriter, r *http.Request) {
 	// (a caller may be allowed to list namespaces but not pods/quotas).
 	podCounts := map[string]int{}
 	podsKnown := true
-	if pods, err := k8s.ListPods(r.Context(), clientset, ""); err != nil {
+	if pods, err := h.listPods(r.Context(), entry, cfg, clientset, ""); err != nil {
 		slog.Warn("namespaces: list pods failed", "error", err)
 		podsKnown = false
 	} else {

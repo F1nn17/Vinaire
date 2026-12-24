@@ -112,10 +112,23 @@ CPU are what counts):
   refused each other: most of 200 sign-ins got `503`.
 - **Live updates** asked the cluster about each namespace separately and replayed every object every ten minutes.
 
-What is left is work proportional to the cluster: the pod list, the namespace list (which counts pods) and capacity each fetch
-**every pod**, for every person, every time. In the profile that is decoding the lists (about a third of CPU), decompressing
-them (over a tenth) and collecting the garbage (about a quarter). No lock stood out. The next step would be to serve these
-from the shared informers, filtered by the person's rights — a change of the authorisation model that the owner has to decide.
+What was left was work proportional to the cluster: the pod list, the namespace list (which counts pods) and capacity each
+fetched **every pod**, for every person, every time. In the profile that was decoding the lists (about a third of CPU),
+decompressing them (over a tenth) and collecting the garbage (about a quarter). No lock stood out.
+
+**Pod lists from the shared informers** (owner's decision of 2026-12-24, [security.md](./security.md) property 60) take that
+work away: the lists come from the copy the live updates already keep, after an access review as the caller. Measured by
+the regression job on one shared CI runner, 1000 pods, median of three runs each, before → after:
+
+| Load | requests/s | p50 | p95 | errors | CPU | peak RSS |
+|---|---|---|---|---|---|---|
+| 50 people | 37 → 43 | 97 → 9 ms | 1.1 → 0.68 s | 0 → 0 | about 59 → 18 s | 445–589 → 295–399 MiB |
+| 200 people | 53 → 142 | 1.5 s → 38 ms | 9.7 → 2.0 s | 0 → 0 | about 81 → 53 s | 617–699 → 356–379 MiB |
+
+One report run with 5000 pods (another runner than the earlier table, so compare with care): 50 people p95 0.86 s, 200 people
+47 requests/s with p95 15 s and no errors, peak RSS about 990 MiB. The tables above this section were measured **before**
+this change. Still fetched from the API server by each person: everything that is not a pod list, the node list in capacity
+among it.
 
 ## Targets
 
@@ -126,8 +139,8 @@ For one replica on hardware like the above, with 1000 pods (what was measured, r
 | 50 people | ≤ 0.3 s | ≤ 2 s | 0 |
 | 200 people | ≤ 2 s | ≤ 12 s | 0 |
 
-The p95 at 200 people is **not** a comfortable figure; a target of 2 s there needs more CPU, more replicas behind a balancer
-that spreads people, or the change named above.
+These targets were set before the pod lists moved to the informers (above) and are left as they are until the full set of
+scenarios has been repeated more than once.
 
 ## The nightly check
 

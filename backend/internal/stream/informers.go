@@ -5,11 +5,12 @@ import (
 	"log/slog"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/client-go/informers"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
 
+	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/rows"
 )
 
@@ -22,9 +23,21 @@ const resyncPeriod = 10 * time.Minute
 // StartWorkloadInformers watches Pods/Deployments/StatefulSets/DaemonSets/
 // Jobs across every namespace and broadcasts add/update/delete diffs to hub
 // via internal/api's row mappers, so REST responses and stream events use
-// identical shaping logic. Blocks until ctx is cancelled.
-func StartWorkloadInformers(ctx context.Context, clientset *kubernetes.Clientset, hub *Hub) {
-	factory := informers.NewSharedInformerFactory(clientset, resyncPeriod)
+// identical shaping logic. While it runs, entry carries the pod informer as its PodCache. Blocks until ctx is
+// cancelled.
+func StartWorkloadInformers(ctx context.Context, entry *clusters.Entry, hub *Hub) {
+	factory := informers.NewSharedInformerFactory(entry.Clientset, resyncPeriod)
+
+	// registered first, so that the factory's pod informer is the observed one
+	pods := &informerPods{now: time.Now}
+	informer := factory.InformerFor(&corev1.Pod{}, podInformer(pods))
+	pods.indexer, pods.synced = informer.GetIndexer(), informer.HasSynced
+	if err := informer.SetWatchErrorHandlerWithContext(pods.onWatchError); err != nil {
+		slog.Error("stream: pod cache cannot watch for errors, not serving lists from it", "error", err)
+	} else {
+		entry.SetPodCache(pods)
+		defer entry.SetPodCache(nil)
+	}
 
 	registerInformer(factory.Core().V1().Pods().Informer(), "pods", hub, rows.PodRow)
 	registerInformer(factory.Apps().V1().Deployments().Informer(), "deployments", hub, rows.DeploymentRow)

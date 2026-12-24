@@ -54,7 +54,7 @@ type CapacityResponse struct {
 // see the Nodes page's own CPU/Memory columns for that instead); the
 // frontend must keep the two visually distinct.
 func (h *Handler) Capacity(w http.ResponseWriter, r *http.Request) {
-	_, clientset, ok := h.resolveCluster(w, r)
+	entry, cfg, clientset, ok := h.resolveClusterConfig(w, r)
 	if !ok {
 		return
 	}
@@ -67,8 +67,8 @@ func (h *Handler) Capacity(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// One list for all nodes: a list per node made the API server scan every pod once per node (Roadmap Phase 140).
-	podsOn := map[string][]corev1.Pod{}
-	if pods, err := k8s.ListPods(ctx, clientset, ""); err != nil {
+	podsOn := map[string][]*corev1.Pod{}
+	if pods, err := h.listPods(ctx, entry, cfg, clientset, ""); err != nil {
 		slog.Warn("list pods failed for capacity", "error", err)
 	} else {
 		for _, p := range pods {
@@ -115,7 +115,7 @@ func (h *Handler) Capacity(w http.ResponseWriter, r *http.Request) {
 // non-terminated pod, the same "Non-terminated Pods" scope
 // `kubectl describe node` uses — a Succeeded/Failed pod no longer holds any
 // real allocation on the node.
-func sumPodRequests(pods []corev1.Pod) (cpuMilli, memBytes, podCount int64) {
+func sumPodRequests(pods []*corev1.Pod) (cpuMilli, memBytes, podCount int64) {
 	for _, p := range pods {
 		if p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
 			continue
