@@ -4,7 +4,7 @@ import { setThemeMode, useThemeMode, type ThemeMode } from "@/lib/theme";
 
 const options: { mode: ThemeMode; label: string; title: string }[] = [
   { mode: "light", label: "☀", title: "Light theme" },
-  { mode: "auto", label: "Auto", title: "Follow the system's theme" },
+  { mode: "auto", label: "Auto", title: "Auto: follow the system's theme" },
   { mode: "dark", label: "☾", title: "Dark theme" },
 ];
 

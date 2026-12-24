@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Colours and text on buttons and links** (Roadmap Phase 138): a global `color: inherit` overrode every colour class on them,
+  so a red **Delete** looked like ordinary text and the active theme and language switches had dark text in the light theme.
+- **Node terminal** (Roadmap Phase 138): the password or key no longer stays in the page's state after it has been sent.
+- **Accessibility** (Roadmap Phase 138): contrast of hints and of PASS badges, table headers, scrollable blocks, the theme switch's name.
+
+### Changed
+- **Frontend quality** (Roadmap Phase 138): component tests for the actions that delete, restart, reveal or run something,
+  an accessibility check of the main screens, a bundle size budget and no lint warnings — all in CI. The three largest screens are
+  split into files; nothing about what they do changed.
+
 ### Changed
 - **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.
 - **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.

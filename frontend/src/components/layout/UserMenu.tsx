@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { reloadAtLogin } from "@/lib/hardRedirect";
 import { logout } from "@/lib/api/auth";
 import { useWhoAmI } from "@/lib/api/keycloak";
 
@@ -33,7 +34,7 @@ export function UserMenu() {
       setSignOutError(true);
       return;
     }
-    window.location.href = "/login";
+    reloadAtLogin();
   }
 
   return (
