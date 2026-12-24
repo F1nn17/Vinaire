@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Load-test bench** (Roadmap Phase 140): `scripts/perf/` (fake nodes and pods with KWOK, scenarios, replicas and session stores),
+  `vinaire-loadtest` signs each virtual user in with its own token, holds WebSockets and compares two sets of reports; a nightly
+  `Performance` workflow fails when the code is more than 20 % worse than the baseline commit. See docs/performance.md.
 - Coverage gate (Go and frontend logic), weekly mutation tests for the security-critical packages, CodeQL, OpenSSF Scorecard
   and an end-to-end test of the node terminal.
 - Releases will carry a signed archive of CI results and coverage (`vinaire-<version>-ci-evidence.tar.gz`); a weekly pull
@@ -27,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Measure how full a volume claim is** (Roadmap Phase 133): on a claim's page, **Measure** runs `du` in a pod that mounts it, for storage the kubelet reports nothing about (local-path and the like). As you (needs `pods/exec`), audited, only on request.
 
 ### Changed
+- **The chart's default memory limit is 1Gi** (was 512Mi, below the measured peak at 1000 pods). Requests are unchanged.
+  `helm upgrade --reuse-values` keeps your old value: set `resources.limits.memory` yourself. Clusters near 5000 pods need more.
+- **Faster under load** (Roadmap Phase 140): search asks for object names only and keeps them for 10 s per identity (a right taken
+  away may still show in search for that long); Overview capacity and the Nodes page make one call for all nodes instead of one per
+  node; live updates check a cluster-wide right once instead of once per namespace.
 - **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.
 - **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.
 - **Frontend quality** (Roadmap Phase 138): component tests for the actions that delete, restart, reveal or run something,
@@ -43,6 +51,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`es-toolkit` 1.52.0 → 1.53.1** (GHSA-mc5p-3gj7-h877, high; a transitive dependency of the frontend).
 
 ### Fixed
+- **Simultaneous sign-ins with shared sessions** (`sessions.store: secret` or `redis` in a cluster): most of 200 logins
+  arriving together got `503`. The client Vinaire writes its own Secrets with was held to 5 requests a second, and logins
+  refused each other; it now has the same limits as the rest (`KUBE_CLIENT_QPS`), and a replica writes one session at a time,
+  retrying with growing random pauses when another replica was first.
+- **Live updates with many pods**: the 10-minute informer resync no longer replays every unchanged object to every browser, which
+  filled their buffers and could drop real changes.
 - A wrong SSH password in the node terminal (and node setup) could be audited as `other` instead of `auth` (OpenSSH
   refusing the keyboard-interactive attempt); found by the new end-to-end test.
 - **Colours and text on buttons and links** (Roadmap Phase 138): a global `color: inherit` overrode every colour class on them,

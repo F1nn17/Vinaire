@@ -48,6 +48,9 @@ type Handler struct {
 	// security checks. Nil: not known.
 	Install *securitychecks.Installation
 
+	// search keeps each identity's object names for a few seconds (searchcache.go); the zero value is ready.
+	search searchCache
+
 	// ClusterStore backs cluster management via the web UI
 	// (internal/api/clusters.go's AddCluster/RemoveCluster) — nil when this
 	// backend isn't running in-cluster, in which case those two handlers

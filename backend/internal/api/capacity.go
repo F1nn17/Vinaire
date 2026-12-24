@@ -66,17 +66,21 @@ func (h *Handler) Capacity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// One list for all nodes: a list per node made the API server scan every pod once per node (Roadmap Phase 140).
+	podsOn := map[string][]corev1.Pod{}
+	if pods, err := k8s.ListPods(ctx, clientset, ""); err != nil {
+		slog.Warn("list pods failed for capacity", "error", err)
+	} else {
+		for _, p := range pods {
+			podsOn[p.Spec.NodeName] = append(podsOn[p.Spec.NodeName], p)
+		}
+	}
+
 	rows := make([]NodeCapacityRow, 0, len(nodes))
 	var totalCPUUsed, totalCPUAllocatable, totalMemUsed, totalMemAllocatable, totalPodsUsed, totalPodsAllocatable int64
 
 	for _, n := range nodes {
-		pods, err := k8s.ListPodsOnNode(ctx, clientset, n.Name)
-		if err != nil {
-			slog.Warn("list pods on node failed for capacity", "node", n.Name, "error", err)
-			pods = nil
-		}
-
-		cpuMilli, memBytes, podCount := sumPodRequests(pods)
+		cpuMilli, memBytes, podCount := sumPodRequests(podsOn[n.Name])
 		cpuAllocatable := n.Status.Allocatable.Cpu().MilliValue()
 		memAllocatable := n.Status.Allocatable.Memory().Value()
 		podsAllocatable := n.Status.Allocatable.Pods().Value()

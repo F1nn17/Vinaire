@@ -163,6 +163,35 @@ own; every grant audited; removal on leaving the group) and a new entry in AGENT
 - **Metrics are hand-written, on their own unauthenticated port, off by default** — no Prometheus client dependency, nothing from a request in a label. Left out: `sessions_active` (the store has no cheap count) and an audit counter.
 - **Still not done, left to the owner:** a shared limiter for failed sign-ins, `/proxy/` on its own origin, a load test, the rest of the frontend (files Node cannot import without `.ts` extensions are untested).
 
+## Capacity per replica (ADR, Roadmap Phase 140)
+
+**Status:** recorded from measurement; the two questions at the end are the owner's.
+
+**Context.** Figures and hardware: [performance.md](./performance.md) — one 4 vCPU runner shared with the API server and the load
+generator, 200 namespaces, 1000 and 5000 fake pods.
+
+**Decision: plan by this until your own measurement says otherwise.**
+
+- **People per replica:** about **50 active people** (one request a second each) with 1000 pods and a p95 near 1 s. 200 are served
+  without errors but with a p95 of about 9 s. Idle open pages cost little; 200 live-update sockets with constant changes took about
+  a third of the request throughput.
+- **With 5000 pods** one replica serves about 17 requests/s on that hardware: 50 people with a p95 of 3 s; 200 people see searches
+  time out. Memory peaks near 2.3 GiB.
+- **Several replicas:** with three, deleting a pod caused no errors; with one it is a short outage. Their effect on throughput is
+  **not measured** (they shared one machine).
+- **Clusters per replica:** **not measured.** Each registered cluster adds informers that hold its pods, workloads and nodes in
+  memory, so memory grows with the sum of all clusters' objects.
+- **Sessions:** 200 with `sessions.store: secret` (a Kubernetes Secret's size), 5000 by default with Redis.
+- **What gives out first:** **CPU**, spent decoding whole pod lists from the API server and collecting that garbage; then
+  **memory** — the measured peak was 430–770 MiB at 1000 pods and 1.8–2.3 GiB at 5000, above the old default limit of 512Mi.
+  The chart's default is **1Gi** since the owner's decision of 2026-12-24; give a replica more for a cluster near 5000 pods.
+- **More replicas** need a balancer that spreads people. The Service asks for client-IP affinity when `replicaCount > 1`, so behind
+  anything that hides the clients' addresses (a NAT, some load balancers) everyone lands on one replica. An ingress controller that
+  talks to the pods directly is not affected.
+
+**Decided by the owner on 2026-12-24.** The chart's default memory limit is 1Gi. Pod-based lists are to be served from the
+shared informers within the person's own rights (a separate change).
+
 ## Working with agents
 
 - Work through phases one after another in a session until the context fills, then continue in a new one. Each phase ends with a commit, a CHANGELOG.md entry and a short summary (done / checked / left).

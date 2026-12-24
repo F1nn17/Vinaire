@@ -17,6 +17,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+
+	"github.com/f1nn17/vinaire/backend/internal/kubeclient"
 )
 
 // SecretStore persists as a Secret in this backend's own namespace, written
@@ -55,6 +57,9 @@ func NewSecretStoreOpts(ctx context.Context, opts StoreOptions) (*SecretStore, b
 	if err != nil {
 		return nil, false, nil
 	}
+	// Vinaire's own writes (the registry, the shared sessions) go through this client: with client-go's 5 requests a
+	// second, 200 people signing in together mostly ran out of time (Roadmap Phase 140).
+	kubeclient.Apply(restConfig)
 	clientset, err := kubernetes.NewForConfig(restConfig)
 	if err != nil {
 		return nil, false, nil

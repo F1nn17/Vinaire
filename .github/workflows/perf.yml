@@ -1,0 +1,138 @@
+# Load tests (Roadmap Phase 140). Nightly: the code on main must not be more than 20 % worse than the commit in
+# scripts/perf/baseline-ref, both measured on the same runner, taking turns (see scripts/perf/compare.sh). By
+# hand, and on pull requests that change the bench itself: also a report with 1000 and 5000 pods, 1 and 3 replicas
+# and both shared session stores. Everything runs on one shared runner — see docs/performance.md for what that
+# does and does not say.
+name: Performance
+
+on:
+  schedule:
+    - cron: "43 2 * * *"
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - scripts/perf/**
+      - .github/workflows/perf.yml
+      - backend/cmd/vinaire-loadtest/**
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Not worse than the baseline by 20 %
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Install k3d
+        run: .github/scripts/install-tools.sh k3d
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+
+      - name: Create the cluster
+        run: |
+          k3d cluster create vinaire-perf --no-lb --k3s-arg '--disable=traefik@server:0' --k3s-arg '--disable=metrics-server@server:0' --wait --timeout 180s
+          .github/scripts/wait-for-cluster.sh
+
+      - name: Seed 200 namespaces, 1000 pods, 200 people
+        run: |
+          CONTEXT=k3d-vinaire-perf PODS=1000 scripts/perf/seed.sh
+          CONTEXT=k3d-vinaire-perf scripts/perf/seed.sh tokens 200 "$RUNNER_TEMP/tokens.txt"
+
+      - name: Compare with the baseline
+        run: scripts/perf/compare.sh "$RUNNER_TEMP/tokens.txt" "$RUNNER_TEMP/perf"
+
+      - name: Show the figures
+        if: always()
+        run: |
+          { echo "### Runner"; nproc; free -h; lscpu | grep 'Model name' || true
+            echo '```'; cat "$RUNNER_TEMP/perf/verdict.txt"; echo '```'; cat "$RUNNER_TEMP/perf/summary.md"; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-regression
+          path: |
+            ${{ runner.temp }}/perf/*.md
+            ${{ runner.temp }}/perf/*.txt
+            ${{ runner.temp }}/perf/*/*.json
+            ${{ runner.temp }}/perf/*/*.server
+          if-no-files-found: ignore
+
+  report:
+    name: 1000 and 5000 pods, 1 and 3 replicas
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Install k3d and Helm
+        run: .github/scripts/install-tools.sh k3d helm
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+
+      - name: Build the image and the tools
+        run: |
+          docker build -t vinaire:perf .
+          cd backend
+          go build -o "$RUNNER_TEMP/vinaire" .
+          go build -o "$RUNNER_TEMP/loadtest" ./cmd/vinaire-loadtest
+
+      - name: Create the cluster and load the image
+        run: |
+          k3d cluster create vinaire-perf --no-lb -p 30080:30080@server:0:direct --k3s-arg '--disable=traefik@server:0' --k3s-arg '--disable=metrics-server@server:0' --wait --timeout 180s
+          k3d image import vinaire:perf -c vinaire-perf
+          .github/scripts/wait-for-cluster.sh
+
+      - name: 1000 pods
+        run: |
+          CONTEXT=k3d-vinaire-perf PODS=1000 scripts/perf/seed.sh
+          CONTEXT=k3d-vinaire-perf scripts/perf/seed.sh tokens 200 "$RUNNER_TEMP/tokens.txt"
+          CHURN=1 scripts/perf/local.sh "$RUNNER_TEMP/vinaire" "$RUNNER_TEMP/loadtest" "$RUNNER_TEMP/tokens.txt" "$RUNNER_TEMP/out/p1000"
+
+      - name: Replicas and session stores (1000 pods)
+        run: IMAGE_REPO=vinaire IMAGE_TAG=perf CONTEXT=k3d-vinaire-perf scripts/perf/ha.sh "$RUNNER_TEMP/loadtest" "$RUNNER_TEMP/tokens.txt" "$RUNNER_TEMP/out/ha"
+
+      - name: 5000 pods
+        run: |
+          CONTEXT=k3d-vinaire-perf PODS=5000 scripts/perf/seed.sh
+          scripts/perf/local.sh "$RUNNER_TEMP/vinaire" "$RUNNER_TEMP/loadtest" "$RUNNER_TEMP/tokens.txt" "$RUNNER_TEMP/out/p5000"
+
+      - name: Show the figures
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/out"
+          table=()
+          for f in p1000/*.json p5000/*.json; do [ -f "$f" ] && table+=("${f%.json}=$f"); done
+          { echo "### Runner"; nproc; free -h; lscpu | grep 'Model name' || true
+            python3 "$GITHUB_WORKSPACE/scripts/perf/summary.py" "${table[@]}"; echo; cat ha/summary.md 2>/dev/null || true; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-report
+          path: |
+            ${{ runner.temp }}/out/**/*.json
+            ${{ runner.temp }}/out/**/*.server
+            ${{ runner.temp }}/out/**/summary.md
+          if-no-files-found: ignore

@@ -418,8 +418,9 @@ resources:
   requests:
     cpu: 50m
     memory: 128Mi
+  # Measured peaks (docs/performance.md): up to about 770 MiB at 1000 pods and 2.3 GiB at 5000 pods with 200 people.
   limits:
-    memory: 512Mi
+    memory: 1Gi
 
 # An SSH terminal on the cluster's nodes (Nodes page -> Node terminal). Off by default. The person types the SSH
 # login each time (it is not stored); what they may do in the shell is what that SSH account may do on the machine,

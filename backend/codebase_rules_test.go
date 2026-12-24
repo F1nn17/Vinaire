@@ -621,3 +621,28 @@ func TestCIChecksGofmt(t *testing.T) {
 		t.Fatal("ci.yml must run `gofmt -l .` in the backend job and fail when it lists a file")
 	}
 }
+
+// Roadmap Phase 121 and 140: a client built from the in-cluster configuration without internal/kubeclient.Apply is held
+// to client-go's 5 requests a second; the session store's one refused most of 200 simultaneous sign-ins.
+func TestEveryInClusterClientHasRaisedLimits(t *testing.T) {
+	seen := 0
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(b), "rest.InClusterConfig()") {
+			seen++
+			if !strings.Contains(string(b), "kubeclient.Apply(") {
+				t.Errorf("%s builds a client from the in-cluster configuration without kubeclient.Apply", path)
+			}
+		}
+		return nil
+	})
+	if err != nil || seen == 0 {
+		t.Fatalf("nothing checked: %v", err)
+	}
+}
