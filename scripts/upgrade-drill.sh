@@ -14,7 +14,7 @@ set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=drill-lib.sh
 . "$here/drill-lib.sh"
-CLUSTER="${CLUSTER:?set CLUSTER to the k3d cluster's name}"
+CLUSTER="${CLUSTER:?set CLUSTER to the name of the k3d cluster}"
 REMOTE_CLUSTER="${REMOTE_CLUSTER:-}"
 CTX="k3d-$CLUSTER"
 IMAGE_REPO="${IMAGE_REPO:-vinaire}"

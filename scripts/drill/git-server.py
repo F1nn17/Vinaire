@@ -12,6 +12,7 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         env = {
             "PATH": os.environ.get("PATH", ""),
+            "HOME": os.environ.get("HOME", "/root"),  # the global safe.directory lives there
             "GIT_PROJECT_ROOT": root,
             "GIT_HTTP_EXPORT_ALL": "1",
             "PATH_INFO": path,

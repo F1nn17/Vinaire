@@ -22,7 +22,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=drill-lib.sh
 . "$here/drill-lib.sh"
 
-CTX="${CONTEXT:?set CONTEXT to the disposable cluster's kube context}"
+CTX="${CONTEXT:?set CONTEXT to the disposable cluster kube context}"
 IMAGE_REPO="${IMAGE_REPO:-vinaire}"
 IMAGE_TAG="${IMAGE_TAG:-ha}"
 REDIS_IMAGE="${REDIS_IMAGE:-redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe}"
