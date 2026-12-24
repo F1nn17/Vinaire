@@ -1,13 +1,13 @@
-package api
+package rows
 
 import (
 	"fmt"
 	"time"
 )
 
-// formatAge renders a duration since t the way `kubectl get` does: seconds
+// FormatAge renders a duration since t the way `kubectl get` does: seconds
 // or minutes for very recent objects, then hours, then days.
-func formatAge(t time.Time) string {
+func FormatAge(t time.Time) string {
 	d := time.Since(t)
 	switch {
 	case d < time.Minute:

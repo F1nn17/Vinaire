@@ -112,3 +112,42 @@ same session keeps working and new sign-ins work again (the time is printed by t
 Drill: `scripts/chaos-redis.sh` installs a TLS-only, password-protected Redis and two replicas into a scratch namespace and checks
 the properties above (login on one pod, accepted by the other; nothing readable in Redis; more sessions than a Secret holds; a pod
 deleted; Redis gone and back; a logout honoured by the other pod).
+
+## Limits and counters: shared or per replica
+
+With several replicas a limit kept in one process's memory is a limit **per replica**: behind a load balancer a person can
+get up to as many times more as there are replicas. This is every limit and counter Vinaire keeps.
+
+| What | Limit | `secret` store | `redis` store |
+|---|---|---|---|
+| Sessions in all | 200 (Secret), `maxSessions` (Redis) | shared, checked inside the write | shared, checked inside the write |
+| Sessions of one person | 10, the oldest is ended | shared, best effort | shared, best effort |
+| Failed logins | 5 per token, 20 per address in 10 min | counted **per replica**; a block is shared | **counted together**, with expiry; a block is shared |
+| Successful logins | 30 per token, 60 per address in 10 min | per replica | per replica |
+| Renewal of a Keycloak session | one at a time | shared (lease) | shared (lease) |
+| Changes (write rate) | 1 a second per person, bursts of 5 | per replica | per replica |
+| SSH host-key probe (Add node) | 5, then one every 6 s per person | per replica | per replica |
+| Opening a node terminal | 5, then one every 6 s per person | per replica | per replica |
+| Node terminals open | 2 per person, 5 in all | per replica | per replica |
+| Volume measurements | one per claim, 2 in all; a claim that took too long waits 10 min | per replica | per replica |
+| Forwarded-port requests | 32 at once | per replica | per replica |
+| Back-channel logout requests | per source address and in all | per replica | per replica |
+| Used logout tokens (`jti`) | each once | per replica | per replica |
+| Marketplace installs | 64 in all, 4 per person | per replica; a job is seen only on the replica that runs it | the same |
+| SSH provisioning runs | 2 at once | per replica; the same | the same |
+| Requests Vinaire sends a cluster | the Kubernetes client's rate limit | per replica | per replica |
+
+With the `memory` store there is one replica, so "per replica" and "in all" are the same.
+
+Why the rest stays per replica: these bound what one process does (goroutines, connections, `du` and SSH sessions it holds),
+or slow a single person down, and sharing them would put a write to the store in front of each request. A replayed logout
+token is accepted only within its 5-minute window, and can only end sessions of the person it names.
+
+### Failed logins counted together (Redis)
+
+Each failed login is counted in `<keyPrefix>:sessions:fail:<hash>` (of the address, and of the token), which expires after
+10 minutes. At the limit the name is blocked (1 minute, doubling to 15) and the block is shared like any other. A successful
+login drops the counts. The keys hold a hash, never a token; a hash of an IP address can be guessed by trying addresses, so
+treat the Redis as holding them. If the Redis cannot be asked, nothing changes: each replica counts and blocks by itself, and a
+login waits at most a second for the answer. An ACL user needs `INCR`, `PTTL`, `PEXPIRE`, `SET`, `DEL` on the key prefix
+in addition to what the sessions use.

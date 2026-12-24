@@ -8,12 +8,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"time"
 
-	appsv1 "k8s.io/api/apps/v1"
-	batchv1 "k8s.io/api/batch/v1"
-	corev1 "k8s.io/api/core/v1"
 	apiextensionsclientset "k8s.io/apiextensions-apiserver/pkg/client/clientset/clientset"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -30,19 +26,6 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/securitychecks"
 	"github.com/f1nn17/vinaire/backend/internal/trustedproxy"
 )
-
-// WorkloadRow matches the frontend's WorkloadRow type exactly
-// (frontend/src/lib/types.ts) — keep the JSON tags in sync with it.
-type WorkloadRow struct {
-	Name        string `json:"name"`
-	Namespace   string `json:"namespace"`
-	Ready       string `json:"ready"`
-	Status      string `json:"status"`
-	StatusColor string `json:"statusColor"`
-	Restarts    string `json:"restarts"`
-	Age         string `json:"age"`
-	Href        string `json:"href"`
-}
 
 // Handler holds the dependencies HTTP handlers need. Clusters may be empty
 // if the backend booted without a single reachable cluster (see main.go) —
@@ -259,15 +242,6 @@ func (h *Handler) resolveDynamic(w http.ResponseWriter, r *http.Request) (dynami
 	return dyn, apiext, true
 }
 
-// detailHref builds a link to a resource's static detail page as
-// `<base>?namespace=&name=` rather than a `[namespace]/[name]` dynamic
-// route segment — the frontend is a static export (see AGENTS.md's
-// "Rendering model"), which can't pre-render a path for a resource name it
-// doesn't know at build time.
-func detailHref(base, namespace, name string) string {
-	return fmt.Sprintf("%s?namespace=%s&name=%s", base, url.QueryEscape(namespace), url.QueryEscape(name))
-}
-
 func (h *Handler) Pods(w http.ResponseWriter, r *http.Request) {
 	_, clientset, ok := h.resolveCluster(w, r)
 	if !ok {
@@ -286,24 +260,6 @@ func (h *Handler) Pods(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, PodRow(pod))
 	}
 	respondJSON(w, rows)
-}
-
-// PodRow maps a pod to the frontend's row shape. Exported so internal/stream
-// can reuse the exact same mapping for live WebSocket diffs.
-func PodRow(pod corev1.Pod) WorkloadRow {
-	ready, total := podReadyCount(pod)
-	status, color := podStatus(pod)
-
-	return WorkloadRow{
-		Name:        pod.Name,
-		Namespace:   pod.Namespace,
-		Ready:       fmt.Sprintf("%d/%d", ready, total),
-		Status:      status,
-		StatusColor: string(color),
-		Restarts:    fmt.Sprintf("%d", podRestarts(pod)),
-		Age:         formatAge(pod.CreationTimestamp.Time),
-		Href:        detailHref("/workloads/pods/detail", pod.Namespace, pod.Name),
-	}
 }
 
 func (h *Handler) Deployments(w http.ResponseWriter, r *http.Request) {
@@ -326,27 +282,6 @@ func (h *Handler) Deployments(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, rows)
 }
 
-// DeploymentRow maps a deployment to the frontend's row shape. Exported so
-// internal/stream can reuse the exact same mapping for live WebSocket diffs.
-func DeploymentRow(d appsv1.Deployment) WorkloadRow {
-	desired := int32(1)
-	if d.Spec.Replicas != nil {
-		desired = *d.Spec.Replicas
-	}
-	status, color := readyStatus(d.Status.ReadyReplicas, desired)
-
-	return WorkloadRow{
-		Name:        d.Name,
-		Namespace:   d.Namespace,
-		Ready:       fmt.Sprintf("%d/%d", d.Status.ReadyReplicas, desired),
-		Status:      status,
-		StatusColor: string(color),
-		Restarts:    "—",
-		Age:         formatAge(d.CreationTimestamp.Time),
-		Href:        detailHref("/workloads/deployments/detail", d.Namespace, d.Name),
-	}
-}
-
 func (h *Handler) StatefulSets(w http.ResponseWriter, r *http.Request) {
 	_, clientset, ok := h.resolveCluster(w, r)
 	if !ok {
@@ -365,27 +300,6 @@ func (h *Handler) StatefulSets(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, StatefulSetRow(s))
 	}
 	respondJSON(w, rows)
-}
-
-// StatefulSetRow maps a statefulset to the frontend's row shape. Exported so
-// internal/stream can reuse the exact same mapping for live WebSocket diffs.
-func StatefulSetRow(s appsv1.StatefulSet) WorkloadRow {
-	desired := int32(1)
-	if s.Spec.Replicas != nil {
-		desired = *s.Spec.Replicas
-	}
-	status, color := readyStatus(s.Status.ReadyReplicas, desired)
-
-	return WorkloadRow{
-		Name:        s.Name,
-		Namespace:   s.Namespace,
-		Ready:       fmt.Sprintf("%d/%d", s.Status.ReadyReplicas, desired),
-		Status:      status,
-		StatusColor: string(color),
-		Restarts:    "—",
-		Age:         formatAge(s.CreationTimestamp.Time),
-		Href:        detailHref("/workloads/statefulsets/detail", s.Namespace, s.Name),
-	}
 }
 
 func (h *Handler) DaemonSets(w http.ResponseWriter, r *http.Request) {
@@ -408,23 +322,6 @@ func (h *Handler) DaemonSets(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, rows)
 }
 
-// DaemonSetRow maps a daemonset to the frontend's row shape. Exported so
-// internal/stream can reuse the exact same mapping for live WebSocket diffs.
-func DaemonSetRow(ds appsv1.DaemonSet) WorkloadRow {
-	status, color := readyStatus(ds.Status.NumberReady, ds.Status.DesiredNumberScheduled)
-
-	return WorkloadRow{
-		Name:        ds.Name,
-		Namespace:   ds.Namespace,
-		Ready:       fmt.Sprintf("%d/%d", ds.Status.NumberReady, ds.Status.DesiredNumberScheduled),
-		Status:      status,
-		StatusColor: string(color),
-		Restarts:    "—",
-		Age:         formatAge(ds.CreationTimestamp.Time),
-		Href:        detailHref("/workloads/daemonsets/detail", ds.Namespace, ds.Name),
-	}
-}
-
 func (h *Handler) Jobs(w http.ResponseWriter, r *http.Request) {
 	_, clientset, ok := h.resolveCluster(w, r)
 	if !ok {
@@ -443,45 +340,4 @@ func (h *Handler) Jobs(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, JobRow(j))
 	}
 	respondJSON(w, rows)
-}
-
-// JobRow maps a job to the frontend's row shape. Exported so internal/stream
-// can reuse the exact same mapping for live WebSocket diffs.
-func JobRow(j batchv1.Job) WorkloadRow {
-	completions := jobCompletions(j)
-	status, color := jobStatus(j, completions)
-
-	return WorkloadRow{
-		Name:        j.Name,
-		Namespace:   j.Namespace,
-		Ready:       fmt.Sprintf("%d/%d", j.Status.Succeeded, completions),
-		Status:      status,
-		StatusColor: string(color),
-		Restarts:    "—",
-		Age:         formatAge(j.CreationTimestamp.Time),
-		Href:        detailHref("/workloads/jobs/detail", j.Namespace, j.Name),
-	}
-}
-
-// jobCompletions returns a Job's desired completion count, defaulting to 1
-// the same way the Kubernetes API itself does when spec.completions is unset.
-func jobCompletions(j batchv1.Job) int32 {
-	if j.Spec.Completions != nil {
-		return *j.Spec.Completions
-	}
-	return 1
-}
-
-// jobStatus mirrors `kubectl get jobs`' STATUS column: Failed takes priority
-// over a partial success count, then Complete once every completion has
-// succeeded, otherwise still Running.
-func jobStatus(j batchv1.Job, completions int32) (status string, color StatusColor) {
-	switch {
-	case j.Status.Failed > 0:
-		return "Failed", StatusErr
-	case j.Status.Succeeded >= completions:
-		return "Complete", StatusOK
-	default:
-		return "Running", StatusWarn
-	}
 }

@@ -317,6 +317,12 @@ func (m *Manager) UseStore(st Store) {
 		m.limiter.shared = bs
 		m.limiter.mu.Unlock()
 	}
+	// a store that can count (Redis) counts the failed logins of all replicas together (failures.go)
+	if fs, ok := st.(FailureShare); ok {
+		m.limiter.mu.Lock()
+		m.limiter.counts = fs
+		m.limiter.mu.Unlock()
+	}
 }
 
 func (m *Manager) getOIDC() *oidcClient {

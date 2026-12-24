@@ -10,7 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/f1nn17/vinaire/backend/internal/api"
+	"github.com/f1nn17/vinaire/backend/internal/rows"
 )
 
 // The informers behind the live-update stream watch the whole cluster with
@@ -61,9 +61,9 @@ func newEventAuthorizer(check accessCheck) *eventAuthorizer {
 // be told at all (an unknown row shape is refused rather than guessed).
 func eventNamespace(evt Event) (string, bool) {
 	switch row := evt.Row.(type) {
-	case api.WorkloadRow:
+	case rows.WorkloadRow:
 		return row.Namespace, true
-	case api.NodeRow:
+	case rows.NodeRow:
 		return "", true // nodes are cluster-scoped
 	}
 	return "", false

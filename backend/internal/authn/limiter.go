@@ -48,6 +48,8 @@ type loginLimiter struct {
 	now     func() time.Time
 	// shared, when the sessions are shared between replicas, carries the blocks of every replica (sharedblocks.go).
 	shared BlockShare
+	// counts, when the shared store can count (Redis), counts the failures of all replicas together (failures.go).
+	counts FailureShare
 }
 
 func newLoginLimiter() *loginLimiter {
@@ -130,8 +132,8 @@ func (l *loginLimiter) allowed(ip, tkey string) (bool, time.Duration) {
 }
 
 func (l *loginLimiter) fail(ip, tkey string) {
+	ipKey, tokKey := "ip:"+ip, "tok:"+tkey
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	now := l.now()
 	count := func(a *attempts, limit int, shareKey string) {
 		a.lastSeen = now
@@ -144,31 +146,62 @@ func (l *loginLimiter) fail(ip, tkey string) {
 			if d > maxBlock || d <= 0 {
 				d = maxBlock
 			}
-			a.blockedUntil = now.Add(d)
 			a.blocks++
-			a.fails = 0
-			if l.shared != nil {
-				// off the request's path and outside the lock: a slow Secret must not slow a login down
-				go l.shared.ShareBlock(shareKey, a.blockedUntil)
-			}
+			l.blockLocked(a, now.Add(d), shareKey)
 		}
 	}
-	count(l.get(l.byIP, ip), ipFailLimit, "ip:"+ip)
-	count(l.get(l.byToken, tkey), tokenFailLimit, "tok:"+tkey)
+	count(l.get(l.byIP, ip), ipFailLimit, ipKey)
+	count(l.get(l.byToken, tkey), tokenFailLimit, tokKey)
+	counts := l.counts
+	l.mu.Unlock()
+	if counts == nil {
+		return
+	}
+	// the count of all replicas together, asked outside the lock; 0 also when the store cannot be asked
+	l.blockShared(l.byIP, ip, ipKey, counts.CountFailure(ipKey, ipFailLimit))
+	l.blockShared(l.byToken, tkey, tokKey, counts.CountFailure(tokKey, tokenFailLimit))
+}
+
+// blockLocked blocks a until the given time and tells the other replicas. A block is never shortened.
+func (l *loginLimiter) blockLocked(a *attempts, until time.Time, shareKey string) {
+	a.fails = 0
+	if !until.After(a.blockedUntil) {
+		return
+	}
+	a.blockedUntil = until
+	if l.shared != nil {
+		// off the request's path and outside the lock: a slow Secret must not slow a login down
+		go l.shared.ShareBlock(shareKey, until)
+	}
+}
+
+// blockShared applies what the count of all replicas says: blocked for another d.
+func (l *loginLimiter) blockShared(m map[string]*attempts, key, shareKey string, d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	a := l.get(m, key)
+	a.lastSeen = l.now()
+	l.blockLocked(a, a.lastSeen.Add(d), shareKey)
 }
 
 func (l *loginLimiter) success(ip, tkey string) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	delete(l.byIP, ip)
 	delete(l.byToken, tkey)
+	counts := l.counts
+	l.mu.Unlock()
+	if counts != nil {
+		counts.ForgetFailures("ip:"+ip, "tok:"+tkey)
+	}
 }
 
 // recordSuccess counts a successful login against the address and the token and says whether it may go on. Over the
 // limit the login is refused until the window has passed. (A refused login is not a failed one: it clears nothing.)
 func (l *loginLimiter) recordSuccess(ip, tkey string) (bool, time.Duration) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	now := l.now()
 	var wait time.Duration
 	check := func(m map[string]*attempts, key string, limit int) {
@@ -187,10 +220,10 @@ func (l *loginLimiter) recordSuccess(ip, tkey string) (bool, time.Duration) {
 	}
 	check(l.okIP, ip, ipLoginLimit)
 	check(l.okToken, tkey, tokenLoginLimit)
+	l.mu.Unlock()
 	if wait > 0 {
 		return false, wait
 	}
-	delete(l.byIP, ip)
-	delete(l.byToken, tkey)
+	l.success(ip, tkey)
 	return true, 0
 }
