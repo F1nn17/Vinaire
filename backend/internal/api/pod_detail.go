@@ -19,14 +19,6 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
 )
 
-// ResourceUsage matches the frontend's `{ used, limit, pct }` shape used for
-// both cpu and memory on PodDetail.
-type ResourceUsage struct {
-	Used  string `json:"used"`
-	Limit string `json:"limit"`
-	Pct   int    `json:"pct"`
-}
-
 // PodContainerSummary matches the frontend's ContainerSummary type.
 type PodContainerSummary struct {
 	Name        string `json:"name"`

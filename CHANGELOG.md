@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Administrator guide** (Roadmap Phase 139): one page with links, `docs/admin-guide.md` and `.ru.md`.
+
+### Security
+- **Failed logins are counted by all replicas together** with `sessions.store: redis` (Roadmap Phase 139), so the limit no
+  longer grows with the number of replicas. With the Secret store nothing changes. An ACL user of your Redis needs `INCR`,
+  `PTTL`, `PEXPIRE`, `SET` and `DEL` on the key prefix. Every limit kept in memory, and what is shared, is listed in
+  `docs/session-store.md`.
+
 ### Changed
 - **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.
 - **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.

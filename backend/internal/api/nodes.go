@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 	corev1 "k8s.io/api/core/v1"
@@ -15,85 +14,6 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
 )
-
-// nodeRoleLabelPrefix mirrors kubectl's own convention for deriving a
-// Node's "Roles" column: any label of the form
-// node-role.kubernetes.io/<role> (value is conventionally ignored/empty).
-const nodeRoleLabelPrefix = "node-role.kubernetes.io/"
-
-// NodeRow matches the frontend's NodeRow type — used both for
-// GET /api/v1/nodes and as the live stream.Event.Row shape for "nodes"
-// events (Roadmap Phase 19). CPU/Memory are nil on the live-streamed
-// variant (informer callbacks don't carry a metrics-server snapshot); only
-// the REST list handler below fills them in.
-type NodeRow struct {
-	Name        string         `json:"name"`
-	Status      string         `json:"status"`
-	StatusColor string         `json:"statusColor"`
-	Roles       string         `json:"roles"`
-	CPU         *ResourceUsage `json:"cpu,omitempty"`
-	Memory      *ResourceUsage `json:"memory,omitempty"`
-	Age         string         `json:"age"`
-}
-
-// NodeRowOf maps a Node to its list-row shape, with no resource-usage
-// data — the pure, cheap mapping stream.StartWorkloadInformers uses for
-// every live add/modify/delete event. Exported for that package.
-func NodeRowOf(n corev1.Node) NodeRow {
-	status, color := nodeStatus(n)
-	return NodeRow{
-		Name:        n.Name,
-		Status:      status,
-		StatusColor: string(color),
-		Roles:       nodeRoles(n),
-		Age:         formatAge(n.CreationTimestamp.Time),
-	}
-}
-
-// nodeStatus mirrors `kubectl get nodes`' STATUS column: the Ready
-// condition, plus a "SchedulingDisabled" suffix when the node is cordoned
-// (spec.unschedulable) — this is exactly the field `kubectl cordon` flips,
-// which is what Phase 19's definition of done exercises.
-func nodeStatus(n corev1.Node) (status string, color StatusColor) {
-	ready := false
-	for _, c := range n.Status.Conditions {
-		if c.Type == corev1.NodeReady {
-			ready = c.Status == corev1.ConditionTrue
-			break
-		}
-	}
-
-	if ready {
-		status, color = "Ready", StatusOK
-	} else {
-		status, color = "NotReady", StatusErr
-	}
-
-	if n.Spec.Unschedulable {
-		status += ",SchedulingDisabled"
-		if color == StatusOK {
-			color = StatusWarn
-		}
-	}
-	return status, color
-}
-
-// nodeRoles joins every node-role.kubernetes.io/<role> label's <role> part,
-// the same convention `kubectl get nodes` reads — "<none>" when a node
-// carries none (common for plain worker nodes).
-func nodeRoles(n corev1.Node) string {
-	roles := make([]string, 0, 2)
-	for label := range n.Labels {
-		if role, ok := strings.CutPrefix(label, nodeRoleLabelPrefix); ok {
-			roles = append(roles, role)
-		}
-	}
-	if len(roles) == 0 {
-		return "<none>"
-	}
-	sort.Strings(roles)
-	return strings.Join(roles, ",")
-}
 
 // Nodes handles GET /api/v1/nodes.
 func (h *Handler) Nodes(w http.ResponseWriter, r *http.Request) {

@@ -265,3 +265,12 @@ NOTES warning; one `du` per claim and a 10-minute hold after a timeout (that `du
 Not verified: a real (non-test) node, NetworkPolicy on, several replicas. By the owner's decision of 2026-12-24 `du` runs under `timeout 90` where the image
 has it, and plain where it doesn't.
 
+## Phase 139 — audit № 10, S-3: architecture, sign-in, maintainability ✅
+
+Done: every limit kept in memory is listed with what is shared (`docs/session-store.md`); with Redis, failed logins are counted by
+all replicas (two replicas tested with miniredis, the script also on a real Redis 7.4); a test of who may import whom
+(`backend/architecture_test.go`) and `internal/rows`, so that `stream` no longer imports `api`; `gitops/manager.go`,
+`clusters/store.go` and `api/keycloak.go` split by responsibility with no change of behaviour; history moved from AGENTS.md to
+`docs/decisions.md`; an administrator guide. Not verified: two real pods under an attack with a real Redis (`scripts/chaos-redis.sh`
+was not extended or run); the commands of the guide against a new cluster. Left to the owner: whether other limits should be shared;
+whether AGENTS.md's example ClusterRole and write list may move out of it.
