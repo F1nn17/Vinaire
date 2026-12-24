@@ -113,5 +113,11 @@ Kubernetes 1.30+ and you render without it (helm template, Kustomize, GitOps), a
 or set groupRoles.admissionPolicy=true so a render without the API fails instead of skipping the policy.
 {{- end }}
 
+{{- if and .Values.nodeTerminal.enabled .Values.networkPolicy.enabled (not .Values.networkPolicy.allowSSH) }}
+
+WARNING: nodeTerminal.enabled is on, but the NetworkPolicy does not let Vinaire reach port 22: the node terminal will time
+out. Set networkPolicy.allowSSH=true.
+{{- end }}
+
 Troubleshooting (ImagePullBackOff, a login loop, "forbidden"): see the README's
 Troubleshooting section.

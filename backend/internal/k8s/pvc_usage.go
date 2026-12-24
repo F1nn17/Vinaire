@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"path"
 	"strconv"
@@ -88,7 +89,7 @@ func ParseDU(out string) (int64, error) {
 		return 0, errors.New("du printed nothing usable")
 	}
 	kib, err := strconv.ParseInt(fields[0], 10, 64)
-	if err != nil || kib < 0 || kib > (1<<53) {
+	if err != nil || kib < 0 || kib > math.MaxInt64/1024 {
 		return 0, errors.New("du printed nothing usable")
 	}
 	return kib * 1024, nil

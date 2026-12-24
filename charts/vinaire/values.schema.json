@@ -376,7 +376,7 @@
         }
       }
     },
-    "nodeTerminal": {"type": "object", "properties": {"enabled": {"type": "boolean"}}},
+    "nodeTerminal": {"type": "object", "properties": {"enabled": {"type": "boolean"}, "allowedCIDRs": {"type": "array", "items": {"type": "string", "pattern": "^[0-9a-fA-F.:]+/[0-9]{1,3}$"}}}},
     "networkPolicy": {
       "type": "object",
       "properties": {

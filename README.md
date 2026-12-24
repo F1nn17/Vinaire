@@ -416,9 +416,12 @@ of Vinaire is shown in the user menu and at the top of Settings.
 
 `--set nodeTerminal.enabled=true` adds **Node terminal** to the Nodes page: an SSH shell on a node of the cluster. You type the SSH
 login each time (it is not stored) and confirm the server's key. **What you may do there is what that SSH account may do on the
-machine — not your rights in the cluster**, so an account with `sudo` or an admin kubeconfig can do anything. Only the cluster's own
-node addresses can be reached, only by someone who may create nodes, only over HTTPS; opening and closing are audited, typed commands
-are not. With `networkPolicy.enabled` also set `networkPolicy.allowSSH=true`.
+machine — not your rights in the cluster**, so an account with `sudo` or an admin kubeconfig can do anything. Only addresses the
+cluster's Node objects name can be reached, only by someone who may create nodes, only over HTTPS; opening and closing are audited,
+typed commands are not. With `networkPolicy.enabled` also set `networkPolicy.allowSSH=true`.
+
+The node-address rule guards against a mistake; it is **not a boundary**, because whoever creates a Node object writes its addresses.
+For a boundary list the nodes' networks: `--set 'nodeTerminal.allowedCIDRs={10.0.0.0/24}'`.
 
 #### Behind a reverse proxy that ends TLS (`trustedProxies`)
 

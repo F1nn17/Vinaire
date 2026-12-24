@@ -1,6 +1,9 @@
 package securitychecks
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func instSnap(i *Installation) *Snapshot {
 	s := &Snapshot{Installation: i, Unavailable: map[string]string{}}
@@ -125,5 +128,18 @@ func TestBreakGlassTokenLoginIsReportedAsADevelopmentSwitch(t *testing.T) {
 	r := find(RunAll(instSnap(&Installation{AuthMode: "token", CookieSecure: true, SessionStore: "secret", StaleLimitSeconds: 60, ConfigMaxStalenessSeconds: 120, Chart: true, DevOptOuts: []string{"AUTH_BREAK_GLASS_TOKEN_LOGIN=true"}})), "inst-dev-optouts")
 	if r.Status != Fail || r.Total != 1 || r.Findings[0].Detail != "AUTH_BREAK_GLASS_TOKEN_LOGIN=true" {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestTheNodeTerminalIsReportedWithItsLimits(t *testing.T) {
+	off := Installation{AuthMode: "oidc"}
+	if r := find(RunAll(instSnap(&off)), "inst-node-terminal"); r.Status != Pass {
+		t.Fatalf("%+v", r)
+	}
+	for cidrs, want := range map[string]string{"": "allowedCIDRs is empty", "10.0.0.0/24": "limited to 10.0.0.0/24"} {
+		r := find(RunAll(instSnap(&Installation{AuthMode: "oidc", NodeTerminal: true, NodeTerminalCIDRs: cidrs})), "inst-node-terminal")
+		if r.Status != Fail || r.Total != 1 || !strings.Contains(r.Findings[0].Detail, want) {
+			t.Fatalf("%q: %+v", cidrs, r)
+		}
 	}
 }

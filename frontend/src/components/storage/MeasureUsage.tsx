@@ -25,7 +25,7 @@ export function MeasureUsage({
       setUsage(await measurePVC(namespace, name));
     } catch (e) {
       setUsage(null);
-      setError(friendlyErrorMessage(e));
+      setError(t(friendlyErrorMessage(e)));
     } finally {
       setBusy(false);
     }

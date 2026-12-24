@@ -17,6 +17,51 @@ import (
 
 const dialTimeout = 15 * time.Second
 
+// handshakeTimeout bounds the SSH handshake and login: ssh.NewClientConn takes no context and ignores
+// ClientConfig.Timeout, so a server that accepts TCP and says nothing would otherwise hold the caller for ever.
+const handshakeTimeout = 30 * time.Second
+
+// ErrHostKeyMismatch: the server is not the one whose fingerprint the person confirmed.
+var ErrHostKeyMismatch = errors.New("host key mismatch")
+
+var errUnreachable = errors.New("couldn't connect")
+
+// handshake is ssh.NewClientConn bounded by ctx and by handshakeTimeout. It closes conn when it fails.
+func handshake(ctx context.Context, conn net.Conn, address string, cfg *ssh.ClientConfig) (ssh.Conn, <-chan ssh.NewChannel, <-chan *ssh.Request, error) {
+	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	c, chans, reqs, err := ssh.NewClientConn(conn, address, cfg)
+	if !stop() { // ctx ended and the connection is being closed under the handshake
+		_ = conn.Close()
+		return nil, nil, nil, ctx.Err()
+	}
+	if err != nil {
+		_ = conn.Close()
+		return nil, nil, nil, err
+	}
+	_ = conn.SetDeadline(time.Time{}) // the session itself has no deadline
+	return c, chans, reqs, nil
+}
+
+// FailureReason puts a failed connection into one of a fixed set of words, for the audit trail: none of the
+// server's own text belongs there.
+func FailureReason(err error) string {
+	var timeout net.Error
+	switch {
+	case errors.Is(err, ErrHostKeyMismatch):
+		return "host-key"
+	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timeout) && timeout.Timeout()):
+		return "timeout"
+	case errors.Is(err, errUnreachable):
+		return "unreachable"
+	case errors.Is(err, errBadCredentials) || (err != nil && strings.Contains(err.Error(), "ssh: unable to authenticate")):
+		return "auth"
+	}
+	return "other"
+}
+
+var errBadCredentials = errors.New("unusable credentials")
+
 // HostKeyInfo is what the user is asked to confirm before any credentials are
 // sent: the server's SSH host key fingerprint (OpenSSH's SHA256:... format,
 // the same string `ssh-keygen -lf` prints).
@@ -45,7 +90,7 @@ func FetchHostKey(ctx context.Context, address string) (HostKeyInfo, error) {
 		return HostKeyInfo{}, err
 	}
 	defer conn.Close()
-	_, _, _, err = ssh.NewClientConn(conn, address, cfg)
+	_, _, _, err = handshake(ctx, conn, address, cfg)
 	if info.Fingerprint != "" {
 		return info, nil
 	}
@@ -59,7 +104,7 @@ func dialTCP(ctx context.Context, address string) (net.Conn, error) {
 	d := net.Dialer{Timeout: dialTimeout}
 	conn, err := d.DialContext(ctx, "tcp", address)
 	if err != nil {
-		return nil, fmt.Errorf("couldn't connect to %s: %w", address, err)
+		return nil, fmt.Errorf("%w to %s: %w", errUnreachable, address, err)
 	}
 	return conn, nil
 }
@@ -132,14 +177,14 @@ type sshRunner struct {
 func Dial(ctx context.Context, address string, creds Credentials, pinnedFingerprint string) (Runner, error) {
 	auth, err := creds.authMethods()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w%.0w", err, errBadCredentials)
 	}
 	cfg := &ssh.ClientConfig{
 		User: creds.Username,
 		Auth: auth,
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			if got := ssh.FingerprintSHA256(key); got != pinnedFingerprint {
-				return fmt.Errorf("host key mismatch: expected %s but the server presented %s — possible man-in-the-middle, aborted before sending credentials", pinnedFingerprint, got)
+				return fmt.Errorf("%w: expected %s but the server presented %s — possible man-in-the-middle, aborted before sending credentials", ErrHostKeyMismatch, pinnedFingerprint, got)
 			}
 			return nil
 		},
@@ -149,9 +194,8 @@ func Dial(ctx context.Context, address string, creds Credentials, pinnedFingerpr
 	if err != nil {
 		return nil, err
 	}
-	c, chans, reqs, err := ssh.NewClientConn(conn, address, cfg)
+	c, chans, reqs, err := handshake(ctx, conn, address, cfg)
 	if err != nil {
-		conn.Close()
 		return nil, fmt.Errorf("SSH login to %s failed: %w", address, err)
 	}
 	return &sshRunner{client: ssh.NewClient(c, chans, reqs), creds: creds}, nil

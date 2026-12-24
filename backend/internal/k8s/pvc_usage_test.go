@@ -50,3 +50,12 @@ func FuzzParseDU(f *testing.F) {
 		}
 	})
 }
+
+func TestParseDUAtTheEdgeOfInt64(t *testing.T) {
+	if n, err := ParseDU("9007199254740991 /data"); err != nil || n != 9007199254740991*1024 {
+		t.Fatalf("the largest size that fits: %d %v", n, err)
+	}
+	if n, err := ParseDU("9007199254740992 /data"); err == nil {
+		t.Fatalf("one more would overflow, got %d", n)
+	}
+}

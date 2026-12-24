@@ -101,7 +101,7 @@ func ServeWS(hubs *HubRegistry, registry *clusters.Registry, defaultCluster stri
 				if authorizer != nil && !authorizer.allow(ctx, evt) {
 					continue
 				}
-				if err := conn.WriteJSON(evt); err != nil {
+				if err := writeJSON(conn, evt); err != nil {
 					return
 				}
 			case <-clientGone:

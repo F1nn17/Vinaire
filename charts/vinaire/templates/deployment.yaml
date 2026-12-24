@@ -252,6 +252,10 @@ spec:
             {{- if .Values.nodeTerminal.enabled }}
             - name: NODE_TERMINAL_ENABLED
               value: "true"
+            {{- if .Values.nodeTerminal.allowedCIDRs }}
+            - name: NODE_TERMINAL_ALLOWED_CIDRS
+              value: {{ join "," .Values.nodeTerminal.allowedCIDRs | quote }}
+            {{- end }}
             {{- end }}
             {{- if .Values.trustedProxies }}
             - name: TRUSTED_PROXIES

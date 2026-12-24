@@ -115,7 +115,8 @@ flow.
   `POST /api/v1/pvcs/{namespace}/{name}/usage` changes nothing, but it **runs a command in a pod**: the fixed `du -s -k -x -- <mount path>`
   (never a shell, nothing from the request but the claim's name) in a running pod that already mounts the claim, as the caller
   (`pods/exec`), only when a person clicks — never on a schedule or for the Overview card. System namespaces refused, two at a time, 90 s,
-  audited `measure-pvc`. Don't add another command or run it automatically without a new decision.
+  audited `measure-pvc`. Closing the stream does **not** kill `du` (checked on k3s): one measurement per claim, and after one that was
+  given up on the claim is held back for 10 minutes (`claimGate`). Don't add another command or run it automatically without a new decision.
 - `POST /api/v1/resources`, `PUT /api/v1/resources`, and the non-mutating
   `POST /api/v1/resources/dry-run` (Roadmap Phase 25) — generic YAML
   create/update for **any kind the cluster serves** (dynamic client), used
@@ -771,8 +772,13 @@ Owner's decision of 2026-12-23. `internal/stream/node_terminal.go`, `internal/ap
 Rules to keep:
 - **Off by default** (`NODE_TERMINAL_ENABLED`, chart `nodeTerminal.enabled`); `requireSecureTransport` and `requireNodeCreate` on the
   host-key probe and on the socket; rate limited; at most 2 per person and 5 in all.
-- **Only an address of a node of the selected cluster** can be reached (`nodeTerminalAddress`), then `ValidateTarget` and the SSH port list.
-  Never accept an arbitrary host: that would make Vinaire a jump host.
+- **Only an address a Node object of the selected cluster names** can be reached (`nodeTerminalAddress`), then `ValidateTarget`, the SSH
+  port list and, when set, `NODE_TERMINAL_ALLOWED_CIDRS` (checked on the IP dialed; an entry that isn't a CIDR is fatal at start). Never
+  accept an arbitrary host: that would make Vinaire a jump host. The node-address rule guards against a mistake and is **not a boundary**
+  (whoever creates a Node writes its addresses) — say so; the CIDR list is the boundary.
+- **Ending a session ends SSH first** (`context.AfterFunc` → `Shell.Close`, then the socket), whatever the browser is doing; every WebSocket
+  write has a deadline (`wsWriter`, `writeJSON`); connecting is bounded (`provision.handshake`: `ssh.NewClientConn` takes no context) and
+  the socket is read while connecting. A failure is audited with a reason from `provision.FailureReason`'s fixed list, never server text.
 - The login is the **first message on the socket** (never the URL), wrapped in `provision.Secret`, never stored, logged or audited; the host
   key the person confirmed is pinned (no `InsecureIgnoreHostKey`); no `sudo` is added.
 - The session ends with the Vinaire session, on idle and at the maximum lifetime (`EXEC_IDLE_TIMEOUT`, `EXEC_MAX_LIFETIME`), or when its

@@ -33,6 +33,9 @@ type Installation struct {
 	BroadTrustedProxies []string
 	// ForwardedForIgnored: trustForwardedFor is on but no trusted proxy is named, so X-Forwarded-For is ignored (Roadmap Phase 102)
 	ForwardedForIgnored bool
+	// NodeTerminal: the SSH terminal on the nodes is on; NodeTerminalCIDRs: the networks it is limited to ("" = none)
+	NodeTerminal      bool
+	NodeTerminalCIDRs string
 }
 
 func installationCheck(test func(i *Installation) (detail string, flagged bool)) func(*Snapshot) []Finding {
@@ -191,6 +194,19 @@ func init() {
 			Needs:       []string{"installation", "installation-chart"},
 			Run: installationCheck(func(i *Installation) (string, bool) {
 				return "groupRoles.enabled without an admission policy", i.GroupRolesNoPolicy
+			}),
+		},
+		Check{
+			ID: "inst-node-terminal", Category: "This installation", Severity: Medium,
+			Title:       "The SSH terminal on the nodes is on",
+			Description: "Whoever may create nodes can open an SSH shell from Vinaire with an SSH login they type, at an address a Node object names. Those addresses are written by whoever creates the Node, so without nodeTerminal.allowedCIDRs Vinaire can be pointed at any host it can reach.",
+			Remediation: "Set nodeTerminal.allowedCIDRs in the chart's values to the nodes' own networks, or turn nodeTerminal.enabled off if you don't use it.",
+			Needs:       []string{"installation"},
+			Run: installationCheck(func(i *Installation) (string, bool) {
+				if i.NodeTerminalCIDRs == "" {
+					return "nodeTerminal.enabled=true, nodeTerminal.allowedCIDRs is empty", i.NodeTerminal
+				}
+				return "nodeTerminal.enabled=true, limited to " + i.NodeTerminalCIDRs, i.NodeTerminal
 			}),
 		},
 		Check{

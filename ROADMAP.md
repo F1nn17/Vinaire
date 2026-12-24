@@ -256,3 +256,12 @@ xterm отправлял в под `^V` и отменял клавишу; `front
 ## Phase 135 — SSH-терминал на нодах (размер M) ✅ done
 
 Решение владельца 2026-12-23: соединение с control-plane и команды в пределах прав SSH-учётки. Выключен по умолчанию. Проверено в Chromium на k3d (sshd, запущенный в сетевом пространстве ноды): вход по паролю, команда, выход, неверный пароль, аудит. Не проверено: вход по ключу, настоящая нода, включённый NetworkPolicy, режим входа по токену (только `disabled`), Firefox/Safari.
+
+## Phase 136 — audit № 10: the node terminal and du (VNR-21…24) ✅
+
+Done: ending a session closes SSH first; deadlines on every WebSocket write; the SSH handshake and shell are bounded by the context;
+the socket is read while connecting; audited failure reasons; `nodeTerminal.allowedCIDRs`, IPs before names, a security check and a
+NOTES warning; one `du` per claim and a 10-minute hold after a timeout (that `du` goes on was reproduced on k3d); no `int64` overflow.
+Not verified: a real (non-test) node, NetworkPolicy on, several replicas. **Left to the owner:** running `timeout 90 du …` where the
+image has `timeout` (a new command in a pod).
+
