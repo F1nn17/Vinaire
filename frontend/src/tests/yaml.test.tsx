@@ -36,6 +36,7 @@ vi.mock("@/lib/api/forms", () => ({
 }));
 
 const dry = {
+  apiVersion: "v1",
   kind: "ConfigMap",
   namespace: "app",
   name: "c",
