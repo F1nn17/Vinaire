@@ -7,6 +7,12 @@
 #   kubectl -n vinaire create secret generic vinaire-redis-ca --from-file=ca.crt=./ca.crt
 #   helm install vinaire oci://ghcr.io/f1nn17/charts/vinaire -n vinaire -f values-ha.yaml
 #
+# Redis and lost revocations: replication is asynchronous, so a logout or a revocation the replica has not received when the primary
+# dies is undone by the failover (the session works again until it expires). With TWO replicas, set on the Redis servers
+# `min-replicas-to-write 1` and `min-replicas-max-lag 10`: it bounds that to the last 10 seconds and no more. The price: while no
+# replica answers, Redis refuses writes, so nobody can sign in, sign out or be revoked. With ONE replica leave it at 0: after a
+# failover the new primary has no replica and the setting would stop sign-in. Measurements: docs/session-store.md.
+#
 # You need: at least two nodes, a Redis you run with a replica and Sentinel (Vinaire does not install one; see
 # docs/session-store.md for what it has to look like), and for the alerts the prometheus-operator CRDs. Also the key that seals
 # everything Vinaire stores has to be backed up (docs/key-backup.md).
@@ -36,6 +42,7 @@ sessions:
   store: redis
   # Fail closed if the sessions cannot be read for longer than this (a revoked session is then not honoured through an outage),
   # at the price of signing people out of that replica after such a long outage. Remove for availability first.
+  # Both options: docs/adr/session-stale-limit.md.
   staleLimit: 5m
   redis:
     # the Sentinels and the name they know the primary by. A single Redis instead: remove `sentinel` and set `addr`.

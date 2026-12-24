@@ -16,15 +16,21 @@ on:
       - "scripts/drill/**"
       - "backend/internal/clusters/**"
       - "backend/internal/gitops/**"
+      - "backend/internal/keyprovider/**"
 
 permissions:
   contents: read
 
 jobs:
   recovery:
-    name: Lose the cluster, restore the Secrets, measure
+    name: Lose the cluster, restore the Secrets, measure (${{ matrix.keyProvider }} key)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # vault: the key is only kept wrapped by an OpenBao Transit key outside the cluster (Roadmap Phase 146)
+        keyProvider: [local, vault]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -38,13 +44,13 @@ jobs:
         run: docker build -t vinaire:recovery .
 
       - name: Run the drill
-        run: IMAGE_REPO=vinaire IMAGE_TAG=recovery RECOVERY_REPORT=recovery-report.md bash scripts/recovery-drill.sh
+        run: KEY_PROVIDER=${{ matrix.keyProvider }} IMAGE_REPO=vinaire IMAGE_TAG=recovery RECOVERY_REPORT=recovery-report.md bash scripts/recovery-drill.sh
 
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: recovery-report
+          name: recovery-report-${{ matrix.keyProvider }}
           path: recovery-report.md
           if-no-files-found: ignore
           retention-days: 90

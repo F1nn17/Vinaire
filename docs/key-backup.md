@@ -55,6 +55,22 @@ Measured in CI on 2026-12-24 (seconds since the cluster was deleted, the image a
 signed in and clusters listed 30, the missed commit applied 30. It is the floor of a tiny k3d setup, not of your cluster: noticing the loss, fetching
 the backup and building machines are not in it.
 
+### With the key in Vault/OpenBao (`keyProvider.type: vault`)
+
+Back up the same two Secrets: `vinaire-clusters-key` then holds only the wrapped key and the provider's name, so it opens nothing
+without the Transit key. Two things differ in the recovery:
+
+- **Point Vault's Kubernetes auth at the new cluster before `helm install`.** The new cluster has another address, another CA and
+  other tokens, so Vault refuses the login until `auth/<mount>/config` names them:
+  `vault write auth/kubernetes/config kubernetes_host=https://<new API>:6443 kubernetes_ca_cert=@<new CA> token_reviewer_jwt=<token of a
+  ServiceAccount bound to system:auth-delegator>`. The role (bound to Vinaire's ServiceAccount name and namespace) stays. With
+  `auth: token` there is nothing to point, but the token's Secret has to be created again.
+- **Vault has to be reachable and unsealed.** Without it Vinaire waits, then exits; it never makes a new key, and the Secret is not
+  changed.
+
+The weekly drill runs both ways (`KEY_PROVIDER=vault` uses an OpenBao server with TLS outside the lost cluster), and in the Vault
+run also seals the server and checks the sentence above.
+
 ## Rotating the key
 
 `CLUSTER_STORE_KEY` takes a list (`new,old`): the first seals, the rest only open; a read re-seals old data. Remove the old one after every replica has re-sealed
@@ -62,5 +78,6 @@ the backup and building machines are not in it.
 
 ## Not verified
 
-A Vault/OpenBao outage during a restore is simulated, not run, and the drill runs on single-node k3d clusters. Do a restore into a scratch namespace once,
+The drill seals the server after the restore, not during it; a Vault cluster that is itself lost, Vault Enterprise namespaces and
+`auth: token` are not drilled; and it runs on single-node k3d clusters. Do a restore into a scratch namespace once,
 before you need it.
