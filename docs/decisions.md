@@ -192,6 +192,21 @@ generator, 200 namespaces, 1000 and 5000 fake pods.
 **Decided by the owner on 2026-12-24.** The chart's default memory limit is 1Gi. Pod-based lists are to be served from the
 shared informers within the person's own rights (a separate change).
 
+### Pod lists from the shared informers (owner's decision of 2026-12-24)
+
+**Context.** Under load the cost was fetching and decoding every pod for every person (see [performance.md](./performance.md)).
+The owner's words: read only what is allowed by the person's rights.
+
+**Decision.** `/pods`, the pod counts of `/namespaces` and `/capacity` come from the pod informer the live stream already
+runs, after a `SelfSubjectAccessReview` as the caller says they may list pods there; otherwise, and whenever the cache
+may not be the current state, the caller's own list is made as before. This is the one exception to "data is read as
+the caller"; the rules are in AGENTS.md, the security checklist.
+
+**Consequences.** A right taken away stops showing within 10 s (as in the live stream and the search). The list may lag
+the cluster by the watch delay; a connection that is silently cut is noticed by client-go's health check, and until then
+(tens of seconds) the old pods are served. The API server's audit log no longer has one `list pods` per request — it has
+the access reviews, at most one per person, namespace and 10 s. Not done for other kinds: a new decision each.
+
 ## Working with agents
 
 - Work through phases one after another in a session until the context fills, then continue in a new one. Each phase ends with a commit, a CHANGELOG.md entry and a short summary (done / checked / left).

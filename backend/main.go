@@ -534,7 +534,7 @@ func buildClusterRegistry(ctx context.Context, cfg config.Config) (*clusters.Reg
 		hub := stream.NewHub()
 		hubRegistry.Set(e.Name, hub)
 		clusterCtx, cancel := context.WithCancel(ctx)
-		go stream.StartWorkloadInformers(clusterCtx, e.Clientset, hub)
+		go stream.StartWorkloadInformers(clusterCtx, e, hub)
 		return func() {
 			cancel()
 			hubRegistry.Delete(e.Name)

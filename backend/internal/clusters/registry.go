@@ -6,6 +6,7 @@ package clusters
 
 import (
 	"sync"
+	"sync/atomic"
 
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -42,6 +43,10 @@ type Entry struct {
 	// user, so it is read and written through Type/SetType under typeMu.
 	typeMu      sync.RWMutex
 	clusterType string
+
+	// pods is this entry's informer cache (see PodCache); it belongs to the entry, so a replaced or re-added
+	// cluster never serves an older one's objects.
+	pods atomic.Pointer[PodCache]
 }
 
 // Type returns the cluster's type (TypeUnknown until detected).

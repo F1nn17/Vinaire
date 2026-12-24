@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Pod lists come from the live-update cache** (Roadmap Phase 140, owner's decision): the Pods page, the pod counts on
+  Namespaces and Overview capacity no longer fetch every pod from the API server for each person. Vinaire first asks the
+  cluster whether you may list those pods; you see exactly what you saw before. A right taken away may show for up to 10 s.
+
 ### Added
 - **Load-test bench** (Roadmap Phase 140): `scripts/perf/` (fake nodes and pods with KWOK, scenarios, replicas and session stores),
   `vinaire-loadtest` signs each virtual user in with its own token, holds WebSockets and compares two sets of reports; a nightly
