@@ -18,8 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   node; live updates check a cluster-wide right once instead of once per namespace.
 
 ### Fixed
-- **Simultaneous sign-ins with `sessions.store: secret`**: logins arriving together refused each other (most got `503`). A
-  replica now writes one session at a time and retries, with growing random pauses, when another replica was first.
+- **Simultaneous sign-ins with shared sessions** (`sessions.store: secret` or `redis` in a cluster): most of 200 logins
+  arriving together got `503`. The client Vinaire writes its own Secrets with was held to 5 requests a second, and logins
+  refused each other; it now has the same limits as the rest (`KUBE_CLIENT_QPS`), and a replica writes one session at a time,
+  retrying with growing random pauses when another replica was first.
 - **Live updates with many pods**: the 10-minute informer resync no longer replays every unchanged object to every browser, which
   filled their buffers and could drop real changes.
 

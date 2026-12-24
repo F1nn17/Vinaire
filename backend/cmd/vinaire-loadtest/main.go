@@ -96,7 +96,9 @@ func main() {
 	for i := range people {
 		people[i] = person{cookie: *cookie, base: bases[i%len(bases)]}
 		if *xff {
-			people[i].forwarded = fmt.Sprintf("10.%d.%d.%d", i>>16&255, i>>8&255, i&255+1)
+			// 198.18.0.0/15 is set aside for benchmarks: an address inside a range listed in TRUSTED_PROXIES would be
+			// read as one more proxy and skipped, and everyone would share one sign-in limit
+			people[i].forwarded = fmt.Sprintf("198.18.%d.%d", i>>8&255, i&255)
 		}
 	}
 	var login *loginRep
