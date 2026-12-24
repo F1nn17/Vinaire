@@ -117,6 +117,7 @@ for (const [name, t0] of Object.entries(themes)) {
   }
   // secondary text (hints, timestamps) must stay readable on the two main surfaces
   pairs.push(["text-faint", "bg", AA], ["text-faint", "surface", AA]);
+  pairs.push(["text-faint", "surface-2", AA]); // the selected row of a list
   let n = 0;
   for (const [fg, bg, min] of pairs) {
     const r = ratio(colour(fg), colour(bg));

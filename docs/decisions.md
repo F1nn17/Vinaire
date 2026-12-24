@@ -251,3 +251,12 @@ first surfaced when Phase 10's OIDC flow briefly ran through next-auth (a Node-s
 cost real time to diagnose as a Windows issue rather than a Keycloak or Docker-networking bug. Phase 10's design does the whole
 OIDC exchange in the Go backend and ships the frontend as a static export, so no Node process makes outbound calls at run
 time. Kept in case a change reintroduces server-side Node code on that machine.
+
+## Audit № 10, operations (Roadmap Phase 141)
+
+- **Redis Sentinel is supported rather than refused.** The other way (a Service that points at the primary) needs something else to move it — an
+  operator or a proxy in front of the Sentinels, itself to be made highly available. The client library already follows Sentinel, and nothing is
+  weakened: the Sentinels are operator configuration, TLS verification and the password apply to them and to the primary. The price is stated, not hidden:
+  asynchronous replication can lose a revocation at a failover.
+- **The HA profile does not switch `sessions.staleLimit` off**: `examples/values-ha.yaml` sets 5 minutes (fail closed after a long outage); remove it to
+  prefer availability. **Open for the owner:** whether that is the right default for the profile.

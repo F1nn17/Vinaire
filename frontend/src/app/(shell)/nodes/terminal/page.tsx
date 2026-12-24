@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import useSWR from "swr";
 import { NodeShell } from "@/components/nodes/NodeShell";
 import { friendlyErrorMessage } from "@/lib/api/errors";
@@ -27,10 +27,19 @@ export default function NodeTerminalPage() {
   const [key, setKey] = useState<HostKey | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [login, setLogin] = useState<object | null>(null);
+  // The login is never React state: it waits in a ref until the socket is open, is handed over once and
+  // dropped. The state only says that a terminal is on the screen.
+  const login = useRef<object | null>(null);
+  const [open, setOpen] = useState(false);
   const [ended, setEnded] = useState(false);
 
   const address = host || data?.nodes[0]?.address || "";
+
+  const takeLogin = useCallback(() => {
+    const taken = login.current;
+    login.current = null;
+    return taken;
+  }, []);
 
   async function check() {
     setBusy(true);
@@ -47,7 +56,7 @@ export default function NodeTerminalPage() {
   function connect() {
     if (!key) return;
     setEnded(false);
-    setLogin({
+    login.current = {
       host: address,
       port: Number(port),
       username,
@@ -56,7 +65,8 @@ export default function NodeTerminalPage() {
           ? { type: "password", password: secret }
           : { type: "key", privateKey: secret, passphrase },
       hostKeyFingerprint: key.fingerprint,
-    });
+    };
+    setOpen(true);
     setSecret("");
     setPassphrase("");
   }
@@ -87,14 +97,15 @@ export default function NodeTerminalPage() {
       )}
 
       {/* stays after the end: what the server or Vinaire said is on it */}
-      {data?.enabled && login && (
+      {data?.enabled && open && (
         <>
           <div className="flex items-center gap-3 text-sm text-text-muted">
             <button
               type="button"
               className={button}
               onClick={() => {
-                setLogin(null);
+                login.current = null;
+                setOpen(false);
                 setKey(null);
               }}
             >
@@ -102,11 +113,11 @@ export default function NodeTerminalPage() {
             </button>
             {ended && t("The session has ended.")}
           </div>
-          <NodeShell login={login} onClosed={() => setEnded(true)} />
+          <NodeShell takeLogin={takeLogin} onClosed={() => setEnded(true)} />
         </>
       )}
 
-      {data?.enabled && !login && (
+      {data?.enabled && !open && (
         <div className="flex max-w-xl flex-col gap-2.5 rounded-[10px] border border-border bg-surface p-5">
           <label className="flex flex-col gap-1 text-xs text-text-muted">
             {t("Server")}

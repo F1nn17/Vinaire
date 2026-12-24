@@ -127,7 +127,7 @@ export default function TopologyPage() {
   const { data, isLoading, error } = useTopology(namespace);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const edges = data?.edges ?? [];
+  const edges = useMemo(() => data?.edges ?? [], [data]);
   const nodes = useMemo(() => {
     const all = data?.nodes ?? [];
     if (showUnused) return all;

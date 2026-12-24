@@ -9,6 +9,13 @@
 | Журналы | структурные JSON-строки в stdout, по одной на запрос, с `request_id` (и `trace_id`, когда есть трасса) | вкл. |
 | Аудит | каждое изменяющее действие: строка в stdout и файл (`audit.persistence`), см. [безопасность](./security.ru.md) | вкл. |
 
+## Терминал ноды и алерты
+
+При включённых метриках Vinaire отдаёт `vinaire_node_terminals_open` и `vinaire_node_terminal_slots` (по реплике),
+`vinaire_node_terminal_refusals_total{reason}` и `vinaire_node_terminal_closed_total{reason}` (закрыто охранником). Причины берутся из фиксированных списков —
+никогда не адрес, пользователь или слова SSH-сервера, — и каждый ряд начинается с нуля. Алерты чарта (`metrics.prometheusRule`) описаны в
+[runbook](./runbook.ru.md); у каждого есть тест `promtool`, где он срабатывает, и где молчит (`scripts/test-alerts.sh`).
+
 ## Трассы
 
 Включите `tracing.enabled: true` и задайте `tracing.endpoint` (базовый URL OTLP/HTTP коллектора, например `http://otel-collector.observability:4318`).

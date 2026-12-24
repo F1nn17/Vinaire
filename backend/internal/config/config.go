@@ -147,15 +147,20 @@ type Config struct {
 	// RedisDB; RedisKeyPrefix names the hash; RedisAllowInsecure (REDIS_ALLOW_INSECURE=true) turns TLS off — development
 	// only; RedisCAFile a PEM bundle for a private CA; RedisServerName the name the certificate is checked against;
 	// RedisMaxSessions how many sessions the store takes (default 5000).
-	RedisAddr          string
-	RedisUsername      string
-	RedisPassword      string
-	RedisDB            int
-	RedisKeyPrefix     string
-	RedisAllowInsecure bool
-	RedisCAFile        string
-	RedisServerName    string
-	RedisMaxSessions   int
+	RedisAddr string
+	// REDIS_SENTINEL_ADDRS (comma-separated host:port), REDIS_SENTINEL_MASTER and REDIS_SENTINEL_PASSWORD (Roadmap Phase 141):
+	// ask these Sentinels for the primary instead of REDIS_ADDR.
+	RedisSentinelAddrs    []string
+	RedisSentinelMaster   string
+	RedisSentinelPassword string
+	RedisUsername         string
+	RedisPassword         string
+	RedisDB               int
+	RedisKeyPrefix        string
+	RedisAllowInsecure    bool
+	RedisCAFile           string
+	RedisServerName       string
+	RedisMaxSessions      int
 	// RedisConfigErr: REDIS_DB or REDIS_MAX_SESSIONS was not a number. main refuses to start on it (a typo must not
 	// quietly pick the default database).
 	RedisConfigErr string
@@ -292,6 +297,9 @@ func Load() Config {
 		SessionTokenTTL:          parseDuration(os.Getenv("SESSION_TOKEN_TTL")),
 		SessionStore:             getEnv("SESSION_STORE", "memory"),
 		RedisAddr:                strings.TrimSpace(os.Getenv("REDIS_ADDR")),
+		RedisSentinelAddrs:       splitCSV(os.Getenv("REDIS_SENTINEL_ADDRS")),
+		RedisSentinelMaster:      strings.TrimSpace(os.Getenv("REDIS_SENTINEL_MASTER")),
+		RedisSentinelPassword:    os.Getenv("REDIS_SENTINEL_PASSWORD"),
 		RedisUsername:            strings.TrimSpace(os.Getenv("REDIS_USERNAME")),
 		RedisPassword:            os.Getenv("REDIS_PASSWORD"),
 		RedisKeyPrefix:           strings.TrimSpace(os.Getenv("REDIS_KEY_PREFIX")),

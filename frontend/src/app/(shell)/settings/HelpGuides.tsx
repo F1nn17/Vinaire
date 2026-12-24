@@ -3,11 +3,14 @@ import type { ReactNode } from "react";
 
 // Справка: обзорные разделы («что умеет Vinaire», «с чего начать», «права и
 // роли», «частые проблемы», «о проекте»). Более узкие инструкции — подключение
-// кластера, Marketplace, GitOps и т. д. — лежат в settings/page.tsx.
+// кластера, Marketplace, GitOps и т. д. — лежат в settings/help/.
 
 function Code({ children }: { children: string }) {
   return (
-    <pre className="mt-1.5 overflow-auto rounded-md bg-surface-2 p-2.5 font-mono text-[11px] text-foreground">
+    <pre
+      tabIndex={0} // it scrolls sideways: reachable from the keyboard
+      className="mt-1.5 overflow-auto rounded-md bg-surface-2 p-2.5 font-mono text-[11px] text-foreground"
+    >
       {children}
     </pre>
   );
