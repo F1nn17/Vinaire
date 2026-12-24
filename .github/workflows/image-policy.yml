@@ -1,0 +1,31 @@
+name: Image policy
+
+# Roadmap Phase 137: the example admission policy (deploy/policy) still admits the released, signed image and still
+# refuses an unsigned one (scripts/e2e-image-policy.sh). Weekly, because Kyverno and Sigstore change outside this
+# repository; on a pull request only when the policy or its check changes.
+on:
+  schedule:
+    - cron: "53 5 * * 4" # Thursdays 05:53 UTC
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths: ["deploy/policy/**", "scripts/e2e-image-policy.sh", ".github/workflows/image-policy.yml", ".github/tool-versions.env"]
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    name: Kyverno admits the signed image only
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the newest release tag names the image to check
+      - name: Install k3d
+        run: .github/scripts/install-tools.sh k3d
+      - name: Install kubectl
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+      - name: Run the check
+        run: bash scripts/e2e-image-policy.sh

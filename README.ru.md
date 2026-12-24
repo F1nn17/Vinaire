@@ -59,6 +59,7 @@ cosign verify ghcr.io/f1nn17/vinaire:1.9.0 \
 ```
 
 [`scripts/verify-release.sh`](./scripts/verify-release.sh) делает это для образа и chart'а. Как делаются релизы —
+Чтобы кластер не пускал ничего, кроме подписанного образа, есть пример политики Kyverno: [deploy/policy](./deploy/policy/README.md).
 в [docs/releasing.ru.md](./docs/releasing.ru.md).
 
 ## Стек

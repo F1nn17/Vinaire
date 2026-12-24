@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Coverage gate (Go and frontend logic), weekly mutation tests for the security-critical packages, CodeQL, OpenSSF Scorecard
+  and an end-to-end test of the node terminal.
+- Releases will carry a signed archive of CI results and coverage (`vinaire-<version>-ci-evidence.tar.gz`); a weekly pull
+  request updates `docs/ci-status.md`.
+- `deploy/policy/`: an example Kyverno policy that admits only the signed Vinaire image.
 - **Administrator guide** (Roadmap Phase 139): one page with links, `docs/admin-guide.md` and `.ru.md`.
 - **High-availability profile** `charts/vinaire/examples/values-ha.yaml` (Roadmap Phase 141): three replicas spread over the nodes, sessions in Redis
   with Sentinel, NetworkPolicy, metrics and alerts. CI installs it, drains a node and fails the Redis primary.
@@ -22,11 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Measure how full a volume claim is** (Roadmap Phase 133): on a claim's page, **Measure** runs `du` in a pod that mounts it, for storage the kubelet reports nothing about (local-path and the like). As you (needs `pods/exec`), audited, only on request.
 
 ### Changed
+- **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.
+- **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.
 - **Frontend quality** (Roadmap Phase 138): component tests for the actions that delete, restart, reveal or run something,
   an accessibility check of the main screens, a bundle size budget and no lint warnings — all in CI. The three largest screens are
   split into files; nothing about what they do changed.
-- **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.
-- **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.
 - **Overview** (Roadmap Phase 131): the Namespaces card has its own scroll bar, so a long list no longer stretches the page; Recent events takes the height of the right column.
 - **Usage bars move smoothly** (Roadmap Phase 132) instead of jumping when new figures arrive (off with the system's reduced-motion setting).
 
@@ -38,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`es-toolkit` 1.52.0 → 1.53.1** (GHSA-mc5p-3gj7-h877, high; a transitive dependency of the frontend).
 
 ### Fixed
+- A wrong SSH password in the node terminal (and node setup) could be audited as `other` instead of `auth` (OpenSSH
+  refusing the keyboard-interactive attempt); found by the new end-to-end test.
 - **Colours and text on buttons and links** (Roadmap Phase 138): a global `color: inherit` overrode every colour class on them,
   so a red **Delete** looked like ordinary text and the active theme and language switches had dark text in the light theme.
 - **Node terminal** (Roadmap Phase 138): the password or key no longer stays in the page's state after it has been sent.
