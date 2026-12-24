@@ -1,0 +1,206 @@
+# promtool test rules for the chart's alerts (Roadmap Phase 141), run by scripts/test-alerts.sh. Every alert has a case in
+# which it fires and one in which it stays silent; a test of the backend (chart_alerts_test.go) fails if one is missing.
+rule_files:
+  - .rules.yaml
+evaluation_interval: 1m
+tests:
+  # not ready fires
+  - name: not ready fires
+    interval: 1m
+    input_series:
+      - series: 'vinaire_readyz_ok{namespace="vinaire",pod="vinaire-a"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: VinaireNotReady
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: vinaire, pod: vinaire-a}
+  # not ready is silent when ready
+  - name: not ready is silent when ready
+    interval: 1m
+    input_series:
+      - series: 'vinaire_readyz_ok{namespace="vinaire",pod="vinaire-a"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: VinaireNotReady
+        exp_alerts: []
+  # not ready is silent for a short blip
+  - name: not ready is silent for a short blip
+    interval: 1m
+    input_series:
+      - series: 'vinaire_readyz_ok{namespace="vinaire",pod="vinaire-a"}'
+        values: '1 1 0 0 0 1x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: VinaireNotReady
+        exp_alerts: []
+  # stale settings fire
+  - name: stale settings fire
+    interval: 1m
+    input_series:
+      - series: 'vinaire_config_sync_stale{namespace="vinaire",pod="vinaire-a"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: VinaireSavedSettingsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: vinaire, pod: vinaire-a}
+  # fresh settings are silent
+  - name: fresh settings are silent
+    interval: 1m
+    input_series:
+      - series: 'vinaire_config_sync_stale{namespace="vinaire",pod="vinaire-a"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: VinaireSavedSettingsStale
+        exp_alerts: []
+  # 5xx above 5 percent fires
+  - name: 5xx above 5 percent fires
+    interval: 1m
+    input_series:
+      - series: 'vinaire_http_requests_total{namespace="vinaire",pod="vinaire-a",route="/x",method="GET",code_class="5xx"}'
+        values: '0+10x30'
+      - series: 'vinaire_http_requests_total{namespace="vinaire",pod="vinaire-a",route="/x",method="GET",code_class="2xx"}'
+        values: '0+50x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: VinaireServerErrors
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: vinaire}
+  # a few 5xx are silent
+  - name: a few 5xx are silent
+    interval: 1m
+    input_series:
+      - series: 'vinaire_http_requests_total{namespace="vinaire",pod="vinaire-a",route="/x",method="GET",code_class="5xx"}'
+        values: '0+1x30'
+      - series: 'vinaire_http_requests_total{namespace="vinaire",pod="vinaire-a",route="/x",method="GET",code_class="2xx"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: VinaireServerErrors
+        exp_alerts: []
+  # a slow p95 fires
+  - name: a slow p95 fires
+    interval: 1m
+    input_series:
+      - series: 'vinaire_http_request_duration_seconds_bucket{namespace="vinaire",pod="vinaire-a",route="/x",le="1"}'
+        values: '0x30'
+      - series: 'vinaire_http_request_duration_seconds_bucket{namespace="vinaire",pod="vinaire-a",route="/x",le="5"}'
+        values: '0x30'
+      - series: 'vinaire_http_request_duration_seconds_bucket{namespace="vinaire",pod="vinaire-a",route="/x",le="10"}'
+        values: '0+60x30'
+      - series: 'vinaire_http_request_duration_seconds_bucket{namespace="vinaire",pod="vinaire-a",route="/x",le="+Inf"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: VinaireSlowRequests
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: vinaire}
+  # a fast p95 is silent
+  - name: a fast p95 is silent
+    interval: 1m
+    input_series:
+      - series: 'vinaire_http_request_duration_seconds_bucket{namespace="vinaire",pod="vinaire-a",route="/x",le="1"}'
+        values: '0+60x30'
+      - series: 'vinaire_http_request_duration_seconds_bucket{namespace="vinaire",pod="vinaire-a",route="/x",le="5"}'
+        values: '0+60x30'
+      - series: 'vinaire_http_request_duration_seconds_bucket{namespace="vinaire",pod="vinaire-a",route="/x",le="10"}'
+        values: '0+60x30'
+      - series: 'vinaire_http_request_duration_seconds_bucket{namespace="vinaire",pod="vinaire-a",route="/x",le="+Inf"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: VinaireSlowRequests
+        exp_alerts: []
+  # many refused sign-ins fire
+  - name: many refused sign-ins fire
+    interval: 1m
+    input_series:
+      - series: 'vinaire_auth_logins_total{namespace="vinaire",pod="vinaire-a",method="token",result="denied"}'
+        values: '0+30x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: VinaireSignInFailures
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: vinaire}
+  # successful sign-ins and a few failures are silent
+  - name: successful sign-ins and a few failures are silent
+    interval: 1m
+    input_series:
+      - series: 'vinaire_auth_logins_total{namespace="vinaire",pod="vinaire-a",method="token",result="ok"}'
+        values: '0+600x40'
+      - series: 'vinaire_auth_logins_total{namespace="vinaire",pod="vinaire-a",method="token",result="denied"}'
+        values: '0+6x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: VinaireSignInFailures
+        exp_alerts: []
+  # sessions ending at renewal fire
+  - name: sessions ending at renewal fire
+    interval: 1m
+    input_series:
+      - series: 'vinaire_session_renewals_total{namespace="vinaire",pod="vinaire-a",result="ended"}'
+        values: '0+12x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: VinaireSessionRenewalsEnding
+        exp_alerts:
+          - exp_labels: {severity: info, namespace: vinaire}
+  # renewals that work are silent
+  - name: renewals that work are silent
+    interval: 1m
+    input_series:
+      - series: 'vinaire_session_renewals_total{namespace="vinaire",pod="vinaire-a",result="renewed"}'
+        values: '0+60x60'
+      - series: 'vinaire_session_renewals_total{namespace="vinaire",pod="vinaire-a",result="ended"}'
+        values: '0+3x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: VinaireSessionRenewalsEnding
+        exp_alerts: []
+  # every node terminal slot taken fires
+  - name: every node terminal slot taken fires
+    interval: 1m
+    input_series:
+      - series: 'vinaire_node_terminals_open{namespace="vinaire",pod="vinaire-a"}'
+        values: '5x30'
+      - series: 'vinaire_node_terminal_slots{namespace="vinaire",pod="vinaire-a"}'
+        values: '5x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: VinaireNodeTerminalSlotsExhausted
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: vinaire, pod: vinaire-a}
+  # a refusal for lack of slots fires
+  - name: a refusal for lack of slots fires
+    interval: 1m
+    input_series:
+      - series: 'vinaire_node_terminals_open{namespace="vinaire",pod="vinaire-a"}'
+        values: '1x30'
+      - series: 'vinaire_node_terminal_slots{namespace="vinaire",pod="vinaire-a"}'
+        values: '5x30'
+      - series: 'vinaire_node_terminal_refusals_total{namespace="vinaire",pod="vinaire-a",reason="limit-total"}'
+        values: '0 0 0 0 1+0x25'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: VinaireNodeTerminalSlotsExhausted
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: vinaire, pod: vinaire-a}
+  # a free slot and another refusal are silent
+  - name: a free slot and another refusal are silent
+    interval: 1m
+    input_series:
+      - series: 'vinaire_node_terminals_open{namespace="vinaire",pod="vinaire-a"}'
+        values: '4x30'
+      - series: 'vinaire_node_terminal_slots{namespace="vinaire",pod="vinaire-a"}'
+        values: '5x30'
+      - series: 'vinaire_node_terminal_refusals_total{namespace="vinaire",pod="vinaire-a",reason="limit-total"}'
+        values: '0x30'
+      - series: 'vinaire_node_terminal_refusals_total{namespace="vinaire",pod="vinaire-a",reason="limit-person"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: VinaireNodeTerminalSlotsExhausted
+        exp_alerts: []

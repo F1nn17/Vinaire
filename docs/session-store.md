@@ -56,6 +56,38 @@ Rules the chart and the binary keep:
 - The cap (`maxSessions`) and the byte budget are checked inside the write, so two logins racing for the last place cannot both
   get it.
 
+## Sentinel: a failover without a change in Vinaire
+
+Instead of `addr`, name the Sentinels and the name they know the primary by. Vinaire asks them where the primary is and follows a
+failover by itself (go-redis' failover client):
+
+```yaml
+sessions:
+  store: redis
+  redis:
+    sentinel:
+      addrs: [sentinel-0.sentinel.redis.svc:26379, sentinel-1.sentinel.redis.svc:26379, sentinel-2.sentinel.redis.svc:26379]
+      master: mymaster
+      passwordSecret: {name: vinaire-redis, key: password}   # only if the Sentinels ask for one
+    passwordSecret: {name: vinaire-redis, key: password}
+    caSecret: {name: vinaire-redis-ca, key: ca.crt}
+```
+
+The binary reads `REDIS_SENTINEL_ADDRS`, `REDIS_SENTINEL_MASTER` and `REDIS_SENTINEL_PASSWORD`; `REDIS_ADDR` and the Sentinels
+together are refused. TLS, the password, the CA and `serverName` apply to the primary and the Sentinels alike, so **the certificate
+must cover the names they announce**: run Redis and Sentinel with host names (`replica-announce-ip <dns name>`, `sentinel
+resolve-hostnames yes`, `sentinel announce-hostnames yes`), or give one name to check in `serverName`. With `networkPolicy.enabled`,
+`sessions.redis.egress.to` must select the Sentinels' pods too; the chart opens both ports.
+
+**What a failover can lose.** Redis replication is asynchronous: a write the old primary had accepted and not yet sent to the
+replica is gone. A lost login means signing in again. A lost **revocation or logout means that session works again** until it
+expires — after a failover that you care about, end the sessions again (Settings → Sign-in) or disable the person at the provider.
+`min-replicas-to-write 1` and `min-replicas-max-lag` on the Redis narrow the window (at the price of refusing writes while no replica
+is there). `scripts/ha-profile-drill.sh` runs this with a primary, a replica and three Sentinels: the primary is taken away, the
+same session keeps working and new sign-ins work again (the time is printed by the CI job).
+
+[`examples/values-ha.yaml`](../charts/vinaire/examples/values-ha.yaml) is the whole profile with Sentinel.
+
 ## What it costs, and the limits
 
 - A login or a renewal does **not** read the sessions: one Lua script checks the count and the byte budget against two counters kept
@@ -71,12 +103,51 @@ Rules the chart and the binary keep:
   renewals by 50 parallel clients took about 0.7 s and none was refused; the earlier read-everything-under-WATCH code refused almost all
   of them with "the sessions kept changing" at the same load. A real network and a real Redis will be slower — measure yours.
 - Redis is a single point for sign-in: while it is down nobody new can sign in and `/readyz` is 503. Run it with persistence and
-  a replica and a failover (Sentinel, your Redis chart's replication) if sign-in matters. A Redis that **loses** its data signs everyone out — their
+  a replica and Sentinel (above) if sign-in matters. A Redis that **loses** its data signs everyone out — their
   cookies are refused, never admitted — and they sign in again.
-- Vinaire talks to one Redis node (a Sentinel or Cluster address is not followed). Point it at the primary's Service.
+- Redis Cluster is not supported: the scripts touch several keys at once. Use one Redis, or a primary with replicas and Sentinel.
 - Not measured: a Redis over a slow link; `scripts/chaos-redis.sh` drills the behaviour with two pods and `SESSIONS` (250 by default;
   set it higher to try more) logins, not the load. The scripts need Redis 2.6+ and one node (they touch several keys at once).
 
 Drill: `scripts/chaos-redis.sh` installs a TLS-only, password-protected Redis and two replicas into a scratch namespace and checks
 the properties above (login on one pod, accepted by the other; nothing readable in Redis; more sessions than a Secret holds; a pod
 deleted; Redis gone and back; a logout honoured by the other pod).
+
+## Limits and counters: shared or per replica
+
+With several replicas a limit kept in one process's memory is a limit **per replica**: behind a load balancer a person can
+get up to as many times more as there are replicas. This is every limit and counter Vinaire keeps.
+
+| What | Limit | `secret` store | `redis` store |
+|---|---|---|---|
+| Sessions in all | 200 (Secret), `maxSessions` (Redis) | shared, checked inside the write | shared, checked inside the write |
+| Sessions of one person | 10, the oldest is ended | shared, best effort | shared, best effort |
+| Failed logins | 5 per token, 20 per address in 10 min | counted **per replica**; a block is shared | **counted together**, with expiry; a block is shared |
+| Successful logins | 30 per token, 60 per address in 10 min | per replica | per replica |
+| Renewal of a Keycloak session | one at a time | shared (lease) | shared (lease) |
+| Changes (write rate) | 1 a second per person, bursts of 5 | per replica | per replica |
+| SSH host-key probe (Add node) | 5, then one every 6 s per person | per replica | per replica |
+| Opening a node terminal | 5, then one every 6 s per person | per replica | per replica |
+| Node terminals open | 2 per person, 5 in all | per replica | per replica |
+| Volume measurements | one per claim, 2 in all; a claim that took too long waits 10 min | per replica | per replica |
+| Forwarded-port requests | 32 at once | per replica | per replica |
+| Back-channel logout requests | per source address and in all | per replica | per replica |
+| Used logout tokens (`jti`) | each once | per replica | per replica |
+| Marketplace installs | 64 in all, 4 per person | per replica; a job is seen only on the replica that runs it | the same |
+| SSH provisioning runs | 2 at once | per replica; the same | the same |
+| Requests Vinaire sends a cluster | the Kubernetes client's rate limit | per replica | per replica |
+
+With the `memory` store there is one replica, so "per replica" and "in all" are the same.
+
+Why the rest stays per replica: these bound what one process does (goroutines, connections, `du` and SSH sessions it holds),
+or slow a single person down, and sharing them would put a write to the store in front of each request. A replayed logout
+token is accepted only within its 5-minute window, and can only end sessions of the person it names.
+
+### Failed logins counted together (Redis)
+
+Each failed login is counted in `<keyPrefix>:sessions:fail:<hash>` (of the address, and of the token), which expires after
+10 minutes. At the limit the name is blocked (1 minute, doubling to 15) and the block is shared like any other. A successful
+login drops the counts. The keys hold a hash, never a token; a hash of an IP address can be guessed by trying addresses, so
+treat the Redis as holding them. If the Redis cannot be asked, nothing changes: each replica counts and blocks by itself, and a
+login waits at most a second for the answer. An ACL user needs `INCR`, `PTTL`, `PEXPIRE`, `SET`, `DEL` on the key prefix
+in addition to what the sessions use.

@@ -60,6 +60,27 @@ func FailureReason(err error) string {
 	return "other"
 }
 
+// Why a node terminal was refused, besides FailureReason's words for a failed connection. All of these are fixed words:
+// they are metric labels (Roadmap Phase 141).
+const (
+	TerminalDisabled    = "disabled"     // the operator switched the terminal off
+	TerminalTransport   = "transport"    // not over https
+	TerminalCluster     = "cluster"      // no such cluster, or the session is not for it
+	TerminalForbidden   = "forbidden"    // may not create nodes
+	TerminalRate        = "rate"         // too many attempts
+	TerminalLimitPerson = "limit-person" // this person already has as many open as one may
+	TerminalLimitTotal  = "limit-total"  // every slot of the replica is taken
+	TerminalHandshake   = "handshake"    // the WebSocket upgrade failed (the origin check included)
+	TerminalRequest     = "request"      // the first message, the login or the target is not acceptable
+	TerminalAbandoned   = "abandoned"    // the browser left while Vinaire was connecting
+)
+
+// TerminalRefusalReasons lists every value of the refusal metric's reason label.
+var TerminalRefusalReasons = []string{
+	TerminalDisabled, TerminalTransport, TerminalCluster, TerminalForbidden, TerminalRate, TerminalLimitPerson,
+	TerminalLimitTotal, TerminalHandshake, TerminalRequest, TerminalAbandoned, "host-key", "timeout", "unreachable", "auth", "other",
+}
+
 var errBadCredentials = errors.New("unusable credentials")
 
 // HostKeyInfo is what the user is asked to confirm before any credentials are

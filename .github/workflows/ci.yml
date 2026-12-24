@@ -382,14 +382,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Helm (pinned, sha256-checked)
-        run: .github/scripts/install-tools.sh helm
+      - name: Install Helm and promtool (pinned, sha256-checked)
+        run: .github/scripts/install-tools.sh helm promtool
+
+      # Roadmap Phase 141: every alert of the chart fires on its data and stays silent without it.
+      - name: alert rules (promtool check and test)
+        run: bash scripts/test-alerts.sh
 
       - name: helm lint (defaults and both example value files)
         run: |
           helm lint charts/vinaire
           helm lint charts/vinaire -f charts/vinaire/examples/values-local.yaml
           helm lint charts/vinaire -f charts/vinaire/examples/values-production.yaml
+          helm lint charts/vinaire -f charts/vinaire/examples/values-ha.yaml
 
       - name: helm template (the install variants the README documents)
         run: |
@@ -400,6 +405,7 @@ jobs:
           t --set ingress.enabled=true --set cookie.secure=false
           t -f charts/vinaire/examples/values-local.yaml
           t -f charts/vinaire/examples/values-production.yaml
+          t -f charts/vinaire/examples/values-ha.yaml --api-versions monitoring.coreos.com/v1
           t --set networkPolicy.enabled=true --set keycloak.allowHttpPrivateNetwork=true
           t --set networkPolicy.enabled=true --set keycloak.allowHttpPrivateNetwork=true --set networkPolicy.httpKeycloakEgress=false
           t --set authMode=oidc --set oidc.issuerURL=https://kc/realms/x --set oidc.clientID=vinaire             --set oidc.redirectURL=https://vinaire/api/v1/auth/oidc/callback --set oidc.existingSecret=vinaire-oidc
@@ -480,7 +486,7 @@ jobs:
     needs: guard
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && needs.guard.result == 'success')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -504,9 +510,21 @@ jobs:
       - name: Run the drill
         run: IMAGE_REPO=vinaire IMAGE_TAG=redischaos bash scripts/chaos-redis.sh
 
-      - name: Delete k3d cluster
+      # Roadmap Phase 141: charts/vinaire/examples/values-ha.yaml on a server and two agents — three replicas on three nodes,
+      # NetworkPolicy enforced, a node drained, the Redis primary taken away with Sentinel.
+      - name: A three-node cluster for the HA profile
+        run: |
+          k3d cluster delete vinaire-redis
+          k3d cluster create vinaire-ha --agents 2 --no-lb --wait --timeout 240s
+          k3d image import vinaire:redischaos -c vinaire-ha
+          .github/scripts/wait-for-cluster.sh
+
+      - name: Install the HA profile and drill it
+        run: CONTEXT=k3d-vinaire-ha IMAGE_REPO=vinaire IMAGE_TAG=redischaos bash scripts/ha-profile-drill.sh
+
+      - name: Delete the clusters
         if: always()
-        run: k3d cluster delete vinaire-redis
+        run: k3d cluster delete vinaire-redis vinaire-ha
 
   # Roadmap Phase 113: the renewal of a Keycloak session with TWO REAL Vinaire pods and a REAL Keycloak while one pod is cut
   # off from the API (scripts/chaos-keycloak.sh): a person signs in through Keycloak (curl walks the form), the credential
@@ -560,7 +578,7 @@ jobs:
     needs: guard
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && needs.guard.result == 'success')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -568,6 +586,9 @@ jobs:
 
       - name: Install k3d and Helm
         run: .github/scripts/install-tools.sh k3d helm
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
 
       - name: Create a cluster
         run: k3d cluster create vinaire-upgrade --agents 0 --no-lb --wait --timeout 180s
@@ -602,9 +623,21 @@ jobs:
             fi
           done
 
-      - name: Delete the cluster
+      # Roadmap Phase 141: the above creates objects only. This runs the three latest releases for real (their images), with
+      # signed-in sessions, a managed cluster and group rules, upgrades each to this checkout and rolls it back.
+      - name: Build the image from this checkout and add a managed cluster
+        run: |
+          docker build -t vinaire:upgrade .
+          k3d image import vinaire:upgrade -c vinaire-upgrade
+          k3d cluster create vinaire-upgrade-remote --agents 0 --no-lb --wait --timeout 180s --network k3d-vinaire-upgrade
+          kubectl --context k3d-vinaire-upgrade-remote wait --for=condition=Ready nodes --all --timeout=120s
+
+      - name: Upgrade and roll back the three latest releases with their data
+        run: CLUSTER=vinaire-upgrade REMOTE_CLUSTER=vinaire-upgrade-remote REQUIRE_REMOTE=true IMAGE_REPO=vinaire IMAGE_TAG=upgrade bash scripts/upgrade-drill.sh
+
+      - name: Delete the clusters
         if: always()
-        run: k3d cluster delete vinaire-upgrade
+        run: k3d cluster delete vinaire-upgrade vinaire-upgrade-remote
 
   # Roadmap Phase 127: a person in Keycloak groups gets bindings from the rules at sign-in and loses them when they leave the group (scripts/e2e-keycloak-groups.sh); Vinaire's own identity cannot bind anything but the chart's reader/viewer. About 5 minutes; PR-only.
   keycloak-groups:

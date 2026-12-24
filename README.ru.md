@@ -144,6 +144,9 @@ docker run -p 8080:8080 --env AUTH_MODE=disabled vinaire
 
 ## Установка (Helm)
 
+Ставите для других? Весь путь на одной странице (установка, вход, права, HA, резервные копии, обновление):
+[docs/admin-guide.ru.md](./docs/admin-guide.ru.md).
+
 Для установки на настоящий кластер, а не сборки из исходников. Helm-чарт в
 [`/charts/vinaire`](./charts/vinaire) упаковывает тот же единый образ и создаёт **всё, что
 нужно Vinaire** — Deployment, Service, собственный ServiceAccount и его RBAC. Писать вручную
@@ -469,6 +472,8 @@ trustedProxies:
 
 В Secret помещается около 200 сеансов. Для большего числа людей `sessions.store: redis` хранит сеансы — по-прежнему запечатанными — в
 вашем Redis (`sessions.redis.addr`, пароль из Secret, TLS по умолчанию): см. [docs/session-store.ru.md](./docs/session-store.ru.md).
+Весь профиль — три реплики на разных нодах, Sentinel, NetworkPolicy, метрики и алерты — в
+[`charts/vinaire/examples/values-ha.yaml`](./charts/vinaire/examples/values-ha.yaml); как обновляться и откатываться — в [runbook](./docs/runbook.ru.md#обновление-и-откат).
 
 Реплика, которая не достаёт до API Kubernetes, продолжает принимать сеансы, которые видела в последний раз, поэтому
 отозванный в это время на другой реплике сеанс принимается там, пока API не вернётся. Где отзыв должен держаться и во

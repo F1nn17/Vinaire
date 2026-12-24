@@ -135,6 +135,15 @@ func (r *Registry) NewCounterVec(name, help string, labels ...string) *CounterVe
 	return &CounterVec{r.register(&family{name: name, help: help, kind: kindCounter, labels: labels})}
 }
 
+// Add adds v (v >= 0) to the counter for the label values; Add(0, ...) only creates the series.
+func (c *CounterVec) Add(v float64, values ...string) {
+	s := c.f.get(values)
+	if v > 0 {
+		s.val += v
+	}
+	c.f.mu.Unlock()
+}
+
 // Inc adds one to the counter for the label values.
 func (c *CounterVec) Inc(values ...string) {
 	s := c.f.get(values)

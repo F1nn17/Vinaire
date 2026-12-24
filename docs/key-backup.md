@@ -36,6 +36,25 @@ These statements are tests (`backend/internal/clusters/restore_drill_test.go`), 
 2. Restore the data Secret (`kubectl apply -f` the saved YAML after removing `resourceVersion`/`uid`) or the data directory.
 3. Start Vinaire; `GET /readyz` is 200 and the Settings page lists the clusters. If the log says the store cannot be opened, the key is not the one that sealed the data.
 
+## Losing the whole cluster
+
+A new cluster gets the same Vinaire back from the two Secrets, restored **before** the chart is installed:
+
+1. Keep a copy of `vinaire-clusters` (data) and of `vinaire-clusters-key` (or `CLUSTER_STORE_KEY`) somewhere else, without `resourceVersion`,
+   `uid` and `ownerReferences`.
+2. In the new cluster: create the namespace, `kubectl apply -f` both, then `helm install` with your values.
+3. Sign in (sessions are not restored; sign-in settings and the clusters are). Clusters and GitOps sources come back with their credentials —
+   except a source that applies to the **lost** cluster: its ServiceAccount token belonged to that cluster, so add the source again with a new one.
+   Your Keycloak configuration is read from the restored data; if the new cluster has no users' namespace yet, the chart creates it, and
+   RoleBindings you made for people in the old cluster have to be made again.
+
+`scripts/recovery-drill.sh` does exactly this weekly in CI (the workflow `Recovery drill`): a cluster with Vinaire and a second cluster it manages
+with a GitOps source; the first is deleted, a new one is created, the two Secrets restored, the chart installed; it then signs in, lists the
+clusters and waits until a commit made while Vinaire was down is applied to the managed cluster. The job's summary has the time of each step.
+Measured in CI on 2026-12-24 (seconds since the cluster was deleted, the image already built): new cluster 20, chart ready with the restored Secrets 29,
+signed in and clusters listed 30, the missed commit applied 30. It is the floor of a tiny k3d setup, not of your cluster: noticing the loss, fetching
+the backup and building machines are not in it.
+
 ## Rotating the key
 
 `CLUSTER_STORE_KEY` takes a list (`new,old`): the first seals, the rest only open; a read re-seals old data. Remove the old one after every replica has re-sealed
@@ -43,5 +62,5 @@ These statements are tests (`backend/internal/clusters/restore_drill_test.go`), 
 
 ## Not verified
 
-The in-cluster Secret path is covered by the unit tests with a fake clientset, not by a drill on a real cluster, and a Vault/OpenBao outage during a restore is
-simulated, not run. Do a restore into a scratch namespace once, before you need it.
+A Vault/OpenBao outage during a restore is simulated, not run, and the drill runs on single-node k3d clusters. Do a restore into a scratch namespace once,
+before you need it.

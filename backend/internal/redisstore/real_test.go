@@ -90,3 +90,30 @@ func TestRealRedisLeaseAndReplace(t *testing.T) {
 		t.Fatal("a removed session came back")
 	}
 }
+
+// The failed-login script on a real Redis (miniredis only imitates Lua).
+func TestRealRedisCountsFailedLogins(t *testing.T) {
+	b := realBackend(t)
+	ctx := context.Background()
+	name := "count-test"
+	_ = b.ForgetFailures(ctx, name)
+	_ = b.c.Del(ctx, b.blockKey(name)).Err()
+	var d time.Duration
+	for i := 0; i < 5; i++ {
+		var err error
+		if d, err = b.CountFailure(ctx, name, 5, time.Minute, 2*time.Second, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		if i < 4 && d != 0 {
+			t.Fatalf("blocked after %d failures", i+1)
+		}
+	}
+	if d != 2*time.Second {
+		t.Fatalf("block %v", d)
+	}
+	left, err := b.CountFailure(ctx, name, 5, time.Minute, 2*time.Second, time.Minute)
+	if err != nil || left <= 0 || left > 2*time.Second {
+		t.Fatalf("while blocked: %v %v", left, err)
+	}
+	_ = b.c.Del(ctx, b.blockKey(name), b.blocksKey(name)).Err()
+}

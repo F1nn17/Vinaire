@@ -31,10 +31,16 @@ import (
 
 // Options is the operator's configuration of the Redis (environment variables, see internal/config).
 type Options struct {
-	Addr     string // host:port
-	Username string
-	Password Secret
-	DB       int
+	Addr string // host:port; empty when the address comes from Sentinel
+	// SentinelAddrs and SentinelMaster (Roadmap Phase 141): the Sentinels to ask where the primary is, and the name they know it
+	// by. Set instead of Addr. The Sentinels come from the operator like Addr does; the primary they name is spoken to with the
+	// same TLS verification and password, and the client follows a failover by itself.
+	SentinelAddrs    []string
+	SentinelMaster   string
+	SentinelPassword Secret
+	Username         string
+	Password         Secret
+	DB               int
 	// TLS: on unless AllowInsecure. CAFile is an extra PEM bundle to trust (a private CA); ServerName overrides the name the
 	// certificate is checked against (when Addr is an IP or an in-cluster alias).
 	AllowInsecure bool
@@ -63,6 +69,8 @@ const (
 	bytesPerSession = 16 << 10
 
 	txAttempts = 10
+	// maxSentinels bounds the list the operator may give.
+	maxSentinels = 16
 )
 
 var (
@@ -73,12 +81,28 @@ var (
 
 // Validate checks every field that reaches the connection or a key, and fills the defaults.
 func (o *Options) Validate() error {
-	if !addrPattern.MatchString(o.Addr) {
-		return errors.New("REDIS_ADDR must be host:port")
-	}
-	_, port, _ := net.SplitHostPort(o.Addr)
-	if p, err := strconv.Atoi(port); err != nil || p < 1 || p > 65535 {
-		return errors.New("REDIS_ADDR has an invalid port")
+	if len(o.SentinelAddrs) > 0 {
+		if o.Addr != "" {
+			return errors.New("set REDIS_ADDR or REDIS_SENTINEL_ADDRS, not both")
+		}
+		if len(o.SentinelAddrs) > maxSentinels {
+			return fmt.Errorf("REDIS_SENTINEL_ADDRS takes at most %d addresses", maxSentinels)
+		}
+		for _, a := range o.SentinelAddrs {
+			if err := validAddr("REDIS_SENTINEL_ADDRS", a); err != nil {
+				return err
+			}
+		}
+		if o.SentinelMaster == "" || !prefixPattern.MatchString(o.SentinelMaster) {
+			return errors.New("REDIS_SENTINEL_MASTER must be the name the Sentinels know the primary by")
+		}
+	} else {
+		if o.SentinelMaster != "" || o.SentinelPassword != "" {
+			return errors.New("REDIS_SENTINEL_MASTER / REDIS_SENTINEL_PASSWORD need REDIS_SENTINEL_ADDRS")
+		}
+		if err := validAddr("REDIS_ADDR", o.Addr); err != nil {
+			return err
+		}
 	}
 	if !namePattern.MatchString(o.Username) {
 		return errors.New("REDIS_USERNAME has characters that are not allowed")
@@ -103,6 +127,17 @@ func (o *Options) Validate() error {
 	}
 	if o.AllowInsecure && (o.CAFile != "" || o.ServerName != "") {
 		return errors.New("REDIS_TLS_CA_FILE / REDIS_TLS_SERVER_NAME make no sense with REDIS_ALLOW_INSECURE=true")
+	}
+	return nil
+}
+
+func validAddr(name, addr string) error {
+	if !addrPattern.MatchString(addr) {
+		return errors.New(name + " must be host:port")
+	}
+	_, port, _ := net.SplitHostPort(addr)
+	if p, err := strconv.Atoi(port); err != nil || p < 1 || p > 65535 {
+		return errors.New(name + " has an invalid port")
 	}
 	return nil
 }
@@ -261,36 +296,95 @@ func (b *Backend) TryReplace(ctx context.Context, key string, sealed []byte, max
 	return false, false, nil
 }
 
+// countFailureScript: KEYS = count, block, blocks; ARGV = limit, window ms, base ms, max ms. It returns for how many more
+// milliseconds the name is blocked (0: not blocked). Every key expires by itself.
+var countFailureScript = redis.NewScript(`
+local left = redis.call('PTTL', KEYS[2])
+if left > 0 then return left end
+local n = redis.call('INCR', KEYS[1])
+if n == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[2]) end
+if n < tonumber(ARGV[1]) then return 0 end
+local b = redis.call('INCR', KEYS[3])
+redis.call('PEXPIRE', KEYS[3], tonumber(ARGV[2]) + tonumber(ARGV[4]))
+local d = tonumber(ARGV[3]) * 2 ^ math.min(b - 1, 20)
+if d > tonumber(ARGV[4]) then d = tonumber(ARGV[4]) end
+redis.call('SET', KEYS[2], 1, 'PX', d)
+redis.call('DEL', KEYS[1])
+return d
+`)
+
+// The keys of the failed-login counts are beside the sessions' hash, not in it: they expire one by one, and a replica never
+// reads them with the sessions.
+func (b *Backend) failKey(name string) string   { return b.hash + ":fail:" + name }
+func (b *Backend) blockKey(name string) string  { return b.hash + ":block:" + name }
+func (b *Backend) blocksKey(name string) string { return b.hash + ":blocks:" + name }
+
+// CountFailure is authn.CounterKV.
+func (b *Backend) CountFailure(ctx context.Context, name string, limit int, window, base, max time.Duration) (time.Duration, error) {
+	ms, err := countFailureScript.Run(ctx, b.c, []string{b.failKey(name), b.blockKey(name), b.blocksKey(name)},
+		limit, window.Milliseconds(), base.Milliseconds(), max.Milliseconds()).Int64()
+	if err != nil {
+		return 0, fmt.Errorf("redis: count failed login: %w", err)
+	}
+	return time.Duration(ms) * time.Millisecond, nil
+}
+
+// ForgetFailures is authn.CounterKV.
+func (b *Backend) ForgetFailures(ctx context.Context, names ...string) error {
+	keys := make([]string, 0, 2*len(names))
+	for _, n := range names {
+		keys = append(keys, b.failKey(n), b.blocksKey(n))
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	if err := b.c.Del(ctx, keys...).Err(); err != nil {
+		return fmt.Errorf("redis: forget failed logins: %w", err)
+	}
+	return nil
+}
+
 // Connect validates the options, connects and pings: a Redis that can't be reached or authenticated against is an error
 // at start-up, never a silent fall back to another store.
 func Connect(ctx context.Context, o Options) (*Backend, error) {
 	if err := o.Validate(); err != nil {
 		return nil, err
 	}
-	ro := &redis.Options{
-		Addr: o.Addr, Username: o.Username, Password: string(o.Password), DB: o.DB,
-		DialTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second,
-		MaxRetries: 2,
-	}
+	var tc *tls.Config
 	if !o.AllowInsecure {
-		tc, err := tlsConfig(o)
-		if err != nil {
+		var err error
+		if tc, err = tlsConfig(o); err != nil {
 			return nil, err
 		}
-		ro.TLSConfig = tc
 	}
-	b := New(redis.NewClient(ro), o.KeyPrefix, o.MaxSessions)
+	b := New(newClient(o, tc), o.KeyPrefix, o.MaxSessions)
 	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := b.c.Ping(pctx).Err(); err != nil {
 		_ = b.Close()
-		return nil, fmt.Errorf("redis: %w", scrub(err, o.Password))
+		return nil, fmt.Errorf("redis: %w", scrub(scrub(err, o.Password), o.SentinelPassword))
 	}
 	if err := b.ensureCounters(pctx); err != nil {
 		_ = b.Close()
 		return nil, fmt.Errorf("redis: %w", scrub(err, o.Password))
 	}
 	return b, nil
+}
+
+// newClient is one Redis, or the primary the Sentinels name (followed on every failover). tc is nil only with AllowInsecure.
+func newClient(o Options, tc *tls.Config) *redis.Client {
+	const timeout = 5 * time.Second
+	if len(o.SentinelAddrs) > 0 {
+		return redis.NewFailoverClient(&redis.FailoverOptions{
+			MasterName: o.SentinelMaster, SentinelAddrs: o.SentinelAddrs, SentinelPassword: string(o.SentinelPassword),
+			Username: o.Username, Password: string(o.Password), DB: o.DB, TLSConfig: tc,
+			DialTimeout: timeout, ReadTimeout: timeout, WriteTimeout: timeout, MaxRetries: 2,
+		})
+	}
+	return redis.NewClient(&redis.Options{
+		Addr: o.Addr, Username: o.Username, Password: string(o.Password), DB: o.DB, TLSConfig: tc,
+		DialTimeout: timeout, ReadTimeout: timeout, WriteTimeout: timeout, MaxRetries: 2,
+	})
 }
 
 // New wraps a client (tests use it with a fake server).
@@ -371,6 +465,7 @@ func (b *Backend) Snapshot(ctx context.Context) (map[string][]byte, error) {
 		ver, err = b.c.Get(ctx, b.verKey()).Result()
 	}
 	if err != nil {
+		b.forget()
 		return nil, fmt.Errorf("redis: read sessions: %w", err)
 	}
 	b.mu.Lock()
@@ -387,6 +482,7 @@ func (b *Backend) Snapshot(ctx context.Context) (map[string][]byte, error) {
 		allCmd = p.HGetAll(ctx, b.hash)
 		return nil
 	}); err != nil {
+		b.forget()
 		return nil, fmt.Errorf("redis: read sessions: %w", err)
 	}
 	all := toMap(allCmd.Val())
@@ -394,6 +490,14 @@ func (b *Backend) Snapshot(ctx context.Context) (map[string][]byte, error) {
 	b.cacheVer, b.cache = verCmd.Val(), all
 	b.mu.Unlock()
 	return copyMap(all), nil
+}
+
+// forget drops the cached hash after a failed read (Roadmap Phase 141): the Redis that answers next may be another one (a
+// failover, a restart without its data) whose version counter has reached the same number with other content.
+func (b *Backend) forget() {
+	b.mu.Lock()
+	b.cache, b.cacheVer = nil, ""
+	b.mu.Unlock()
 }
 
 func copyMap(m map[string][]byte) map[string][]byte {
