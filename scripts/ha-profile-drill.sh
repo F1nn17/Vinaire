@@ -9,14 +9,17 @@
 #   4. a login on one replica works on the others;
 #   5. a node is drained: sessions keep working and the replica comes back;
 #   6. the Redis primary goes away: Sentinel promotes the replica, the same session works, new logins work (the time is printed),
-#      and the old primary rejoins as a replica.
+#      and the old primary rejoins as a replica; a session signed out just before stays dead;
+#   7. the primary stays up but loses the Sentinels (an iptables rule on the k3d node): the replica is promoted, no Vinaire replica
+#      stays on the old primary, sign-in and sign-out work (Roadmap Phase 146);
+#   8. the cut heals: the old primary rejoins as a replica.
 #
 # Run it only against a disposable k3d cluster with two agents (it installs stub CRDs and drains a node).
 #
 #   k3d cluster create vinaire-ha --agents 2 --no-lb && k3d image import vinaire:ha -c vinaire-ha
 #   CONTEXT=k3d-vinaire-ha IMAGE_REPO=vinaire IMAGE_TAG=ha scripts/ha-profile-drill.sh
 #
-# Needs: kubectl, helm, curl, openssl, jq.
+# Needs: kubectl, helm, curl, openssl, jq, docker (step 7).
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=drill-lib.sh
@@ -236,7 +239,12 @@ mapfile -t PODS < <(pods | awk '{print $1}')
 pf "$CTX" $NS "pod/${PODS[0]}" $P1 8080 || exit 1
 pf "$CTX" $NS "pod/${PODS[1]}" $P2 8080 || exit 1
 check "the session works before the failover" 200 "$(me $P1 "$C")"
+# Roadmap Phase 146: a session ended just before the primary is taken away must stay ended (how often it does not when the replica
+# lags is measured by internal/redisstore TestDrillRevokeThenFailover)
+OUT=$(login $P1 "$TOKEN"); [ -n "$OUT" ] || die "login failed"
 sleep 3   # let the replica catch up
+check "a second session, about to be ended" 200 "$(wait_status 200 15 me $P2 "$OUT")"
+check "it is signed out" 200 "$(status_of $P1 "$OUT" POST /api/v1/auth/logout)"
 start=$SECONDS
 k -n $RNS scale deploy/redis-0 --replicas=0 > /dev/null
 check "Sentinel promotes redis-1" "redis-1.$RNS.svc" "$(wait_status "redis-1.$RNS.svc" 90 primary)"
@@ -245,11 +253,69 @@ check "a new login works after the failover" yes "$(wait_status yes 90 new_login
 echo "   sign-in was back $((SECONDS-start))s after the primary was taken away"
 check "the old session still works (it was replicated)" 200 "$(wait_status 200 30 me $P1 "$C")"
 check "…on the other replica too" 200 "$(wait_status 200 30 me $P2 "$C")"
+check "the signed-out session stays dead on the promoted primary" 401 "$(me $P2 "$OUT")"
 k -n $RNS scale deploy/redis-0 --replicas=1 > /dev/null
 k -n $RNS rollout status deploy/redis-0 --timeout=120s > /dev/null || bad "redis-0 did not come back"
 role() { rcli deploy/redis-0 "info replication" | sed -n 's/^role://p'; }
 check "the returning redis-0 is a replica" slave "$(wait_status slave 60 role)"
 check "the session still works" 200 "$(me $P1 "$C")"
+
+say "7. the primary stays up but is cut off from the Sentinels (Roadmap Phase 146)"
+# Now redis-1 is the primary and redis-0 its replica. Nothing between Vinaire and redis-1, or between the two Redis, is touched:
+# only the Sentinels stop hearing redis-1, promote redis-0 and tell their clients. A replica of Vinaire that stayed on redis-1
+# would keep reading and writing a primary that is about to be thrown away.
+stop_forwards
+mapfile -t PODS < <(pods | awk '{print $1}')
+pf "$CTX" $NS "pod/${PODS[0]}" $P1 8080 || exit 1
+pf "$CTX" $NS "pod/${PODS[1]}" $P2 8080 || exit 1
+pf "$CTX" $NS "pod/${PODS[2]}" $P3 8080 || exit 1
+online() { rcli deploy/redis-1 "info replication" | grep -c 'state=online'; }
+check "the primary has its replica back" 1 "$(wait_status 1 60 online)"
+sleep 35   # Sentinel does not start another failover of the same name within twice failover-timeout
+BEFORE=$(login $P1 "$TOKEN"); [ -n "$BEFORE" ] || die "login failed"
+vinaire_ips=$(k -n $NS get pods -l app.kubernetes.io/instance=$REL --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.status.podIP}{"\n"}{end}')
+on_redis() { # on_redis <deploy> - connections of Vinaire's pods to that Redis
+  rcli "deploy/$1" "client list" | grep -c -F "$(printf '%s\n' $vinaire_ips | sed 's/.*/addr=&:/')"
+}
+NODE=$(k -n $RNS get pod -l app=redis,instance=1 -o jsonpath='{.items[0].spec.nodeName}')
+OLD_IP=$(k -n $RNS get pod -l app=redis,instance=1 -o jsonpath='{.items[0].status.podIP}')
+OLD_VIP=$(k -n $RNS get service redis-1 -o jsonpath='{.spec.clusterIP}')
+SENTINEL_IPS=$(k -n $RNS get pods -l app=sentinel -o jsonpath='{range .items[*]}{.status.podIP}{" "}{end}')
+[ "$(on_redis redis-1)" -gt 0 ] && ok "Vinaire is connected to redis-1" || bad "no connection of Vinaire to redis-1 is visible"
+IPT=$(docker exec "$NODE" sh -c 'for c in iptables iptables-legacy iptables-nft; do command -v $c > /dev/null 2>&1 && echo $c; done')
+rules() { # rules <-I|-D>
+  local c s
+  for c in $IPT; do for s in $SENTINEL_IPS; do
+    docker exec "$NODE" $c -t raw "$1" PREROUTING -s "$s" -d "$OLD_IP" -j DROP > /dev/null 2>&1
+    docker exec "$NODE" $c -t raw "$1" PREROUTING -s "$s" -d "$OLD_VIP" -j DROP > /dev/null 2>&1
+    docker exec "$NODE" $c -t raw "$1" PREROUTING -s "$OLD_IP" -d "$s" -j DROP > /dev/null 2>&1
+  done; done
+}
+trap 'rules -D; stop_forwards; rm -rf "$TMP"' EXIT
+rules -I
+start=$SECONDS
+check "Sentinel promotes redis-0 although redis-1 is alive" "redis-0.$RNS.svc" "$(wait_status "redis-0.$RNS.svc" 90 primary)"
+echo "   promoted $((SECONDS-start))s after the cut"
+role1() { rcli deploy/redis-1 "info replication" | sed -n 's/^role://p'; }
+check "redis-1 is still running and still believes it is the primary" master "$(role1)"
+check "no replica of Vinaire stays connected to redis-1" 0 "$(wait_status 0 60 on_redis redis-1)"
+echo "   Vinaire had left redis-1 $((SECONDS-start))s after the cut"
+moved() { [ "$(on_redis redis-0)" -gt 0 ] && echo yes || echo no; }
+check "Vinaire is connected to redis-0" yes "$(wait_status yes 30 moved)"
+old_ver=$(rcli deploy/redis-1 "get vinaire:sessions:ver")
+new_session() { AFTER=$(login $P1 "$TOKEN"); [ -n "$AFTER" ]; }
+new_session && ok "a new login works after the failover" || bad "no new login after the failover"
+for p in $P1 $P2 $P3; do check "that session on port $p" 200 "$(wait_status 200 15 me $p "$AFTER")"; done
+check "the session from before the cut still works" 200 "$(me $P2 "$BEFORE")"
+check "signing out on another replica works" 200 "$(status_of $P2 "$AFTER" POST /api/v1/auth/logout)"
+for p in $P1 $P2 $P3; do check "the signed-out session is dead on port $p" 401 "$(wait_status 401 15 me $p "$AFTER")"; done
+check "nothing was written to the old primary after the switch" "$old_ver" "$(rcli deploy/redis-1 "get vinaire:sessions:ver")"
+
+say "8. the cut heals"
+rules -D
+check "redis-1 becomes a replica" slave "$(wait_status slave 90 role1)"
+check "the session from before the cut still works" 200 "$(me $P1 "$BEFORE")"
+check "the signed-out session stays dead" 401 "$(me $P3 "$AFTER")"
 
 if [ "$fails" -gt 0 ]; then
   for p in $(pods | awk '{print $1}'); do printf '\n---- %s\n' "$p"; k -n $NS logs "$p" --tail=40 2>&1 | cut -c1-300; done

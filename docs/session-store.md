@@ -82,11 +82,41 @@ resolve-hostnames yes`, `sentinel announce-hostnames yes`), or give one name to 
 **What a failover can lose.** Redis replication is asynchronous: a write the old primary had accepted and not yet sent to the
 replica is gone. A lost login means signing in again. A lost **revocation or logout means that session works again** until it
 expires — after a failover that you care about, end the sessions again (Settings → Sign-in) or disable the person at the provider.
-`min-replicas-to-write 1` and `min-replicas-max-lag` on the Redis narrow the window (at the price of refusing writes while no replica
-is there). `scripts/ha-profile-drill.sh` runs this with a primary, a replica and three Sentinels: the primary is taken away, the
+`min-replicas-to-write 1` and `min-replicas-max-lag` on the Redis narrow the window; they do not close it (below). `scripts/ha-profile-drill.sh` runs this with a primary, a replica and three Sentinels: the primary is taken away, the
 same session keeps working and new sign-ins work again (the time is printed by the CI job).
 
-[`examples/values-ha.yaml`](../charts/vinaire/examples/values-ha.yaml) is the whole profile with Sentinel.
+### How often a revocation is lost, measured
+
+A session is revoked and the primary is killed with SIGKILL right after the acknowledgement; the replica is promoted and asked for
+the session. 20 trials per row, two Redis 7.4 containers on a CI runner, `min-replicas-max-lag 3` (`TestDrillRevokeThenFailover`,
+job `ha-redis`, 2026-12-24):
+
+| When the revoke was made | `min-replicas-to-write 0` | `min-replicas-to-write 1` |
+|---|---|---|
+| replica healthy, on the same host | lost 0 of 20 | lost 0 of 20 |
+| replica 500 ms behind | lost 20 of 20 | lost 20 of 20 |
+| link to the replica cut 0.5 s before | lost 20 of 20 | lost 20 of 20 |
+| link to the replica cut 6 s before (past max-lag) | lost 20 of 20 | refused 20 of 20 (the administrator is told), none lost |
+
+So a healthy replica rarely loses anything, and a replica that lags when the primary dies loses it every time. The setting bounds the
+loss to the writes of the last `min-replicas-max-lag` seconds (Redis' default is 10); inside that window it changes nothing.
+
+**Its price.** With no replica answering, `min-replicas-to-write 1` makes Redis refuse every write: new sign-ins, revocations and
+sign-outs fail (measured: login and revoke refused; with `0` both are accepted), while sessions already signed in keep being read.
+Renewals of Keycloak sign-ins are writes too, so they stop (follows from the rule; not measured). With **one** replica, the node
+Sentinel promotes has no replica until the old primary returns: the setting then stops sign-in after exactly the failover it is meant
+to survive.
+
+**Recommendation.** With a primary and **two** replicas: `min-replicas-to-write 1`, `min-replicas-max-lag` 10 or less. With a primary
+and one replica: leave it at `0` if signing in must survive the loss of a node, and after a failover end the sessions again; set it
+to `1` only if a returning revoked session is worse than no sign-in until the second node is back.
+
+The same drill, on a cluster with Sentinel (`scripts/ha-profile-drill.sh`), also cuts a live primary off from the Sentinels only:
+the replica was promoted 6 s later, all three Vinaire replicas had left the old primary by then, nothing was written to it
+afterwards, and sign-in and sign-out worked on each replica.
+
+[`examples/values-ha.yaml`](../charts/vinaire/examples/values-ha.yaml) is the whole profile with Sentinel. Why it sets
+`sessions.staleLimit: 5m`: [ADR](./adr/session-stale-limit.md).
 
 ## What it costs, and the limits
 
@@ -111,7 +141,8 @@ same session keeps working and new sign-ins work again (the time is printed by t
 
 Drill: `scripts/chaos-redis.sh` installs a TLS-only, password-protected Redis and two replicas into a scratch namespace and checks
 the properties above (login on one pod, accepted by the other; nothing readable in Redis; more sessions than a Secret holds; a pod
-deleted; Redis gone and back; a logout honoured by the other pod).
+deleted; Redis gone and back; a logout honoured by the other pod; wrong tokens guessed by turns on the two pods blocked on the count
+of both — the first guess on the other pod right after the block may still be evaluated, until that pod has read it).
 
 ## Limits and counters: shared or per replica
 

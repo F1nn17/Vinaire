@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`--without-evidence` for older releases); a `Release rehearsal` workflow that signs and verifies evidence without publishing;
   `docs/ci-status.md` lists the open code scanning alerts with the decision on each.
 - **Security:** development and build dependencies updated for published advisories (`cross-spawn`, `semver`, `zod`, `shell-quote`).
+- **Resilience drills in CI** (Roadmap Phase 146): a revoked session against a Redis failover (how often it comes back, with and without
+  `min-replicas-to-write`), a live Redis primary cut off from Sentinel, token guessing spread over two pods, recovery with the store
+  key in Vault/OpenBao Transit, and how old the pod list can be after a silent cut of the API server connection. Figures and a
+  recommendation for `min-replicas-to-write` in docs/session-store.md and `values-ha.yaml`; the recovery steps with Vault in
+  docs/key-backup.md (the new cluster has to be named in Vault's Kubernetes auth before the install); `docs/adr/session-stale-limit.md`.
 - **Load-test bench** (Roadmap Phase 140): `scripts/perf/` (fake nodes and pods with KWOK, scenarios, replicas and session stores),
   `vinaire-loadtest` signs each virtual user in with its own token, holds WebSockets and compares two sets of reports; a nightly
   `Performance` workflow fails when the code is more than 20 % worse than the baseline commit. See docs/performance.md.
