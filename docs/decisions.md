@@ -183,14 +183,14 @@ generator, 200 namespaces, 1000 and 5000 fake pods.
   memory, so memory grows with the sum of all clusters' objects.
 - **Sessions:** 200 with `sessions.store: secret` (a Kubernetes Secret's size), 5000 by default with Redis.
 - **What gives out first:** **CPU**, spent decoding whole pod lists from the API server and collecting that garbage; then
-  **memory** — the measured peak was 430–770 MiB at 1000 pods and 1.8–2.3 GiB at 5000, **above the chart's default limit of 512Mi**. Give a replica
-  `resources.limits.memory: 1Gi` or more for tens of people on a cluster of this size.
+  **memory** — the measured peak was 430–770 MiB at 1000 pods and 1.8–2.3 GiB at 5000, above the old default limit of 512Mi.
+  The chart's default is **1Gi** since the owner's decision of 2026-12-24; give a replica more for a cluster near 5000 pods.
 - **More replicas** need a balancer that spreads people. The Service asks for client-IP affinity when `replicaCount > 1`, so behind
   anything that hides the clients' addresses (a NAT, some load balancers) everyone lands on one replica. An ingress controller that
   talks to the pods directly is not affected.
 
-**Open (the owner decides).** (1) Raise the chart's default memory limit? (2) Serve the pod-based lists from the shared informers,
-filtered by each person's rights — the one large gain left, and a change of "every read is made as the caller".
+**Decided by the owner on 2026-12-24.** The chart's default memory limit is 1Gi. Pod-based lists are to be served from the
+shared informers within the person's own rights (a separate change).
 
 ## Working with agents
 

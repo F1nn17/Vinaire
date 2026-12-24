@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Performance` workflow fails when the code is more than 20 % worse than the baseline commit. See docs/performance.md.
 
 ### Changed
+- **The chart's default memory limit is 1Gi** (was 512Mi, below the measured peak at 1000 pods). Requests are unchanged.
+  `helm upgrade --reuse-values` keeps your old value: set `resources.limits.memory` yourself. Clusters near 5000 pods need more.
 - **Faster under load** (Roadmap Phase 140): search asks for object names only and keeps them for 10 s per identity (a right taken
   away may still show in search for that long); Overview capacity and the Nodes page make one call for all nodes instead of one per
   node; live updates check a cluster-wide right once instead of once per namespace.
