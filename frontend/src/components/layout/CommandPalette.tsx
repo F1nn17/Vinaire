@@ -15,6 +15,7 @@ import {
   ServerIcon,
   StorageIcon,
 } from "@/components/icons";
+import { Dialog } from "@/components/ui/Dialog";
 
 function kindIcon(kind: string) {
   switch (kind) {
@@ -84,7 +85,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div
+    <Dialog
+      label="Search"
+      onClose={onClose}
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 p-4 pt-[15vh]"
       onClick={onClose}
     >
@@ -153,6 +156,6 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
           )}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

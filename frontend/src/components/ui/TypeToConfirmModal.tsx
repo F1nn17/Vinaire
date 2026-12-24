@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Dialog } from "@/components/ui/Dialog";
 
 // Confirmation for irreversible, cascading actions (Roadmap Phase 27's
 // namespace delete): the confirm button stays disabled until the exact name is
@@ -30,9 +31,14 @@ export function TypeToConfirmModal({
   const matches = typed === expected;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={busy ? undefined : onCancel}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="w-full max-w-md rounded-xl border border-border bg-surface p-5">
-        <div className="text-sm font-semibold">{title}</div>
+        <div data-dialog-title className="text-sm font-semibold">
+          {title}
+        </div>
         <div className="mt-2 text-sm text-text-muted">{message}</div>
         <label className="mt-4 flex flex-col gap-1.5 text-xs text-text-muted">
           Type <span className="font-mono text-text">{expected}</span> to
@@ -71,6 +77,6 @@ export function TypeToConfirmModal({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

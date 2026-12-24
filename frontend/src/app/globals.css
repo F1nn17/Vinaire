@@ -90,13 +90,9 @@ a {
   text-decoration: none;
 }
 
+/* no `font: inherit` here: an unlayered rule beats every utility class (Tailwind's base already inherits) */
 button {
-  font: inherit;
   cursor: pointer;
-}
-
-input {
-  font: inherit;
 }
 
 input::placeholder {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isPasteShortcut } from "./terminalKeys.ts";
+import { isLeaveShortcut, isPasteShortcut } from "./terminalKeys.ts";
 
 const key = (
   code: string,
@@ -19,4 +19,13 @@ test("everything else stays with the shell", () => {
     isPasteShortcut(key("KeyV", { ctrlKey: true, altKey: true })),
     false,
   );
+});
+
+test("Ctrl+M leaves the terminal, Tab and Enter stay with the shell", () => {
+  const press = (code: string, ctrlKey: boolean) =>
+    isLeaveShortcut({ ...key(code, { ctrlKey }), shiftKey: false });
+  assert.equal(press("KeyM", true), true);
+  assert.equal(press("KeyM", false), false);
+  assert.equal(press("Tab", false), false);
+  assert.equal(press("Enter", false), false);
 });

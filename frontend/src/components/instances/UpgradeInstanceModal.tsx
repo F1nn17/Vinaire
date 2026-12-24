@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api/http";
 import { getImageTags, type ImageTag } from "@/lib/api/imageTags";
 import { createBackup, type BackupItem } from "@/lib/api/backups";
 import { upgradeInstance, type Instance } from "@/lib/api/instances";
+import { Dialog } from "@/components/ui/Dialog";
 
 const field =
   "rounded-lg border border-border bg-surface-2 px-3 py-1.75 font-mono text-xs outline-none";
@@ -102,9 +103,12 @@ export function UpgradeInstanceModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={busy ? undefined : onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl border border-border bg-surface p-5">
-        <div className="text-sm font-semibold">
+        <div data-dialog-title className="text-sm font-semibold">
           Change the version of {instance.name}
         </div>
         <div className="mt-2 text-xs text-text-muted">
@@ -212,6 +216,6 @@ export function UpgradeInstanceModal({
           </div>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

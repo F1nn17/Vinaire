@@ -8,6 +8,7 @@ import { DiscoveredPanel } from "./wizard/DiscoveredPanel";
 import { TokenPanel } from "./wizard/TokenPanel";
 import { KubeconfigPanel } from "./wizard/KubeconfigPanel";
 import { SshPanel } from "./wizard/SshPanel";
+import { Dialog } from "@/components/ui/Dialog";
 
 // "Add cluster" (Roadmap Phase 34): four ways to connect a cluster, one
 // wizard. Nothing is stored until Vinaire has actually connected to the
@@ -27,10 +28,13 @@ export function AddClusterWizard({
   const { data: mgmt } = useSWR("cluster-management", getClusterManagement);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-xl border border-border bg-surface p-5">
         <div className="flex items-center justify-between">
-          <div className="text-sm font-semibold">
+          <div data-dialog-title className="text-sm font-semibold">
             Add cluster
             {mode && (
               <span className="font-normal text-text-muted">
@@ -115,7 +119,7 @@ export function AddClusterWizard({
           </div>
         )}
       </div>
-    </div>
+    </Dialog>
   );
 }
 

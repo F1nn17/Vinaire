@@ -7,6 +7,7 @@ import { uninstallRelease } from "@/lib/api/catalog";
 import { deleteDeployment } from "@/lib/api/deploymentActions";
 import { deleteStatefulSet } from "@/lib/api/workloadDelete";
 import { deletePVC } from "@/lib/api/storage";
+import { Dialog } from "@/components/ui/Dialog";
 
 // Deleting an instance (Roadmap Phase 77a) adds no write path of its own: a chart is uninstalled with
 // Helm, an image install by deleting its workload (its Secret and Service belong to it), and volume
@@ -60,9 +61,14 @@ export function DeleteInstanceModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={busy ? undefined : onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl border border-border bg-surface p-5">
-        <div className="text-sm font-semibold">Delete {instance.name}?</div>
+        <div data-dialog-title className="text-sm font-semibold">
+          Delete {instance.name}?
+        </div>
         <div className="mt-3 text-xs text-text-muted">
           Removed:{" "}
           <span className="font-mono text-text">
@@ -142,6 +148,6 @@ export function DeleteInstanceModal({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
