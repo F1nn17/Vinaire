@@ -24,6 +24,8 @@ REG_PORT="${REG_PORT:-15137}"
 IMAGE=ghcr.io/f1nn17/vinaire
 VERSION="${1:-$(git -C "$ROOT" tag -l 'v[0-9]*' --sort=-v:refname | grep -v -- - | head -1 | sed 's/^v//')}"
 WORK=$(mktemp -d)
+# Git Bash on Windows: the programs below want a Windows path
+command -v cygpath > /dev/null 2>&1 && WORK=$(cygpath -m "$WORK")
 fails=0
 
 k() { kubectl --context "$CTX" "$@"; }
@@ -48,8 +50,7 @@ curl -fsSL --retry 5 --retry-all-errors -o "$WORK/kyverno.yaml" \
 echo "$KYVERNO_SHA256_INSTALL  $WORK/kyverno.yaml" | sha256sum -c - > /dev/null || die "the Kyverno manifest does not match the pinned sha256"
 k3d cluster create "$CLUSTER" --agents 0 --no-lb --wait --timeout 180s --kubeconfig-switch-context=false > /dev/null || die "no cluster"
 for _ in $(seq 1 60); do k get --raw /readyz > /dev/null 2>&1 && break; sleep 2; done
-apply_input() { local f="$1"; command -v cygpath > /dev/null 2>&1 && f=$(cygpath -m "$f"); printf %s "$f"; }
-k apply --server-side -f "$(apply_input "$WORK/kyverno.yaml")" > /dev/null || die "Kyverno did not apply"
+k apply --server-side -f "$WORK/kyverno.yaml" > /dev/null || die "Kyverno did not apply"
 k -n kyverno rollout status deployment/kyverno-admission-controller --timeout=240s || { k -n kyverno get pods; die "Kyverno did not start"; }
 k create namespace vinaire > /dev/null
 
@@ -64,7 +65,7 @@ POLICY="$ROOT/deploy/policy/kyverno-vinaire-image.yaml"
 use() { # use <sed expression...> : replace the policy with a variant of the example
   k delete imagevalidatingpolicy --all > /dev/null 2>&1
   sed "$@" "$POLICY" > "$WORK/policy.yaml"
-  k apply -f "$(apply_input "$WORK/policy.yaml")" > /dev/null || die "the policy did not apply"
+  k apply -f "$WORK/policy.yaml" > /dev/null || die "the policy did not apply"
   for _ in $(seq 1 60); do
     k get validatingwebhookconfigurations -o yaml | grep -q "vinaire-signed-image\|/ivpol" && break; sleep 2
   done

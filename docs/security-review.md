@@ -87,7 +87,12 @@ For each: the code, the property to try to break, and what the tests already pro
   error response.
 * **Supply chain:** SBOM (CycloneDX) for the repository on every run and for each released image;
   released images are signed with cosign (keyless) with a provenance attestation
-  (`.github/workflows/release.yml`); the release workflow pins every action by commit, and the CI and Security workflows install their tools at pinned versions with checked hashes (`.github/tool-versions.env`; `TestWorkflowsInstallNothingUnpinned`). The first-party actions of CI are pinned by major tag.
+  (`.github/workflows/release.yml`); every workflow pins every action by commit and installs its tools at pinned versions with checked hashes (`.github/tool-versions.env`; `TestWorkflowsInstallNothingUnpinned`, `TestWorkflowActionsArePinnedByCommitAndLeastPrivilege`).
+* **Coverage and mutation:** coverage may not drop by more than 0.5 points (CI); `authn`, `oidcbroker`, `stream` and `provision`
+  are mutation-tested weekly (`mutation.yml`). **CodeQL** and **OpenSSF Scorecard** report to the Security tab.
+* **Node terminal end to end** (`scripts/e2e-node-terminal.sh`): a real sshd on a k3d node, token sign-in.
+* **Release evidence and admission:** a signed archive of job results and coverage on each release (`ci-evidence.sh`); an example
+  policy admitting only the signed image (`deploy/policy/`, checked weekly).
 
 ## 5. What is *not* covered — please look here
 

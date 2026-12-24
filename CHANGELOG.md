@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### CI and supply chain (Roadmap Phase 137)
+- Coverage gate (Go and frontend logic), weekly mutation tests for the security-critical packages, CodeQL, OpenSSF Scorecard
+  and an end-to-end test of the node terminal.
+- Releases will carry a signed archive of CI results and coverage (`vinaire-<version>-ci-evidence.tar.gz`); a weekly pull
+  request updates `docs/ci-status.md`.
+- `deploy/policy/`: an example Kyverno policy that admits only the signed Vinaire image.
+
 ### Changed
 - **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.
 - **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.

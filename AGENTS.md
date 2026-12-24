@@ -606,6 +606,13 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 - **The audit file is a hash chain** (Roadmap Phase 123, `internal/audit/chain.go`): every record goes through `Logger.Write`, which numbers and chains it under one lock; a new audit sink must not write records around it. `Hash` stays the last field of `Entry`. `AUDIT_CHAIN_KEY` is never logged or returned.
 - Phases 0–100 of the roadmap live in `ROADMAP-archive.md`; "ROADMAP.md Phase N" with N ≤ 100 means that file.
 
+## Phase 137 rules (CI and supply chain)
+
+- **Coverage and mutation numbers are ratchets** (`.github/coverage-baseline.json`, `.github/mutation-thresholds.env`): take them
+  from a CI run; lowering one is argued for in the pull request.
+- **A release attaches signed CI evidence** (`.github/scripts/ci-evidence.sh`, collected by the gate, before anything is built).
+- **`deploy/policy/` names the Release workflow exactly** as the only signer; renaming that workflow changes the policy too.
+
 ## Documentation in every phase
 
 A phase is not finished until what it changed is written down where a person will look — in the **same branch**, not

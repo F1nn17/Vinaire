@@ -187,6 +187,8 @@ func (tm *terminal) closed(t *testing.T, within time.Duration) {
 
 func (tm *terminal) run(t *testing.T) {
 	t.Helper()
+	// keys typed before the shell exists are dropped: wait for its prompt
+	tm.expect(t, "$ ")
 	// the marker is computed by the shell, so the echo of what was typed can't satisfy it
 	if err := tm.conn.WriteJSON(map[string]string{"type": "stdin", "data": "echo nt-$((40+2))-$(id -un)\n"}); err != nil {
 		t.Fatal(err)
@@ -258,6 +260,7 @@ func TestNodeTerminal(t *testing.T) {
 	t.Run("wrong password", func(t *testing.T) {
 		term := s.open(t, admin, map[string]string{"type": "password", "password": "not-the-password"}, fp)
 		term.closed(t, 40*time.Second)
+		t.Logf("the person is told: %q", term.seen.String())
 		if !strings.Contains(term.seen.String(), "check the username") || s.shells(t) != 0 {
 			t.Fatalf("expected a refused login, got %q", term.seen.String())
 		}

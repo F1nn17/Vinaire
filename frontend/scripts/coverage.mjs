@@ -7,7 +7,7 @@
 //
 // The frontend number counts EVERY file of src/lib, also one no test loads (Node's report leaves those out, which would
 // make deleting a test look like an improvement). Components and pages are covered by the browser tests, not by this.
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -85,6 +85,16 @@ export function libFiles(root = frontendRoot) {
   return files;
 }
 
+// Read first and handle "not there", rather than asking first: the file could change between the two.
+function readBaseline() {
+  try {
+    return JSON.parse(readFileSync(baselineFile, "utf8"));
+  } catch (err) {
+    if (err.code === "ENOENT") return {};
+    throw err;
+  }
+}
+
 function main(args) {
   const update = args.includes("--update");
   const [kind, report] = args.filter((a) => a !== "--update");
@@ -94,7 +104,7 @@ function main(args) {
   }
   const text = readFileSync(report, "utf8");
   const measured = kind === "go" ? goPercent(text) : lcovPercent(text, libFiles());
-  const baseline = existsSync(baselineFile) ? JSON.parse(readFileSync(baselineFile, "utf8")) : {};
+  const baseline = readBaseline();
   if (update) {
     baseline[kind] = measured;
     writeFileSync(baselineFile, `${JSON.stringify(baseline, null, 2)}\n`);

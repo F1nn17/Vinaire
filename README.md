@@ -61,6 +61,7 @@ cosign verify ghcr.io/f1nn17/vinaire:1.9.0 \
 ```
 
 [`scripts/verify-release.sh`](./scripts/verify-release.sh) does this for the image and the chart.
+To have the cluster refuse anything but the signed image, see the example Kyverno policy in [deploy/policy](./deploy/policy/README.md).
 Releases are made as described in [docs/releasing.md](./docs/releasing.md).
 
 ## Stack

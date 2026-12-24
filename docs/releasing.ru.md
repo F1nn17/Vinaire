@@ -80,6 +80,32 @@ HIGH/CRITICAL проваливают релиз) **до** публикации; 
 - **Инструменты, которые ставит CI** (k3d, Helm, govulncheck, gosec) закреплены в `.github/tool-versions.env`, k3d и Helm — с
   sha256 бинарника; чтобы обновить, поменяйте версию (и хэш) там — см. заголовок файла.
 
+## Свидетельства CI в релизе
+
+Гейт, **до сборки чего-либо**, собирает итоги обязательных jobs выпускаемого коммита (CI и Security по push в `main`, полный
+прогон, CodeQL, если он был), измеренное там покрытие и id коммита
+([`ci-evidence.sh`](../.github/scripts/ci-evidence.sh)); неуспешный обязательный job, отсутствующий прогон или покрытие
+останавливают релиз. Публикующий job подписывает архив той же keyless-личностью, проверяет подпись и прикладывает архив к
+GitHub Release. Покрытие — это артефакт `coverage` прогона CI, он хранится 90 дней: чтобы выпустить более старый коммит, запустите
+для него CI заново.
+
+```bash
+cosign verify-blob vinaire-<version>-ci-evidence.tar.gz \
+  --bundle vinaire-<version>-ci-evidence.tar.gz.sigstore.json \
+  --certificate-identity https://github.com/F1nn17/Vinaire/.github/workflows/release.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+## Покрытие, мутационные тесты и еженедельный отчёт
+
+- **Покрытие** (job `coverage` в CI): операторы Go и строки `frontend/src/lib` не должны опускаться больше чем на 0,5 пункта ниже
+  `.github/coverage-baseline.json`. Когда число выросло, поднимите базу (`node frontend/scripts/coverage.mjs go|frontend <отчёт>
+  --update`) значением, которое напечатал **CI**: на другой машине числа немного другие.
+- **Мутационные тесты** (`mutation.yml`, раз в неделю) для `authn`, `oidcbroker`, `stream` и `provision`; минимальная доля убитых
+  мутантов каждого пакета — в `.github/mutation-thresholds.env` (первый измеренный прогон минус 2). В гейт релиза не входит.
+- **[ci-status.md](./ci-status.md)** раз в неделю переписывает `ci-status.yml` и открывает pull request. Для этого нужна настройка
+  *Allow GitHub Actions to create and approve pull requests* (Settings → Actions → General).
+
 ## Проверка выпуска
 
 ```bash
