@@ -2219,5 +2219,8 @@
  "Key passphrase (if any)": "Пароль ключа (если есть)",
  "Compare the server's key with the machine's own (ssh-keygen -lf on it) before you connect:": "Перед подключением сравните ключ сервера с ключом самой машины (ssh-keygen -lf на ней):",
  "Check server key": "Проверить ключ сервера",
- "The key matches — connect": "Ключ совпадает — подключиться"
+ "The key matches — connect": "Ключ совпадает — подключиться",
+ "End this session?": "Завершить этот сеанс?",
+ "{who} is signed out at once, with any open terminal or live view. They can sign in again.": "{who} сразу выйдет из Vinaire, открытые терминалы и живые обновления закроются. Войти снова можно.",
+ "Press Ctrl+M to leave the terminal.": "Ctrl+M — выйти из терминала клавиатурой."
 }

@@ -85,6 +85,15 @@ rc=0
   NT_ADMIN_TOKEN="$(k -n "$NS" create token nt-admin --duration=30m)" NT_READER_TOKEN="$(k -n "$NS" create token nt-reader --duration=30m)" \
   go test -tags=nodeterminal -count=1 -v -timeout 10m ./integration/nodeterminal/) || rc=1
 
+# Roadmap Phase 145: the same shell in a browser — axe and the keyboard (frontend/e2e/nodeterminal.spec.ts). Needs
+# frontend/node_modules and Playwright's Chromium, so only when asked (CI does).
+if [ "${E2E_BROWSER:-}" = 1 ]; then
+  echo "== the browser checks"
+  (cd "$ROOT/frontend" && E2E_BASE_URL="http://localhost:$PORT" E2E_SSH_USER="$NT_USER" E2E_SSH_PASSWORD="$NT_PASSWORD" \
+    E2E_TOKEN="$(k -n "$NS" create token nt-admin --duration=15m)" \
+    npx playwright test nodeterminal.spec.ts --project=chromium) || rc=1
+fi
+
 echo "== the audit trail and the log"
 k -n "$NS" logs deploy/vinaire --tail=-1 > "$WORK/vinaire.log" || rc=1
 for want in 'action=node-terminal ' 'action=node-terminal-ended ' 'action=node-terminal-failed ' 'reason=host-key' 'reason=auth' 'closed_by=session-ended'; do

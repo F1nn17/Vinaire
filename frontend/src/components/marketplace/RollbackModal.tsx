@@ -5,6 +5,7 @@ import { rollbackRelease, type HelmRelease } from "@/lib/api/catalog";
 import { useReleaseHistory } from "@/lib/hooks/useCatalog";
 import { friendlyErrorMessage } from "@/lib/api/errors";
 import { applyErrorMessage } from "@/components/editor/useYamlApply";
+import { Dialog } from "@/components/ui/Dialog";
 
 // Roll a release back to an earlier revision. Helm records the rollback as a
 // new revision with the old one's content, so history is never rewritten.
@@ -44,9 +45,14 @@ export function RollbackModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={busy ? undefined : onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-border bg-surface p-5">
-        <div className="text-sm font-semibold">Roll back {release.name}</div>
+        <div data-dialog-title className="text-sm font-semibold">
+          Roll back {release.name}
+        </div>
         <div className="mt-1 text-xs text-text-muted">
           Currently at revision {release.revision}. Pick the revision to return
           to.
@@ -126,6 +132,6 @@ export function RollbackModal({
           )}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

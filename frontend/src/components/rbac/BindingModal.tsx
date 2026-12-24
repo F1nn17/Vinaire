@@ -9,6 +9,7 @@ import {
   type SubjectKind,
 } from "@/lib/api/rbacActions";
 import { useClusterRoles, useRoles } from "@/lib/hooks/useRBAC";
+import { Dialog } from "@/components/ui/Dialog";
 
 const input =
   "w-full rounded-lg border border-border bg-surface-2 px-3 py-1.75 font-mono text-xs outline-none placeholder:text-text-faint";
@@ -101,9 +102,14 @@ export function BindingModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={busy ? undefined : onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-xl border border-border bg-surface p-5">
-        <div className="text-sm font-semibold">Bind a role</div>
+        <div data-dialog-title className="text-sm font-semibold">
+          Bind a role
+        </div>
         <div className="mt-1 text-xs text-text-muted">
           Gives an <b>existing</b> role to the people or accounts below. Vinaire
           never creates roles, and the cluster refuses a binding for a role with
@@ -300,6 +306,6 @@ export function BindingModal({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

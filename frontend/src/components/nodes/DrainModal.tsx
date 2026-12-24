@@ -9,6 +9,7 @@ import {
   type DrainPod,
   type DrainResult,
 } from "@/lib/api/nodeActions";
+import { Dialog } from "@/components/ui/Dialog";
 
 const label: Record<DrainPod["disposition"], string> = {
   evict: "will be evicted",
@@ -60,9 +61,12 @@ export function DrainModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={busy ? undefined : onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl border border-border bg-surface p-5">
-        <div className="text-sm font-semibold">
+        <div data-dialog-title className="text-sm font-semibold">
           Drain <span className="font-mono">{node}</span>
         </div>
         <div className="mt-1 text-xs text-text-muted">
@@ -217,6 +221,6 @@ export function DrainModal({
           </>
         )}
       </div>
-    </div>
+    </Dialog>
   );
 }

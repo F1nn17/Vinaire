@@ -19,11 +19,14 @@ import (
 func docFiles(t *testing.T) []string {
 	t.Helper()
 	files := []string{"../README.md", "../README.ru.md", "../keycloak/README.md", "../AGENTS.md"}
-	more, err := filepath.Glob("../docs/*.md")
-	if err != nil {
-		t.Fatal(err)
+	for _, pattern := range []string{"../docs/*.md", "../docs/agents/*.md"} {
+		more, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, more...)
 	}
-	return append(files, more...)
+	return files
 }
 
 func readDoc(t *testing.T, path string) string {
@@ -213,5 +216,32 @@ func TestDocsNameOnlyEnvironmentVariablesThatExist(t *testing.T) {
 	sort.Strings(missing)
 	for _, m := range missing {
 		t.Errorf("the docs name the variable %s, which nothing reads any more", m)
+	}
+}
+
+// AGENTS.md is read whole by every agent, so it stays short: rules and links (Roadmap Phase 145). Long lists and
+// examples belong in docs/agents/. Raising a limit is a reviewed choice, like the bundle budget.
+func TestAgentsFileStaysSmall(t *testing.T) {
+	const maxLines, maxBytes = 450, 36_000
+	doc := readDoc(t, "../AGENTS.md")
+	if n := strings.Count(doc, "\n"); n > maxLines {
+		t.Errorf("AGENTS.md has %d lines, the limit is %d: move detail to docs/agents/ and link it", n, maxLines)
+	}
+	if n := len(doc); n > maxBytes {
+		t.Errorf("AGENTS.md has %d bytes, the limit is %d: move detail to docs/agents/ and link it", n, maxBytes)
+	}
+}
+
+// A rule moved out of AGENTS.md stays binding only while AGENTS.md leads to it.
+func TestEveryAgentsRuleFileIsLinkedFromAGENTS(t *testing.T) {
+	files, err := filepath.Glob("../docs/agents/*.md")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no rule files found: %v", err)
+	}
+	doc := readDoc(t, "../AGENTS.md")
+	for _, f := range files {
+		if !strings.Contains(doc, "](docs/agents/"+filepath.Base(f)+")") {
+			t.Errorf("AGENTS.md doesn't link docs/agents/%s", filepath.Base(f))
+		}
 	}
 }
