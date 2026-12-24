@@ -6,7 +6,7 @@
 # Scenarios: s50 (50 people), s200 (200 people), ws (200 people with 200 open WebSockets). Each person signs in
 # with its own token (token i for person i) and pauses THINK (default 1s, 50-150 % of it) between requests.
 # Vinaire must run with TRUST_FORWARDED_FOR=true and list this machine in TRUSTED_PROXIES: every person claims an address of its own, else the sign-in
-# limit per address stops the run at 60 people.
+# limit per address stops the run at 60 people. EXTRA_ARGS are passed to the load tool (logs, exec, clusters).
 set -euo pipefail
 
 lt=$1 url=$2 tokens=$3 out=$4
@@ -25,6 +25,6 @@ for s in "$@"; do
   esac
   # errors make the tool exit 1: the report still counts, the judge decides
   # shellcheck disable=SC2086
-  "$lt" -url "$url" -tokens-file "$tokens" -forwarded-for -duration "$DURATION" -think "$THINK" -paths "$PATHS" $args -json >"$out/$s.json" || true
+  "$lt" -url "$url" -tokens-file "$tokens" -forwarded-for -duration "$DURATION" -think "$THINK" -paths "$PATHS" $args ${EXTRA_ARGS:-} -json >"$out/$s.json" || true
   [ -s "$out/$s.json" ] || { echo "$s: no report" >&2; exit 1; }
 done

@@ -16,6 +16,16 @@ With the metrics on, Vinaire exports `vinaire_node_terminals_open` and `vinaire_
 never an address, a user or the SSH server's words — and every series starts at zero. The chart's alerts (`metrics.prometheusRule`) are explained in the
 [runbook](./runbook.md); each has a `promtool` test in which it fires and one in which it stays silent (`scripts/test-alerts.sh`).
 
+## Live updates
+
+`vinaire_stream_clients` is the number of live-update sockets on the replica; `vinaire_stream_events_total{stage}` says what happened to the events, so
+that "the page did not change" has an answer: `broadcast` (events from the cluster's informers), `queued` (copies put into a socket's buffer), `dropped`
+(a socket was too slow and its buffer was full), `discarded` (queued copies thrown away because the page was told to reload instead), `resync` (those
+"reload" messages), `refused` (the person may not list that kind there, or the access check went unanswered), `sent` and `send_failed`. A steadily
+rising `dropped` means pages are reloading their lists rather than following changes: more replicas, or fewer changes per second. It is never a silent
+loss — after a drop or an unanswered check the page fetches its list again, at most once per 10 s per socket
+(`TestASlowClientIsToldToReloadInsteadOfSilentlyMissingEvents`).
+
 ## Traces
 
 Set `tracing.enabled: true` and `tracing.endpoint` (a collector's OTLP/HTTP base URL, e.g. `http://otel-collector.observability:4318`).

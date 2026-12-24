@@ -9,6 +9,10 @@
 // -cookie 'vinaire_session=…', or -tokens-file with one ServiceAccount token per line: every virtual user then
 // signs in as its own person (Roadmap Phase 140). Neither is ever printed.
 //
+// ("%d" in the user name is the person's number.) -logs N and -exec N keep N log streams and N terminals open on the pods of -pods. LOADTEST_OIDC="user:password"
+// signs everyone in through the OIDC provider Vinaire is set up with (a Keycloak login page) instead of with tokens.
+// -clusters a,b sends each request, and each stream, to one of the clusters in turn.
+//
 // -websockets N also keeps N live-update streams open. -url takes several addresses separated by commas (one per
 // replica); users are spread over them. "vinaire-loadtest compare" judges two sets of -json reports (see compare.go).
 package main
@@ -41,6 +45,9 @@ type report struct {
 	People   int                `json:"people"` // distinct sign-ins (0: one shared cookie or none)
 	Login    *loginRep          `json:"login,omitempty"`
 	Streams  *streamRep         `json:"websockets,omitempty"`
+	Logs     *logsRep           `json:"logs,omitempty"`
+	Exec     *execRep           `json:"exec,omitempty"`
+	OIDC     *oidcRep           `json:"oidc,omitempty"`
 	Duration string             `json:"duration"`
 	Requests int                `json:"requests"`
 	Errors   int                `json:"errors"`
@@ -86,13 +93,30 @@ func main() {
 	pathsFlag := flag.String("paths", "/api/v1/namespaces,/api/v1/nodes", "comma-separated GET paths")
 	cookie := flag.String("cookie", os.Getenv("LOADTEST_COOKIE"), "session cookie header value (or LOADTEST_COOKIE)")
 	cluster := flag.String("cluster", "", "X-Cluster header")
+	clustersFlag := flag.String("clusters", "", "comma-separated cluster names: requests and streams take them in turn")
+	logStreams := flag.Int("logs", 0, "log streams to hold open (needs -pods)")
+	execSessions := flag.Int("exec", 0, "terminals to hold open and type in (needs -pods)")
+	podsFlag := flag.String("pods", "", "namespace/name of the pods for -logs and -exec, comma-separated")
 	asJSON := flag.Bool("json", false, "print the report as JSON")
 	flag.Parse()
 
 	paths := strings.Split(*pathsFlag, ",")
 	bases := strings.Split(*base, ",")
 	client := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{MaxIdleConnsPerHost: *users * 2, MaxConnsPerHost: *users * 2}}
-	people := make([]person, max(*users, *sockets))
+	clusters := []string{*cluster}
+	if *clustersFlag != "" {
+		clusters = strings.Split(*clustersFlag, ",")
+	}
+	clusterOf := func(i int) string { return clusters[i%len(clusters)] }
+	targets, err := parseTargets(*podsFlag)
+	if err == nil && len(targets) == 0 && *logStreams+*execSessions > 0 {
+		err = fmt.Errorf("-logs and -exec need -pods")
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	people := make([]person, max(*users, *sockets, *logStreams, *execSessions))
 	for i := range people {
 		people[i] = person{cookie: *cookie, base: bases[i%len(bases)]}
 		if *xff {
@@ -103,7 +127,18 @@ func main() {
 	}
 	var login *loginRep
 	distinct := 0
-	if *tokensFile != "" {
+	var oidc *oidcRep
+	if user, password, ok := strings.Cut(os.Getenv("LOADTEST_OIDC"), ":"); ok {
+		login, oidc = signInOIDC(client, people, user, password)
+		distinct = 1
+		if strings.Contains(user, "%d") {
+			distinct = len(people)
+		}
+		if login.Failed > 0 {
+			fmt.Fprintf(os.Stderr, "%d of %d sign-ins failed (%s)\n", login.Failed, len(people), login.FirstError)
+			os.Exit(2)
+		}
+	} else if *tokensFile != "" {
 		tokens, err := readTokens(*tokensFile)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -119,7 +154,9 @@ func main() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), *dur)
 	defer cancel()
-	streams := holdStreams(ctx, people[:*sockets], *cluster)
+	streams := holdStreams(ctx, people[:*sockets], clusterOf)
+	logs := holdLogs(ctx, people[:*logStreams], targets, clusterOf)
+	execs := holdExec(ctx, people[:*execSessions], targets, *think, clusterOf)
 
 	var (
 		mu      sync.Mutex
@@ -138,8 +175,8 @@ func main() {
 				me := people[u]
 				req, _ := http.NewRequestWithContext(ctx, http.MethodGet, me.base+p, nil)
 				me.apply(req.Header)
-				if *cluster != "" {
-					req.Header.Set("X-Cluster", *cluster)
+				if c := clusterOf(u + i); c != "" {
+					req.Header.Set("X-Cluster", c)
 				}
 				t0 := time.Now()
 				resp, err := client.Do(req)
@@ -169,7 +206,7 @@ func main() {
 	wg.Wait()
 	elapsed := time.Since(started)
 
-	rep := report{Users: *users, People: distinct, Login: login, Streams: streams(), Duration: elapsed.Round(time.Millisecond).String(), Requests: len(results), PerPath: map[string]pathRep{}, Bytes: bytes.Load()}
+	rep := report{Users: *users, People: distinct, Login: login, Streams: streams(), Logs: logs(), Exec: execs(), OIDC: oidc, Duration: elapsed.Round(time.Millisecond).String(), Requests: len(results), PerPath: map[string]pathRep{}, Bytes: bytes.Load()}
 	var all []time.Duration
 	per := map[string][]time.Duration{}
 	perErr := map[string]int{}
@@ -212,7 +249,13 @@ func main() {
 		fmt.Printf("sign-in  %d users, %d people: p50 %.1f ms  p95 %.1f ms\n", l.Signed, rep.People, l.P50, l.P95)
 	}
 	if st := rep.Streams; st != nil {
-		fmt.Printf("websockets  %d wanted, %d opened, %d closed by the server, %d events received\n", st.Wanted, st.Opened, st.Dropped, st.Events)
+		fmt.Printf("websockets  %d wanted, %d opened, %d closed by the server, %d events received, %d resyncs %v\n", st.Wanted, st.Opened, st.Dropped, st.Events, st.Resyncs, st.ByKind)
+	}
+	if l := rep.Logs; l != nil {
+		fmt.Printf("logs  %d wanted, %d opened, %d closed by the server, %d lines, first line p50 %.0f ms p95 %.0f ms\n", l.Wanted, l.Opened, l.Dropped, l.Lines, l.FirstLine.P50, l.FirstLine.P95)
+	}
+	if e := rep.Exec; e != nil {
+		fmt.Printf("exec  %d wanted, %d opened, %d closed by the server, %d commands answered, %d unanswered, p50 %.0f ms p95 %.0f ms\n", e.Wanted, e.Opened, e.Dropped, e.Commands, e.Failed, e.Answer.P50, e.Answer.P95)
 	}
 	for _, k := range keys {
 		v := rep.PerPath[k]

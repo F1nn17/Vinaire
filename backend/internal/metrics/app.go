@@ -87,6 +87,18 @@ func (a *App) ObserveTerminalClosed(reason string) {
 	a.terminalClosed.Inc(reason)
 }
 
+// AddLiveUpdates exports what happened to the live-update events at each step (Roadmap Phase 144). fn gives the totals
+// since the start; stage is a fixed list, so no label comes from a request.
+func (a *App) AddLiveUpdates(fn func() (stages map[string]uint64, clients int64)) {
+	a.Reg.AddCollector(func(e *Emitter) {
+		stages, clients := fn()
+		e.CounterSet("vinaire_stream_events_total", "Live-update events by what happened to them.", "stage", liveStages, stages)
+		e.Gauge("vinaire_stream_clients", "Live-update connections open on this replica.", float64(clients))
+	})
+}
+
+var liveStages = []string{"broadcast", "queued", "dropped", "discarded", "resync", "refused", "sent", "send_failed"}
+
 // AddReadiness exports vinaire_readyz_ok from fn (true: ready). fn must be cheap (the readiness check caches).
 func (a *App) AddReadiness(fn func() bool) {
 	a.Reg.AddCollector(func(e *Emitter) {

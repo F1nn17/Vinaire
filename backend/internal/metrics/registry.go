@@ -208,6 +208,21 @@ func (e *Emitter) Gauge(name, help string, v float64) { e.emit(name, help, "gaug
 // Counter reports a counter.
 func (e *Emitter) Counter(name, help string, v float64) { e.emit(name, help, "counter", v) }
 
+// CounterSet reports one counter with one label, a value per entry of values (which fixes the order and the only
+// label values there can be).
+func (e *Emitter) CounterSet(name, help, label string, values []string, v map[string]uint64) {
+	if e.err != nil {
+		return
+	}
+	_, e.err = fmt.Fprintf(e.w, "# HELP %s %s\n# TYPE %s counter\n", name, escapeHelp(help), name)
+	for _, l := range values {
+		if e.err != nil {
+			return
+		}
+		_, e.err = fmt.Fprintf(e.w, "%s{%s=\"%s\"} %d\n", name, label, l, v[l])
+	}
+}
+
 // AddCollector registers a function run at every scrape. The function must be quick and must not block.
 func (r *Registry) AddCollector(fn func(*Emitter)) {
 	r.mu.Lock()

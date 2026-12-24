@@ -431,6 +431,10 @@ func main() {
 		metricsApp := metrics.NewApp(versionFromEnv())
 		metricsApp.AddReadiness(func() bool { return ready.evaluate(context.Background()) })
 		metricsApp.AddConfigFreshness(workloadsHandler.ConfigFreshness)
+		metricsApp.AddLiveUpdates(func() (map[string]uint64, int64) {
+			f := stream.Stats()
+			return map[string]uint64{"broadcast": f.Broadcast, "queued": f.Queued, "dropped": f.Dropped, "discarded": f.Discarded, "resync": f.Resyncs, "refused": f.Refused, "sent": f.Sent, "send_failed": f.SendFailed}, f.Clients
+		})
 		metricsApp.AddNodeTerminal(stream.NodeTerminalSlots, provision.TerminalRefusalReasons, stream.GuardReasons)
 		workloadsHandler.NodeTerminalRefused, workloadsHandler.NodeTerminalClosed = metricsApp.ObserveTerminalRefusal, metricsApp.ObserveTerminalClosed
 		auth.Hooks = authn.Hooks{Login: metricsApp.ObserveLogin, Renewal: metricsApp.ObserveRenewal}

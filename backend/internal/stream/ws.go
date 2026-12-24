@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -71,8 +72,8 @@ func ServeWS(hubs *HubRegistry, registry *clusters.Registry, defaultCluster stri
 		}
 		defer conn.Close()
 
-		events := hub.subscribe()
-		defer hub.unsubscribe(events)
+		client := hub.subscribe()
+		defer hub.unsubscribe(client)
 
 		// the stream ends with the session (sign-out, revoke, expiry), not only with the client
 		ctx, g := newGuardReason(r.Context(), streamCheck(auth, sess, registry, clusterName, openedEntry), 0, 0)
@@ -92,23 +93,12 @@ func ServeWS(hubs *HubRegistry, registry *clusters.Registry, defaultCluster stri
 			}
 		}()
 
-		for {
-			select {
-			case evt, ok := <-events:
-				if !ok {
-					return
-				}
-				if authorizer != nil && !authorizer.allow(ctx, evt) {
-					continue
-				}
-				if err := writeJSON(conn, evt); err != nil {
-					return
-				}
-			case <-clientGone:
-				return
-			case <-ctx.Done():
-				return
-			}
+		var allow func(context.Context, Event) bool
+		if authorizer != nil {
+			// an event held back because the cluster could not be asked is lost for this person just like a dropped one
+			authorizer.unanswered = func() { client.markLost() }
+			allow = authorizer.allow
 		}
+		pump(ctx, client, clientGone, resyncMinInterval, allow, func(e Event) error { return writeJSON(conn, e) })
 	}
 }
