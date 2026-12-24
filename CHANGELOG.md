@@ -23,33 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Node terminal metrics** (open, limit, refusals by reason, closed by the guard) and the alert `VinaireNodeTerminalSlotsExhausted`; every alert has a
   `promtool` test.
 - **Drills in CI**: recovery from a lost cluster (weekly), upgrade from the three latest releases and rollback.
-
-### Changed
-- **The chart's default memory limit is 1Gi** (was 512Mi, below the measured peak at 1000 pods). Requests are unchanged.
-  `helm upgrade --reuse-values` keeps your old value: set `resources.limits.memory` yourself. Clusters near 5000 pods need more.
-- **Faster under load** (Roadmap Phase 140): search asks for object names only and keeps them for 10 s per identity (a right taken
-  away may still show in search for that long); Overview capacity and the Nodes page make one call for all nodes instead of one per
-  node; live updates check a cluster-wide right once instead of once per namespace.
-
-### Fixed
-- **Simultaneous sign-ins with shared sessions** (`sessions.store: secret` or `redis` in a cluster): most of 200 logins
-  arriving together got `503`. The client Vinaire writes its own Secrets with was held to 5 requests a second, and logins
-  refused each other; it now has the same limits as the rest (`KUBE_CLIENT_QPS`), and a replica writes one session at a time,
-  retrying with growing random pauses when another replica was first.
-- **Live updates with many pods**: the 10-minute informer resync no longer replays every unchanged object to every browser, which
-  filled their buffers and could drop real changes.
-
-### Security
-- **Failed logins are counted by all replicas together** with `sessions.store: redis` (Roadmap Phase 139), so the limit no
-  longer grows with the number of replicas. With the Secret store nothing changes. An ACL user of your Redis needs `INCR`,
-  `PTTL`, `PEXPIRE`, `SET` and `DEL` on the key prefix. Every limit kept in memory, and what is shared, is listed in
-  `docs/session-store.md`.
-
-### Changed
-- **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.
-- **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.
-
-### Added
 - `nodeTerminal.allowedCIDRs`: the networks the node terminal may connect into (checked on the IP dialed). The "only node
   addresses" rule is documented as what it is — a guard against a mistake, not a boundary. Settings → Security shows when the
   terminal is on; the install notes warn when the NetworkPolicy blocks SSH.
@@ -57,11 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Measure how full a volume claim is** (Roadmap Phase 133): on a claim's page, **Measure** runs `du` in a pod that mounts it, for storage the kubelet reports nothing about (local-path and the like). As you (needs `pods/exec`), audited, only on request.
 
 ### Changed
+- **The chart's default memory limit is 1Gi** (was 512Mi, below the measured peak at 1000 pods). Requests are unchanged.
+  `helm upgrade --reuse-values` keeps your old value: set `resources.limits.memory` yourself. Clusters near 5000 pods need more.
+- **Faster under load** (Roadmap Phase 140): search asks for object names only and keeps them for 10 s per identity (a right taken
+  away may still show in search for that long); Overview capacity and the Nodes page make one call for all nodes instead of one per
+  node; live updates check a cluster-wide right once instead of once per namespace.
+- **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.
+- **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.
 - **Frontend quality** (Roadmap Phase 138): component tests for the actions that delete, restart, reveal or run something,
   an accessibility check of the main screens, a bundle size budget and no lint warnings — all in CI. The three largest screens are
   split into files; nothing about what they do changed.
-- **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.
-- **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.
 - **Overview** (Roadmap Phase 131): the Namespaces card has its own scroll bar, so a long list no longer stretches the page; Recent events takes the height of the right column.
 - **Usage bars move smoothly** (Roadmap Phase 132) instead of jumping when new figures arrive (off with the system's reduced-motion setting).
 
@@ -73,6 +51,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`es-toolkit` 1.52.0 → 1.53.1** (GHSA-mc5p-3gj7-h877, high; a transitive dependency of the frontend).
 
 ### Fixed
+- **Simultaneous sign-ins with shared sessions** (`sessions.store: secret` or `redis` in a cluster): most of 200 logins
+  arriving together got `503`. The client Vinaire writes its own Secrets with was held to 5 requests a second, and logins
+  refused each other; it now has the same limits as the rest (`KUBE_CLIENT_QPS`), and a replica writes one session at a time,
+  retrying with growing random pauses when another replica was first.
+- **Live updates with many pods**: the 10-minute informer resync no longer replays every unchanged object to every browser, which
+  filled their buffers and could drop real changes.
 - **Colours and text on buttons and links** (Roadmap Phase 138): a global `color: inherit` overrode every colour class on them,
   so a red **Delete** looked like ordinary text and the active theme and language switches had dark text in the light theme.
 - **Node terminal** (Roadmap Phase 138): the password or key no longer stays in the page's state after it has been sent.
