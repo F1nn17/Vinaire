@@ -96,22 +96,35 @@ cosign verify-blob vinaire-<version>-ci-evidence.tar.gz \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+`scripts/verify-release.sh` делает это сам и ещё проверяет, что коммит, записанный в архиве, — это коммит тега.
+
+Те же шаги без релиза: `release-rehearsal.yml` (на pull request, который трогает его или `ci-evidence.sh`, или вручную)
+собирает свидетельства коммита из `main`, подписывает и проверяет их, а также проверяет, что изменённый архив и его собственная
+подпись отклоняются. Права что-либо публиковать у него нет.
+
 ## Покрытие, мутационные тесты и еженедельный отчёт
 
-- **Покрытие** (job `coverage` в CI): операторы Go и строки `frontend/src/lib` не должны опускаться больше чем на 0,5 пункта ниже
-  `.github/coverage-baseline.json`. Когда число выросло, поднимите базу (`node frontend/scripts/coverage.mjs go|frontend <отчёт>
-  --update`) значением, которое напечатал **CI**: на другой машине числа немного другие.
+- **Покрытие** (job `coverage` в CI): операторы Go, строки `frontend/src/lib` и отдельной цифрой — строки экранов, которые
+  выполняют компонентные тесты (`src/app` и `src/components`), не должны опускаться больше чем на 0,5 пункта ниже
+  `.github/coverage-baseline.json`. У пакетов безопасности (`api`, `authn`, `clusters`, `gitops`, `oidcbroker`, `stream`) там же
+  свой минимум у каждого; job печатает таблицу по пакетам. Когда число выросло, поднимите базу
+  (`node frontend/scripts/coverage.mjs go|frontend|screens <отчёт> --update`) значением, которое напечатал **CI**: на другой
+  машине числа немного другие.
 - **Мутационные тесты** (`mutation.yml`, раз в неделю) для `authn`, `oidcbroker`, `stream` и `provision`; минимальная доля убитых
-  мутантов каждого пакета — в `.github/mutation-thresholds.env` (первый измеренный прогон минус 2). В гейт релиза не входит.
+  мутантов каждого пакета — в `.github/mutation-thresholds.env` (измеренный прогон минус 2); там же перечислены выжившие мутанты
+  `authn` и `oidcbroker`, которых убить нельзя, и почему. В гейт релиза не входит.
 - **[ci-status.md](./ci-status.md)** раз в неделю переписывает `ci-status.yml` и открывает pull request. Для этого нужна настройка
   *Allow GitHub Actions to create and approve pull requests* (Settings → Actions → General).
 
 ## Проверка выпуска
 
 ```bash
-scripts/verify-release.sh 1.0.1             # подписи образа и chart'а, SBOM, chart рендерится
-scripts/verify-release.sh 1.0.1 --install   # ... и ставит его во временный namespace
+scripts/verify-release.sh <версия>             # подписи образа, chart'а и свидетельств CI, SBOM, chart рендерится
+scripts/verify-release.sh <версия> --install   # ... и ставит его во временный namespace
 ```
+
+Релиз, сделанный до того как стали прикладывать свидетельства CI, проверяется с `--without-evidence`; скрипт тогда пишет, что
+свидетельства не проверены.
 
 ## Первый релиз (1.0.0) — чек-лист открытия репозитория
 
@@ -130,6 +143,6 @@ scripts/verify-release.sh 1.0.1 --install   # ... и ставит его во в
 4. **Выпустить** — запустить workflow, как выше, с версией `1.0.0`. (Первый запуск создаст тег `v1.0.0`.)
 5. **Сделать пакеты публичными** — пакеты в ghcr.io сначала приватные: ваш профиль → Packages → `vinaire` и
    `charts/vinaire` → Package settings → *Change visibility* → Public. Пока этого нет, никто другой их не скачает.
-6. **Проверить с чистой машины** — `scripts/verify-release.sh 1.0.0 --install` (или быстрый старт из README на
+6. **Проверить с чистой машины** — `scripts/verify-release.sh 1.0.0 --install --without-evidence` (или быстрый старт из README на
    одноразовом кластере).
 7. По желанию: описание репозитория и темы (`kubernetes`, `k3s`, `dashboard`, `helm`), закрепить релиз.

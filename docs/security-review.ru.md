@@ -72,10 +72,12 @@ JSON/WebSocket API. Почти каждый вызов идёт **от имен�
   подписываются cosign (keyless) с аттестацией происхождения (`.github/workflows/release.yml`); workflow
   релиза закрепляет каждое действие по коммиту, а все workflow ставят свои инструменты закреплённых версий с проверкой
   хэшей (`.github/tool-versions.env`; `TestWorkflowsInstallNothingUnpinned`).
-* **Покрытие и мутации:** покрытие не может упасть больше чем на 0,5 пункта (CI); `authn`, `oidcbroker`, `stream` и `provision`
-  раз в неделю проходят мутационные тесты (`mutation.yml`). **CodeQL** и **OpenSSF Scorecard** пишут во вкладку Security.
+* **Покрытие и мутации:** покрытие не может упасть больше чем на 0,5 пункта (CI), причём у `api`, `authn`, `clusters`,
+  `gitops`, `oidcbroker` и `stream` свой минимум у каждого; `authn`, `oidcbroker`, `stream` и `provision` раз в неделю проходят
+  мутационные тесты (`mutation.yml`). **CodeQL** и **OpenSSF Scorecard** пишут во вкладку Security.
 * **Терминал нод целиком** (`scripts/e2e-node-terminal.sh`): настоящий sshd на ноде k3d, вход по токену.
-* **Свидетельства релиза и допуск в кластер:** подписанный архив итогов jobs и покрытия в каждом релизе (`ci-evidence.sh`);
+* **Свидетельства релиза и допуск в кластер:** подписанный архив итогов jobs и покрытия в каждом релизе (`ci-evidence.sh`), который
+  `scripts/verify-release.sh` сверяет с коммитом тега (`TestVerifyReleaseChecksTheCIEvidence`);
   пример политики, пропускающей только подписанный образ (`deploy/policy/`, проверяется раз в неделю).
 
 ## 5. Что *не* покрыто — посмотрите сюда

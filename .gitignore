@@ -45,3 +45,4 @@ Thumbs.db
 # --- Image archives (docker save, for importing into K3s) ---
 *.tar
 /frontend/lcov.info
+/frontend/coverage-screens/

@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Tests, CI and supply chain** (Roadmap Phase 143): a coverage minimum for each security package and a separate figure for the
+  screens; `scripts/verify-release.sh` checks the signature of the CI evidence and that it is for the tag's commit
+  (`--without-evidence` for older releases); a `Release rehearsal` workflow that signs and verifies evidence without publishing;
+  `docs/ci-status.md` lists the open code scanning alerts with the decision on each.
+- **Security:** development and build dependencies updated for published advisories (`cross-spawn`, `semver`, `zod`, `shell-quote`).
 - **Load-test bench** (Roadmap Phase 140): `scripts/perf/` (fake nodes and pods with KWOK, scenarios, replicas and session stores),
   `vinaire-loadtest` signs each virtual user in with its own token, holds WebSockets and compares two sets of reports; a nightly
   `Performance` workflow fails when the code is more than 20 % worse than the baseline commit. See docs/performance.md.

@@ -79,6 +79,7 @@ type fakeAPI struct {
 	canned  map[string]any // path -> JSON answered to a GET (tests that need real objects)
 	asked   []string       // "group/resource/verb" of every SelfSubjectAccessReview
 	deleted []string       // path of every DELETE
+	refuse  bool           // every call but an access review is answered 403, as RBAC would
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -106,6 +107,12 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 				"kind": "SelfSubjectAccessReview", "apiVersion": "authorization.k8s.io/v1",
 				"status": map[string]any{"allowed": f.allowed[token][key]},
 			})
+			return
+		}
+		if f.refuse {
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure",
+				"reason": "Forbidden", "code": 403, "message": "the cluster says no"})
 			return
 		}
 		if r.Method == http.MethodDelete {

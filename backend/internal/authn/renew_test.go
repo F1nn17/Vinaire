@@ -28,6 +28,7 @@ type providerControl struct {
 	current        string   // the newest refresh token (strict mode)
 	refreshSubject string   // the subject the refreshed ID token names ("" = the same person)
 	noRefreshToken bool     // the code exchange gives no refresh token
+	noIDToken      bool     // a refresh answers without an ID token
 	groups         []string // the groups claim of every ID token the provider signs from now on (nil: no such claim)
 	refreshCalls   atomic.Int32
 	rotations      atomic.Int32
@@ -118,7 +119,13 @@ func renewalProvider(t *testing.T) (*httptest.Server, *providerControl) {
 				ctl.mu.Lock()
 				ctl.current = fmt.Sprintf("rt-%d", n+1)
 				ctl.mu.Unlock()
-				_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "a", "token_type": "Bearer", "id_token": idToken(sub), "refresh_token": fmt.Sprintf("rt-%d", n+1)})
+				answer := map[string]any{"access_token": "a", "token_type": "Bearer", "id_token": idToken(sub), "refresh_token": fmt.Sprintf("rt-%d", n+1)}
+				ctl.mu.Lock()
+				if ctl.noIDToken {
+					delete(answer, "id_token")
+				}
+				ctl.mu.Unlock()
+				_ = json.NewEncoder(w).Encode(answer)
 				return
 			}
 			out := map[string]any{"access_token": "a", "token_type": "Bearer", "id_token": idToken("sub-123")}

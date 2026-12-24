@@ -533,30 +533,34 @@ func (s *SharedStore) StartJanitor(ctx context.Context) {
 				return
 			case <-t.C:
 			}
-			c, cancel := context.WithTimeout(ctx, 15*time.Second)
-			raw, err := s.kv.Snapshot(c)
-			if err != nil {
-				cancel()
-				continue
-			}
-			now := time.Now()
-			for k, v := range raw {
-				if strings.HasPrefix(k, blockPrefix) {
-					if _, ok := s.decodeBlock(v, now); !ok {
-						_ = s.kv.Remove(c, k) // an expired block
-					}
-					continue
-				}
-				if !strings.HasPrefix(k, "s-") {
-					continue
-				}
-				if _, ok := s.decode(v, now); !ok {
-					_ = s.kv.Remove(c, k)
-				}
-			}
-			cancel()
+			s.sweep(ctx)
 		}
 	}()
+}
+
+// sweep is one pass of the janitor.
+func (s *SharedStore) sweep(ctx context.Context) {
+	c, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	raw, err := s.kv.Snapshot(c)
+	if err != nil {
+		return
+	}
+	now := time.Now()
+	for k, v := range raw {
+		if strings.HasPrefix(k, blockPrefix) {
+			if _, ok := s.decodeBlock(v, now); !ok {
+				_ = s.kv.Remove(c, k) // an expired block
+			}
+			continue
+		}
+		if !strings.HasPrefix(k, "s-") {
+			continue
+		}
+		if _, ok := s.decode(v, now); !ok {
+			_ = s.kv.Remove(c, k)
+		}
+	}
 }
 
 // A renewal of one session must not run on two replicas at once (Roadmap Phase 95): the identity provider rotates the

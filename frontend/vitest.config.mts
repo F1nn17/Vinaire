@@ -14,5 +14,13 @@ export default defineConfig({
     include: ["src/tests/**/*.test.tsx"],
     setupFiles: ["src/tests/setup.ts"],
     restoreMocks: true,
+    // Roadmap Phase 143: the coverage of the screens, a figure of its own next to the logic's (scripts/coverage.mjs screens).
+    // Every screen is named, also one no test loads; off unless asked for (--coverage).
+    coverage: {
+      provider: "v8",
+      include: ["src/app/**/*.tsx", "src/components/**/*.tsx"],
+      reporter: ["lcovonly", "text-summary"],
+      reportsDirectory: "coverage-screens",
+    },
   },
 });

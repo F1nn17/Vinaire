@@ -58,9 +58,9 @@ cosign verify ghcr.io/f1nn17/vinaire:1.9.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-[`scripts/verify-release.sh`](./scripts/verify-release.sh) делает это для образа и chart'а. Как делаются релизы —
+[`scripts/verify-release.sh`](./scripts/verify-release.sh) делает это для образа, chart'а и свидетельств CI релиза.
 Чтобы кластер не пускал ничего, кроме подписанного образа, есть пример политики Kyverno: [deploy/policy](./deploy/policy/README.md).
-в [docs/releasing.ru.md](./docs/releasing.ru.md).
+Как делаются релизы — в [docs/releasing.ru.md](./docs/releasing.ru.md).
 
 ## Стек
 
