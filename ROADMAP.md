@@ -265,6 +265,17 @@ NOTES warning; one `du` per claim and a 10-minute hold after a timeout (that `du
 Not verified: a real (non-test) node, NetworkPolicy on, several replicas. By the owner's decision of 2026-12-24 `du` runs under `timeout 90` where the image
 has it, and plain where it doesn't.
 
+## Phase 138 — фронтенд: тесты экранов, доступность, размер (audit № 10, S-2) ✅ done
+
+Done: component tests (Vitest, `frontend/src/tests/`) for deleting (Secret, claim, several objects), a deployment's restart and delete,
+ending a session, revealing a Secret, measuring a claim and the node terminal; the terminal's login is kept in a ref and dropped once
+sent (the test fails on the old code); `e2e/a11y.spec.ts` (axe, both themes) with its findings fixed, among them a global
+`color: inherit` that silenced the colour classes of buttons; settings, "Add cluster" and metrics-stack split into files; `eslint
+--max-warnings 0`; `scripts/check-bundle.mjs` in CI. Not verified: a screen reader; accessibility of dialogs other than "Add cluster"
+and of the node terminal while a shell is open; browsers other than Chromium.
+Left to the owner: `font: inherit` on buttons and fields still overrides their size and weight classes (fixing it changes how most
+buttons look); ending another session asks for no confirmation.
+
 ## Phase 139 — audit № 10, S-3: architecture, sign-in, maintainability ✅
 
 Done: every limit kept in memory is listed with what is shared (`docs/session-store.md`); with Redis, failed logins are counted by

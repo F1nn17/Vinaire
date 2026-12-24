@@ -8,17 +8,17 @@ import { buildStreamURL } from "@/lib/api/wsUrl";
 import { isPasteShortcut } from "@/lib/terminalKeys";
 import { terminalThemes } from "@/lib/theme";
 
-// The open shell. `login` is sent once, as the first message on the socket (never in the URL), and is
-// not kept by the page after that.
+// The open shell. The login is taken from the page when the socket opens, sent once as the first message
+// (never in the URL) and kept by nobody after that: `takeLogin` hands it over one time only.
 export function NodeShell({
-  login,
+  takeLogin,
   onClosed,
 }: {
-  login: object;
+  takeLogin: () => object | null;
   onClosed: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const loginRef = useRef<object | null>(login);
+  const takeRef = useRef(takeLogin);
   const closedRef = useRef(onClosed);
   useEffect(() => {
     closedRef.current = onClosed;
@@ -48,15 +48,18 @@ export function NodeShell({
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
     };
     ws.onopen = () => {
-      if (!loginRef.current) return;
-      send({ ...loginRef.current, cols: term.cols, rows: term.rows });
-      loginRef.current = null;
+      const login = takeRef.current();
+      if (!login) return;
+      send({ ...login, cols: term.cols, rows: term.rows });
       term.focus();
     };
     ws.onmessage = (event) => {
       if (typeof event.data === "string") term.write(event.data);
     };
-    ws.onclose = () => closedRef.current();
+    ws.onclose = () => {
+      takeRef.current(); // a socket that never opened: drop the login
+      closedRef.current();
+    };
     const data = term.onData((d) => send({ type: "stdin", data: d }));
     const resize = new ResizeObserver(() => {
       fit.fit();

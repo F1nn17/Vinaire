@@ -9,18 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Administrator guide** (Roadmap Phase 139): one page with links, `docs/admin-guide.md` and `.ru.md`.
-
-### Security
-- **Failed logins are counted by all replicas together** with `sessions.store: redis` (Roadmap Phase 139), so the limit no
-  longer grows with the number of replicas. With the Secret store nothing changes. An ACL user of your Redis needs `INCR`,
-  `PTTL`, `PEXPIRE`, `SET` and `DEL` on the key prefix. Every limit kept in memory, and what is shared, is listed in
-  `docs/session-store.md`.
-
-### Changed
-- **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.
-- **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.
-
-### Added
 - **High-availability profile** `charts/vinaire/examples/values-ha.yaml` (Roadmap Phase 141): three replicas spread over the nodes, sessions in Redis
   with Sentinel, NetworkPolicy, metrics and alerts. CI installs it, drains a node and fails the Redis primary.
 - **Redis Sentinel** (`sessions.redis.sentinel`, `REDIS_SENTINEL_ADDRS`/`_MASTER`/`_PASSWORD`): Vinaire follows the primary through a failover.
@@ -34,13 +22,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Measure how full a volume claim is** (Roadmap Phase 133): on a claim's page, **Measure** runs `du` in a pod that mounts it, for storage the kubelet reports nothing about (local-path and the like). As you (needs `pods/exec`), audited, only on request.
 
 ### Changed
+- **Frontend quality** (Roadmap Phase 138): component tests for the actions that delete, restart, reveal or run something,
+  an accessibility check of the main screens, a bundle size budget and no lint warnings — all in CI. The three largest screens are
+  split into files; nothing about what they do changed.
+- **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.
+- **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.
 - **Overview** (Roadmap Phase 131): the Namespaces card has its own scroll bar, so a long list no longer stretches the page; Recent events takes the height of the right column.
 - **Usage bars move smoothly** (Roadmap Phase 132) instead of jumping when new figures arrive (off with the system's reduced-motion setting).
 
 ### Security
+- **Failed logins are counted by all replicas together** with `sessions.store: redis` (Roadmap Phase 139), so the limit no
+  longer grows with the number of replicas. With the Secret store nothing changes. An ACL user of your Redis needs `INCR`,
+  `PTTL`, `PEXPIRE`, `SET` and `DEL` on the key prefix. Every limit kept in memory, and what is shared, is listed in
+  `docs/session-store.md`.
 - **`es-toolkit` 1.52.0 → 1.53.1** (GHSA-mc5p-3gj7-h877, high; a transitive dependency of the frontend).
 
 ### Fixed
+- **Colours and text on buttons and links** (Roadmap Phase 138): a global `color: inherit` overrode every colour class on them,
+  so a red **Delete** looked like ordinary text and the active theme and language switches had dark text in the light theme.
+- **Node terminal** (Roadmap Phase 138): the password or key no longer stays in the page's state after it has been sent.
+- **Accessibility** (Roadmap Phase 138): contrast of hints and of PASS badges, table headers, scrollable blocks, the theme switch's name.
 - **Node terminal** (audit № 10, VNR-21/22): a revoked or expired session now closes SSH at once even if the browser has stopped
   reading; a node that accepts the connection and says nothing no longer holds a slot for ever, and leaving while it connects frees
   the slot. Every WebSocket write has a deadline. A failed login is audited with a reason (`auth`, `host-key`, `unreachable`,
