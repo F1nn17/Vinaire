@@ -274,3 +274,17 @@ all replicas (two replicas tested with miniredis, the script also on a real Redi
 `docs/decisions.md`; an administrator guide. Not verified: two real pods under an attack with a real Redis (`scripts/chaos-redis.sh`
 was not extended or run); the commands of the guide against a new cluster. Left to the owner: whether other limits should be shared;
 whether AGENTS.md's example ClusterRole and write list may move out of it.
+
+## Phase 141 — эксплуатация на 10/10: HA, восстановление, алерты, обновления (аудит № 10, S-5) ✅ done
+
+Профиль `values-ha.yaml` (3 реплики, anti-affinity, Redis с Sentinel, NetworkPolicy, метрики и алерты), CI ставит его и проверяет drain ноды и отказ
+основного Redis (`scripts/ha-profile-drill.sh`, шаг в задании Redis). Поддержка Sentinel (решение — docs/decisions.md). Еженедельное восстановление после
+потери кластера (`scripts/recovery-drill.sh`, workflow `Recovery drill`) с замером времени. `promtool test rules` на каждый алерт
+(`scripts/test-alerts.sh`, promtool из закреплённого установщика). Метрики терминала нод и алерт о занятых местах. Обновление с трёх последних релизов и
+откат (`scripts/upgrade-drill.sh`, задание chart-upgrade).
+
+Проверено в CI (PR #188): профиль HA (drain ноды, переключение Sentinel), обновление и откат с 1.7.0/1.8.0/1.9.0, восстановление (замер 2026-12-24:
+новый кластер 20 с, вход и список кластеров 30 с, пропущенный коммит GitOps применён 30 с).
+
+Не проверено: настоящий кластер из нескольких машин; Sentinel при сетевом разделении (только пропажа основного узла); алерты на живом трафике; восстановление
+с Vault. Вопрос владельцу: `staleLimit: 5m` в HA-профиле (отказ после долгой недоступности) против «доступность прежде всего».

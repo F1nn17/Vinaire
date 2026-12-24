@@ -9,6 +9,13 @@
 | Logs | structured JSON lines on stdout, one per request with `request_id` (and `trace_id` when traced) | on |
 | Audit | every mutating action: a line on stdout and a file (`audit.persistence`), see [security](./security.md) | on |
 
+## Node terminal and alerts
+
+With the metrics on, Vinaire exports `vinaire_node_terminals_open` and `vinaire_node_terminal_slots` (per replica),
+`vinaire_node_terminal_refusals_total{reason}` and `vinaire_node_terminal_closed_total{reason}` (closed by the guard). The reasons come from fixed lists —
+never an address, a user or the SSH server's words — and every series starts at zero. The chart's alerts (`metrics.prometheusRule`) are explained in the
+[runbook](./runbook.md); each has a `promtool` test in which it fires and one in which it stays silent (`scripts/test-alerts.sh`).
+
 ## Traces
 
 Set `tracing.enabled: true` and `tracing.endpoint` (a collector's OTLP/HTTP base URL, e.g. `http://otel-collector.observability:4318`).

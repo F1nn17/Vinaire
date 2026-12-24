@@ -77,6 +77,17 @@ sessions:
       key: ca.crt
     serverName: ""              # the name the certificate is checked against, when addr is an IP or an alias
     maxSessions: 5000           # every replica reads all sessions every few seconds, so this is a cost as well as a limit (at most 50000)
+    # Sentinel (Roadmap Phase 141): instead of addr, name the Sentinels and the name they know the primary by. Vinaire asks
+    # them where the primary is and follows a failover by itself; TLS, the password (passwordSecret) and caSecret apply to the
+    # primary and the Sentinels alike, so their certificates must cover the names the Sentinels announce (use
+    # resolve-hostnames/announce-hostnames with a certificate for the pods' DNS names, or serverName). See docs/session-store.md.
+    sentinel:
+      addrs: []                 # ["redis-sentinel-0.redis-sentinel.redis.svc:26379", ...]; set this OR addr
+      master: ""                # the master name in sentinel.conf, e.g. mymaster
+      passwordSecret:           # only when the Sentinels themselves ask for a password
+        name: ""
+        key: password
+      port: 26379               # for the NetworkPolicy's egress rule
     # networkPolicy.enabled closes every egress that is not listed: name the Redis's pods (or its address) here, e.g.
     #   to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: redis}}}]
     egress:
