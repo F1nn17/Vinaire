@@ -1,14 +1,19 @@
 "use client";
 
 import { useState } from "react";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { friendlyErrorMessage } from "@/lib/api/errors";
 import { revokeSession, useSessions } from "@/lib/api/keycloak";
+import { t } from "@/lib/i18n/translate";
 
 // Who is signed in, and a way to end a session.
 export function SessionsList() {
   const { data, error, mutate } = useSessions();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [ending, setEnding] = useState<{ ref: string; who: string } | null>(
+    null,
+  );
 
   async function end(ref: string) {
     setBusy(ref);
@@ -20,6 +25,7 @@ export function SessionsList() {
       setErr(friendlyErrorMessage(e));
     } finally {
       setBusy(null);
+      setEnding(null);
     }
   }
 
@@ -61,7 +67,9 @@ export function SessionsList() {
                   <button
                     type="button"
                     disabled={s.current || busy === s.ref}
-                    onClick={() => void end(s.ref)}
+                    onClick={() =>
+                      setEnding({ ref: s.ref, who: s.username || s.owner })
+                    }
                     className="rounded-lg border border-border px-2.5 py-1 text-[11px] text-err hover:border-err disabled:opacity-40"
                   >
                     End session
@@ -73,6 +81,19 @@ export function SessionsList() {
         </table>
       )}
       {err && <div className="mt-2 text-xs text-err">{err}</div>}
+      <ConfirmModal
+        open={ending !== null}
+        title="End this session?"
+        message={t(
+          "{who} is signed out at once, with any open terminal or live view. They can sign in again.",
+          { who: ending?.who ?? "" },
+        )}
+        confirmLabel="End session"
+        danger
+        busy={busy !== null}
+        onConfirm={() => ending && void end(ending.ref)}
+        onCancel={() => setEnding(null)}
+      />
     </div>
   );
 }
