@@ -424,6 +424,8 @@ flow.
   mode refuses to start without it; a Redis that can't be used at start stops Vinaire — **never a silent fall back** to memory or the Secret; the caps
   (`REDIS_MAX_SESSIONS`, default 5000, at most 50000, and a byte budget in proportion) are checked inside the guarded write. Audited as the sessions
   already are (`session-revoke`); nothing new is written to a cluster.
+- Redis Sentinel (Roadmap Phase 141, `sessions.redis.sentinel`): the Sentinels are operator configuration like `REDIS_ADDR` (never both, never a request); the primary and
+  the Sentinels share TLS verification and the password; a failed read must drop the cached hash (`Backend.forget`).
 - "Update the look of the sign-in page" (Roadmap Phase 99, `internal/keycloak/theme.go`, `app/(shell)/settings/KeycloakLook.tsx`) adds
   one Keycloak admin call and one read, both about the **saved** realm — a request never names a Keycloak or a realm:
   `GET /api/v1/auth/keycloak/theme-check` (right `get` on `auth.vinaire.io`) loads the realm's public sign-in page through the guarded
@@ -627,7 +629,7 @@ revisited when the code moves is the failure this prevents (history: [docs/decis
    - `docs/security.md` + `security.ru.md` — a new verified property (with the test that keeps it true) or a residual risk,
      including a gap you knowingly leave; `docs/threat-model.md` — a new threat and its control;
      `docs/security-review.md` + `.ru.md` — a new critical path, a new automatic check;
-   - the in-app help (`frontend/src/app/(shell)/settings/HelpGuides.tsx`, `settings/page.tsx`): the Russian text **and** its
+   - the in-app help (`frontend/src/app/(shell)/settings/HelpGuides.tsx`, `settings/help/`): the Russian text **and** its
      English entry in `lib/i18n/dict/en.json` (`npm run check:i18n` fails without it);
    - `charts/vinaire/values.yaml` comments (and its copy `files/defaults.yaml`), `charts/vinaire/examples/`;
    - `docs/decisions.md` — a decision of the owner and why; `docs/releasing.md` + `.ru.md` — anything about making a release;
@@ -1201,6 +1203,7 @@ npm run format:check
 npm run build
 ```
 
+`npm run test:components` in `frontend/` runs the component tests (Vitest + Testing Library, `src/tests/`): a screen that deletes, restarts, ends a session, reveals or runs something gets one that fails if it does so without being asked. `npm run lint` allows no warnings, `npm run check:bundle` (after a build) holds the export to the size budget in `scripts/check-bundle.mjs` — raising it is a reviewed choice — and `e2e/a11y.spec.ts` runs axe-core over the main screens.
 `npm run test:unit` in `frontend/` runs the unit tests of the pure logic in `src/lib/*.test.ts` (Node's own test runner with type stripping; keep such logic free of
 the `@/` alias and of React so it can be tested). `go test ./...` in `backend/` runs the unit tests, the route and codebase rule tests, the documentation checks (`TestDocs…`) and the seeds
 of every fuzz target; the fuzz targets themselves run in the `Security` workflow. Roadmap Phase 23 added a real integration/e2e suite, run against an

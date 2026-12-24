@@ -241,3 +241,32 @@ func TestValidateAddr(t *testing.T) {
 		}
 	}
 }
+
+// Roadmap Phase 141: every node terminal series starts at zero (an alert can see the first one), an unknown word never becomes
+// a label, and the gauges report what is open and the replica's limit.
+func TestNodeTerminalMetrics(t *testing.T) {
+	a := NewApp("1.0.0")
+	a.ObserveTerminalRefusal("auth") // before AddNodeTerminal: nothing to count into, and no panic
+	a.AddNodeTerminal(func() (int, int) { return 2, 5 }, []string{"auth", "limit-total"}, []string{"idle-timeout"})
+	a.ObserveTerminalRefusal("limit-total")
+	a.ObserveTerminalRefusal("root@10.0.0.1: permission denied")
+	a.ObserveTerminalClosed("nonsense")
+	var b strings.Builder
+	if err := a.Reg.WriteText(&b); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, want := range []string{
+		`vinaire_node_terminal_refusals_total{reason="auth"} 0`, `vinaire_node_terminal_refusals_total{reason="limit-total"} 1`,
+		`vinaire_node_terminal_closed_total{reason="idle-timeout"} 0`, "vinaire_node_terminals_open 2", "vinaire_node_terminal_slots 5",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	for _, bad := range []string{"10.0.0.1", "nonsense"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("%q became a label", bad)
+		}
+	}
+}

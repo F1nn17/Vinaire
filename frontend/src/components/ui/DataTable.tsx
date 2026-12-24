@@ -353,10 +353,9 @@ export function DataTable<T>({
         <div
           className="sticky top-0 grid gap-0 border-b border-border bg-surface px-[18px] py-2.5"
           style={{ gridTemplateColumns }}
-          role="row"
         >
           {selection && (
-            <span role="columnheader" className="flex items-center">
+            <span className="flex items-center">
               <RowCheck
                 checked={
                   shownKeys.length > 0 && pickedShown === shownKeys.length
@@ -370,17 +369,7 @@ export function DataTable<T>({
           {visible.map((col) => {
             const active = sort?.header === col.header;
             return (
-              <span
-                key={col.header}
-                role="columnheader"
-                aria-sort={
-                  active
-                    ? sort.dir === "asc"
-                      ? "ascending"
-                      : "descending"
-                    : "none"
-                }
-              >
+              <span key={col.header}>
                 <button
                   type="button"
                   onClick={() => onSort(col.header)}
@@ -393,6 +382,13 @@ export function DataTable<T>({
                   <span aria-hidden className="w-2 text-[9px]">
                     {active ? (sort.dir === "asc" ? "▲" : "▼") : ""}
                   </span>
+                  {active && (
+                    <span className="sr-only">
+                      {sort.dir === "asc"
+                        ? "sorted ascending"
+                        : "sorted descending"}
+                    </span>
+                  )}
                 </button>
               </span>
             );

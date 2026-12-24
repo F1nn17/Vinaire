@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -135,7 +136,40 @@ func (s *testSSH) serve(c net.Conn, cfg *ssh.ServerConfig) {
 	s.closed <- struct{}{}
 }
 
-type testGate struct{ target provision.NodeTerminalTarget }
+type testGate struct {
+	target provision.NodeTerminalTarget
+	counts *gateCounts
+}
+
+// gateCounts is what the metrics would have been told.
+type gateCounts struct {
+	mu              sync.Mutex
+	refused, closed []string
+}
+
+func (c *gateCounts) add(dst *[]string, reason string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	*dst = append(*dst, reason)
+}
+
+func (c *gateCounts) get() (refused, closed []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.refused), slices.Clone(c.closed)
+}
+
+func (g testGate) Refused(reason string) {
+	if g.counts != nil {
+		g.counts.add(&g.counts.refused, reason)
+	}
+}
+
+func (g testGate) Closed(reason string) {
+	if g.counts != nil {
+		g.counts.add(&g.counts.closed, reason)
+	}
+}
 
 func (g testGate) Authorize(http.ResponseWriter, *http.Request) (*clusters.Entry, bool) {
 	return nil, true
@@ -171,13 +205,20 @@ func (a *auditRecords) wait(t *testing.T, action string) map[string]any {
 // startTerminal serves the terminal for target and opens it as a signed-in person, sending the first message.
 func startTerminal(t *testing.T, target provision.NodeTerminalTarget) (*websocket.Conn, *authn.Manager, *auditRecords) {
 	t.Helper()
+	c, mgr, records, _ := startCountedTerminal(t, target)
+	return c, mgr, records
+}
+
+func startCountedTerminal(t *testing.T, target provision.NodeTerminalTarget) (*websocket.Conn, *authn.Manager, *auditRecords, *gateCounts) {
+	t.Helper()
+	counts := &gateCounts{}
 	mgr, err := authn.NewManager(context.Background(), authn.ManagerConfig{AuthMode: "token"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = mgr.Sessions.Create(&authn.Session{ID: "s-live", K8sToken: "t", ExpiresAt: time.Now().Add(time.Hour)})
 	records := &auditRecords{list: map[string]map[string]any{}}
-	handler := ServeNodeTerminal(nil, mgr, nil, testGate{target}, func(action, _, _ string, detail map[string]any) {
+	handler := ServeNodeTerminal(nil, mgr, nil, testGate{target, counts}, func(action, _, _ string, detail map[string]any) {
 		records.mu.Lock()
 		defer records.mu.Unlock()
 		records.list[action] = detail
@@ -194,7 +235,7 @@ func startTerminal(t *testing.T, target provision.NodeTerminalTarget) (*websocke
 	if err := c.WriteMessage(websocket.TextMessage, []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
-	return c, mgr, records
+	return c, mgr, records, counts
 }
 
 func passwordTarget(address, fingerprint, password string) provision.NodeTerminalTarget {
@@ -362,16 +403,51 @@ func TestNodeTerminalLimits(t *testing.T) {
 		}
 	}()
 	take := func(who string) bool {
-		release, ok := takeNodeTerminal(who)
-		if ok {
+		release, refused := takeNodeTerminal(who)
+		if refused == "" {
 			releases = append(releases, release)
 		}
-		return ok
+		return refused == ""
 	}
 	if !take("a") || !take("a") || take("a") {
 		t.Fatal("one person may have exactly two")
 	}
 	if !take("b") || !take("b") || !take("c") || take("d") {
 		t.Fatal("there may be exactly five in all")
+	}
+	// the metric's words say which limit it was, and the gauge what is taken
+	if _, refused := takeNodeTerminal("d"); refused != provision.TerminalLimitTotal {
+		t.Errorf("a full replica said %q", refused)
+	}
+	if open, limit := NodeTerminalSlots(); open != 5 || limit != 5 {
+		t.Errorf("slots = %d of %d", open, limit)
+	}
+}
+
+// Roadmap Phase 141: what the metrics are told - a failed login by its word, a terminal the guard closed by the guard's.
+func TestTheNodeTerminalIsCountedByFixedWords(t *testing.T) {
+	defer setSessionCheckInterval(20 * time.Millisecond)()
+	waitNoTerminals(t)
+	node := newTestSSH(t, false, nil)
+	_, _, records, counts := startCountedTerminal(t, passwordTarget(node.address, node.fingerprint, "wrong"))
+	records.wait(t, "node-terminal-failed")
+	waitNoTerminals(t)
+	if refused, _ := counts.get(); !slices.Equal(refused, []string{"auth"}) {
+		t.Errorf("a wrong password was counted as %v", refused)
+	}
+
+	_, mgr, records, counts := startCountedTerminal(t, passwordTarget(node.address, node.fingerprint, "right"))
+	records.wait(t, "node-terminal")
+	mgr.Sessions.Delete("s-live")
+	records.wait(t, "node-terminal-ended")
+	waitNoTerminals(t)
+	refused, closed := counts.get()
+	if len(refused) != 0 || !slices.Equal(closed, []string{ReasonSessionEnded}) {
+		t.Errorf("a revoked session was counted as refused %v, closed %v", refused, closed)
+	}
+	for _, r := range append(refused, closed...) {
+		if !slices.Contains(append(slices.Clone(provision.TerminalRefusalReasons), GuardReasons...), r) {
+			t.Errorf("%q is not in the fixed lists", r)
+		}
 	}
 }

@@ -158,11 +158,32 @@ spec:
             {{- end }}
             {{- if eq $store "redis" }}
             {{- $r := .Values.sessions.redis | default dict }}
+            {{- $sn := $r.sentinel | default dict }}
+            {{- if $sn.addrs }}
+            {{- if $r.addr }}
+            {{- fail "set sessions.redis.addr or sessions.redis.sentinel.addrs, not both" }}
+            {{- end }}
+            {{- if not $sn.master }}
+            {{- fail "sessions.redis.sentinel.addrs needs sessions.redis.sentinel.master" }}
+            {{- end }}
+            - name: REDIS_SENTINEL_ADDRS
+              value: {{ join "," $sn.addrs | quote }}
+            - name: REDIS_SENTINEL_MASTER
+              value: {{ $sn.master | quote }}
+            {{- with ($sn.passwordSecret | default dict).name }}
+            - name: REDIS_SENTINEL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: {{ ($sn.passwordSecret).key | default "password" | quote }}
+            {{- end }}
+            {{- else }}
             {{- if not $r.addr }}
-            {{- fail "sessions.store=redis needs sessions.redis.addr (host:port)" }}
+            {{- fail "sessions.store=redis needs sessions.redis.addr (host:port) or sessions.redis.sentinel.addrs" }}
             {{- end }}
             - name: REDIS_ADDR
               value: {{ $r.addr | quote }}
+            {{- end }}
             {{- with $r.username }}
             - name: REDIS_USERNAME
               value: {{ . | quote }}

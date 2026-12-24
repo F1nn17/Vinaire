@@ -89,6 +89,9 @@ type Handler struct {
 	// NodeTerminalCIDRs: the networks the node terminal may connect into (NODE_TERMINAL_ALLOWED_CIDRS); empty = any
 	// address a Node object names.
 	NodeTerminalCIDRs []netip.Prefix
+	// NodeTerminalRefused and NodeTerminalClosed count, for /metrics, a terminal not opened and one the guard closed
+	// (Roadmap Phase 141); nil when the metrics are off. They receive fixed words only.
+	NodeTerminalRefused, NodeTerminalClosed func(reason string)
 
 	// OIDCAllowHTTPPrivate (OIDC_ALLOW_HTTP_PRIVATE_NETWORK, a deliberate operator opt-in for a home
 	// server without a certificate): Keycloak may be reached over plain http and its administrator's
