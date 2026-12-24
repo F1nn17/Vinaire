@@ -112,7 +112,7 @@ kubectl create clusterrolebinding chaos-redis-viewer --clusterrole=view --servic
 TOKEN=$(kubectl -n "$NS" create token chaos-viewer --duration=40m)
 read -r POD1 POD2 <<< "$(pods | tr '\n' ' ')"
 say "pods: $POD1 and $POD2"
-kubectl -n "$NS" logs "$POD1" 2>/dev/null | grep -q "sessions are kept sealed in Redis" && ok "pod 1 says it keeps the sessions in Redis" || bad "pod 1 does not report the Redis store"
+grep -q "sessions are kept sealed in Redis" <<<"$(kubectl -n "$NS" logs "$POD1" 2>/dev/null)" && ok "pod 1 says it keeps the sessions in Redis" || bad "pod 1 does not report the Redis store"
 pf "$POD1" $P1 || exit 1
 pf "$POD2" $P2 || exit 1
 

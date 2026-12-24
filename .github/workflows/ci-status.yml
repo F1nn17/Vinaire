@@ -22,6 +22,7 @@ jobs:
       contents: write # push the report's branch
       pull-requests: write
       actions: read # list the workflow runs
+      security-events: read # list the open code scanning alerts
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Write the report

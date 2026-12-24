@@ -3,7 +3,8 @@
 ## Reporting a vulnerability
 
 Please **do not** open a public issue for a security problem. Use GitHub's private reporting:
-**Security → Report a vulnerability** on this repository. Describe what you found, how to reproduce it and
+**Security → Report a vulnerability** on this repository
+(<https://github.com/F1nn17/Vinaire/security/advisories/new>). Describe what you found, how to reproduce it and
 what you think the impact is. You will get an answer within a few days; a fix is released and credited (if you
 wish) before the details are made public.
 

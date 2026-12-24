@@ -27,17 +27,25 @@ func readRepoFile(t *testing.T, path string) string {
 
 func TestCoverageGateIsWiredIn(t *testing.T) {
 	ci := readRepoFile(t, ".github/workflows/ci.yml")
-	for _, want := range []string{"coverage.mjs go ", "coverage.mjs frontend ", "-coverprofile=", "npm run test:coverage", "name: coverage\n"} {
+	for _, want := range []string{"coverage.mjs go ", "coverage.mjs frontend ", "coverage.mjs screens ", "npm run test:screens-coverage", "-coverprofile=", "npm run test:coverage", "name: coverage\n"} {
 		if !strings.Contains(ci, want) {
 			t.Errorf("ci.yml lacks %q", want)
 		}
 	}
-	var baseline struct{ Go, Frontend float64 }
+	var baseline struct {
+		Go, Frontend, Screens float64
+		GoPackages            map[string]float64
+	}
 	if err := json.Unmarshal([]byte(readRepoFile(t, ".github/coverage-baseline.json")), &baseline); err != nil {
 		t.Fatal(err)
 	}
-	if baseline.Go <= 0 || baseline.Frontend <= 0 {
-		t.Errorf("the coverage baseline must hold both numbers: %+v", baseline)
+	if baseline.Go <= 0 || baseline.Frontend <= 0 || baseline.Screens <= 0 {
+		t.Errorf("the coverage baseline must hold the three numbers: %+v", baseline)
+	}
+	for _, pkg := range []string{"internal/api", "internal/authn", "internal/clusters", "internal/gitops", "internal/oidcbroker", "internal/stream"} {
+		if baseline.GoPackages[pkg] <= 0 {
+			t.Errorf("no coverage minimum for %s (a loss there could be paid for elsewhere)", pkg)
+		}
 	}
 	if !strings.Contains(readRepoFile(t, "frontend/scripts/coverage.mjs"), "TOLERANCE = 0.5;") {
 		t.Error("coverage may fall by at most 0.5 points")
