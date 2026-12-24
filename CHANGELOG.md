@@ -67,6 +67,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`es-toolkit` 1.52.0 → 1.53.1** (GHSA-mc5p-3gj7-h877, high; a transitive dependency of the frontend).
 
 ### Fixed
+- A node terminal waiting for a cluster that accepts and never answers no longer keeps its slot: leaving or a revoked session
+  ends the wait, and the node list has 15 s (Roadmap Phase 142, audit VNR-25).
+- An ordinary read of the API now gives up after 60 s instead of waiting for such a cluster for ever. Live streams and
+  writes are not cut.
 - **Simultaneous sign-ins with shared sessions** (`sessions.store: secret` or `redis` in a cluster): most of 200 logins
   arriving together got `503`. The client Vinaire writes its own Secrets with was held to 5 requests a second, and logins
   refused each other; it now has the same limits as the rest (`KUBE_CLIENT_QPS`), and a replica writes one session at a time,
