@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Load-test bench** (Roadmap Phase 140): `scripts/perf/` (fake nodes and pods with KWOK, scenarios, replicas and session stores),
   `vinaire-loadtest` signs each virtual user in with its own token, holds WebSockets and compares two sets of reports; a nightly
   `Performance` workflow fails when the code is more than 20 % worse than the baseline commit. See docs/performance.md.
+- Coverage gate (Go and frontend logic), weekly mutation tests for the security-critical packages, CodeQL, OpenSSF Scorecard
+  and an end-to-end test of the node terminal.
+- Releases will carry a signed archive of CI results and coverage (`vinaire-<version>-ci-evidence.tar.gz`); a weekly pull
+  request updates `docs/ci-status.md`.
+- `deploy/policy/`: an example Kyverno policy that admits only the signed Vinaire image.
 - **Administrator guide** (Roadmap Phase 139): one page with links, `docs/admin-guide.md` and `.ru.md`.
 - **High-availability profile** `charts/vinaire/examples/values-ha.yaml` (Roadmap Phase 141): three replicas spread over the nodes, sessions in Redis
   with Sentinel, NetworkPolicy, metrics and alerts. CI installs it, drains a node and fails the Redis primary.
@@ -52,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   retrying with growing random pauses when another replica was first.
 - **Live updates with many pods**: the 10-minute informer resync no longer replays every unchanged object to every browser, which
   filled their buffers and could drop real changes.
+- A wrong SSH password in the node terminal (and node setup) could be audited as `other` instead of `auth` (OpenSSH
+  refusing the keyboard-interactive attempt); found by the new end-to-end test.
 - **Colours and text on buttons and links** (Roadmap Phase 138): a global `color: inherit` overrode every colour class on them,
   so a red **Delete** looked like ordinary text and the active theme and language switches had dark text in the light theme.
 - **Node terminal** (Roadmap Phase 138): the password or key no longer stays in the page's state after it has been sent.

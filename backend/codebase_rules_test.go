@@ -388,7 +388,7 @@ func TestReleaseWorkflowIsGatedAndScansBeforePush(t *testing.T) {
 }
 
 // Roadmap Phase 117: the CI workflow can be run by hand on a commit and ends with the one job the release gate looks for. That
-// job must need exactly the eight expensive jobs and the guard, run always on a manual run, and fail unless all succeeded.
+// job must need exactly the expensive jobs and the guard, run always on a manual run, and fail unless all succeeded.
 func TestCIFullVerificationWorkflow(t *testing.T) {
 	b, err := os.ReadFile("../.github/workflows/ci.yml")
 	if err != nil {
@@ -398,7 +398,7 @@ func TestCIFullVerificationWorkflow(t *testing.T) {
 	for _, want := range []string{
 		"workflow_dispatch:",
 		"name: Full verification passed",
-		"needs: [guard, integration, keycloak-e2e, chart-upgrade, ha-chaos, ha-keycloak, ha-redis, keycloak-groups, oidc-groups]",
+		"needs: [guard, integration, keycloak-e2e, chart-upgrade, ha-chaos, ha-keycloak, ha-redis, keycloak-groups, oidc-groups, node-terminal]",
 		`!= "success"`,
 		"git merge-base --is-ancestor \"$INPUT_SHA\" origin/main",
 		`"$INPUT_SHA" != "$GITHUB_SHA"`,
@@ -407,8 +407,8 @@ func TestCIFullVerificationWorkflow(t *testing.T) {
 			t.Errorf("ci.yml lacks %q", want)
 		}
 	}
-	// the eight heavy jobs run on pull requests and on a manual run - never on a push
-	for _, job := range []string{"integration", "keycloak-e2e", "ha-chaos", "ha-keycloak", "ha-redis", "keycloak-groups", "oidc-groups", "chart-upgrade"} {
+	// the heavy jobs run on pull requests and on a manual run - never on a push
+	for _, job := range []string{"integration", "keycloak-e2e", "ha-chaos", "ha-keycloak", "ha-redis", "keycloak-groups", "oidc-groups", "chart-upgrade", "node-terminal"} {
 		i := strings.Index(text, "\n  "+job+":")
 		if i < 0 {
 			t.Errorf("ci.yml: job %s is missing", job)

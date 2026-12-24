@@ -137,6 +137,19 @@ jobs:
           bash .github/scripts/verify-gate.sh "$GITHUB_SHA"
           echo "mode=passed" >> "$GITHUB_OUTPUT"
 
+      # Roadmap Phase 137: the results of the required jobs, the coverage and the commit, collected BEFORE anything is
+      # built, so a release can't end up published without its evidence. Signed and attached by the `image` job.
+      - name: Collect the CI evidence
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FULL_VERIFICATION: ${{ steps.fullverification.outputs.mode }}
+        run: bash .github/scripts/ci-evidence.sh "$GITHUB_SHA" "$RUNNER_TEMP/ci-evidence.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-evidence
+          path: ${{ runner.temp }}/ci-evidence.tar.gz
+          if-no-files-found: error
+
   image:
     name: Build, push, sign, attest, release
     needs: gate
@@ -280,6 +293,21 @@ jobs:
             --certificate-identity "https://github.com/${GITHUB_WORKFLOW_REF}" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
 
+      # Roadmap Phase 137: the evidence collected by the gate, signed with the same keyless identity as the image and
+      # verified before it is attached. Kept outside the workspace, so it never enters a build context.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-evidence
+          path: ${{ runner.temp }}/evidence
+      - name: Sign the CI evidence and verify the signature
+        run: |
+          file="vinaire-${VERSION}-ci-evidence.tar.gz"
+          cp "$RUNNER_TEMP/evidence/ci-evidence.tar.gz" "$file"
+          cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
+          cosign verify-blob "$file" --bundle "$file.sigstore.json" \
+            --certificate-identity "https://github.com/${GITHUB_WORKFLOW_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
       # The notes are the CHANGELOG's own section for this version. On a manual run the tag does not
       # exist yet: `gh release create` makes it, on exactly the commit that was built.
       - name: GitHub Release (and the tag)
@@ -299,12 +327,18 @@ jobs:
               echo "**Published without full verification** (\`fullVerification=false\`): the integration, e2e, Keycloak, chart-upgrade and HA-drill jobs were not required to pass for commit $GITHUB_SHA."
             fi
           } >> release-notes.md
+          {
+            echo
+            echo "CI evidence: \`vinaire-${VERSION}-ci-evidence.tar.gz\` (job results, coverage, commit), signed: \`cosign verify-blob <file> --bundle <file>.sigstore.json\`."
+          } >> release-notes.md
           flags=""
           case "$VERSION" in *-*) flags="--prerelease" ;; esac
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             gh release create "$GITHUB_REF_NAME" --verify-tag --title "Vinaire $VERSION" --notes-file release-notes.md $flags \
-              "vinaire-${VERSION}.tgz" vinaire-sbom.cdx.json
+              "vinaire-${VERSION}.tgz" vinaire-sbom.cdx.json \
+              "vinaire-${VERSION}-ci-evidence.tar.gz" "vinaire-${VERSION}-ci-evidence.tar.gz.sigstore.json"
           else
             gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Vinaire $VERSION" --notes-file release-notes.md $flags \
-              "vinaire-${VERSION}.tgz" vinaire-sbom.cdx.json
+              "vinaire-${VERSION}.tgz" vinaire-sbom.cdx.json \
+              "vinaire-${VERSION}-ci-evidence.tar.gz" "vinaire-${VERSION}-ci-evidence.tar.gz.sigstore.json"
           fi

@@ -1,0 +1,58 @@
+name: Mutation tests
+
+# Roadmap Phase 137: coverage says a line ran, not that a test would notice if it were wrong. Gremlins changes the code of
+# the four security-critical packages one small step at a time and expects a test to fail. The threshold of each package is
+# in .github/mutation-thresholds.env: the first measured efficacy minus 2 points. Weekly, because it takes long; also on a
+# pull request that changes how it runs.
+on:
+  schedule:
+    - cron: "11 2 * * 0" # Sundays 02:11 UTC
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths: [".github/workflows/mutation.yml", ".github/mutation-thresholds.env"]
+
+permissions:
+  contents: read
+
+jobs:
+  mutate:
+    name: Mutation (internal/${{ matrix.pkg }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        pkg: [authn, oidcbroker, stream, provision]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Install gremlins
+        run: |
+          . .github/tool-versions.env
+          go install "github.com/go-gremlins/gremlins/cmd/gremlins@v${GREMLINS_VERSION}"
+      - name: Mutate
+        working-directory: backend
+        env:
+          PKG: ${{ matrix.pkg }}
+        run: |
+          . ../.github/mutation-thresholds.env
+          var="MUTATION_MIN_${PKG^^}"
+          min="${!var:-}"
+          if [ -z "$min" ]; then echo "::warning::no threshold for internal/$PKG yet - this run only measures"; min=0; fi
+          rc=0
+          gremlins unleash "./internal/$PKG" --workers 2 --test-cpu 2 --timeout-coefficient 10 \
+            --threshold-efficacy "$min" --output "$GITHUB_WORKSPACE/mutation-$PKG.json" || rc=$?
+          jq -r '"internal/'"$PKG"': efficacy \(.test_efficacy)% (threshold '"$min"'), mutant coverage \(.mutations_coverage)%, killed \(.mutants_killed), lived \(.mutants_lived), not covered \(.mutants_not_covered)"' \
+            "$GITHUB_WORKSPACE/mutation-$PKG.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-${{ matrix.pkg }}
+          path: mutation-${{ matrix.pkg }}.json
+          retention-days: 90

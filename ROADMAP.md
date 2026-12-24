@@ -265,6 +265,15 @@ NOTES warning; one `du` per claim and a 10-minute hold after a timeout (that `du
 Not verified: a real (non-test) node, NetworkPolicy on, several replicas. By the owner's decision of 2026-12-24 `du` runs under `timeout 90` where the image
 has it, and plain where it doesn't.
 
+## Phase 137 — CI/CD, тестирование и цепочка поставок (задача S-1) (размер M) ✅ done
+
+Сделано: порог покрытия (Go и `frontend/src/lib`, не хуже базы больше чем на 0,5 пункта); еженедельные мутационные тесты
+`authn`, `oidcbroker`, `stream`, `provision` с порогом «первый прогон минус 2»; CodeQL и OpenSSF Scorecard; e2e терминала нод
+(sshd в сетевом пространстве ноды k3d, вход по токену); подписанный архив свидетельств CI в релизе и еженедельный PR с
+`docs/ci-status.md`; пример политики Kyverno в `deploy/policy/` (проверен на подписанном и неподписанном образе).
+Не проверено: новые шаги `release.yml` (только на настоящем релизе); сам еженедельный запуск по расписанию и открытие PR ботом
+(нужна настройка репозитория); политика вне k3d.
+
 ## Phase 138 — фронтенд: тесты экранов, доступность, размер (audit № 10, S-2) ✅ done
 
 Done: component tests (Vitest, `frontend/src/tests/`) for deleting (Secret, claim, several objects), a deployment's restart and delete,
