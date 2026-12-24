@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.
 
 ### Added
+- `nodeTerminal.allowedCIDRs`: the networks the node terminal may connect into (checked on the IP dialed). The "only node
+  addresses" rule is documented as what it is — a guard against a mistake, not a boundary. Settings → Security shows when the
+  terminal is on; the install notes warn when the NetworkPolicy blocks SSH.
 - **SSH terminal on the nodes** (Roadmap Phase 135, `nodeTerminal.enabled`, off by default): Nodes → Node terminal. The login is typed each time and not stored; only the cluster's node addresses; needs the right to create nodes and HTTPS; opening and closing are audited. The shell has the SSH account's rights, not your cluster rights.
 - **Measure how full a volume claim is** (Roadmap Phase 133): on a claim's page, **Measure** runs `du` in a pod that mounts it, for storage the kubelet reports nothing about (local-path and the like). As you (needs `pods/exec`), audited, only on request.
 
@@ -23,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`es-toolkit` 1.52.0 → 1.53.1** (GHSA-mc5p-3gj7-h877, high; a transitive dependency of the frontend).
 
 ### Fixed
+- **Node terminal** (audit № 10, VNR-21/22): a revoked or expired session now closes SSH at once even if the browser has stopped
+  reading; a node that accepts the connection and says nothing no longer holds a slot for ever, and leaving while it connects frees
+  the slot. Every WebSocket write has a deadline. A failed login is audited with a reason (`auth`, `host-key`, `unreachable`,
+  `timeout`, `other`).
+- **Measuring a volume claim** (VNR-23): after a timeout Vinaire says that `du` may still be running in the pod and holds that claim
+  back for 10 minutes; one measurement per claim at a time; absurdly large figures no longer overflow.
 - **Ctrl+V pastes in the pod terminal** (Roadmap Phase 130): the terminal sent `^V` to the shell and cancelled the key, so nothing was pasted. Ctrl+V, Ctrl+Shift+V and Cmd+V now go to the browser, with any keyboard layout.
 
 ## [1.9.0] - 2026-12-17
