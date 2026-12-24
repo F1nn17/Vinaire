@@ -124,7 +124,7 @@ check "it synced the first commit" v1 "$(wait_status v1 90 remote_cm)"
 say "back up the two Secrets"
 backup() { kubectl --context "k3d-$MAIN" -n $NS get secret "$1" -o json | jq 'del(.metadata.resourceVersion,.metadata.uid,.metadata.creationTimestamp,.metadata.ownerReferences,.metadata.managedFields)' > "$TMP/backup-$1.json"; }
 backup vinaire-clusters; backup vinaire-clusters-key
-check "the data backup holds the registry and the GitOps document" 2 "$(jq '.data | keys | map(select(. == "clusters" or . == "doc-gitops")) | length' "$TMP/backup-vinaire-clusters.json" | tr -d '\r')"
+check "the data backup holds the registry and the GitOps document" 2 "$(jq '.data | keys | map(select(. == "clusters.json" or . == "doc-gitops")) | length' "$TMP/backup-vinaire-clusters.json" | tr -d '\r')"
 grep -q "$REMOTE_TOKEN" "$TMP/backup-vinaire-clusters.json" && bad "a cluster token is readable in the backup" || ok "no readable cluster token in the data backup"
 
 # ---- the loss ----
