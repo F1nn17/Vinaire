@@ -43,6 +43,7 @@ YAML
 k -n "$NS" rollout status deploy/redis --timeout=120s >/dev/null
 
 table=()
+failed=0
 for store in secret redis; do
   for replicas in 1 3; do
     name=$store-$replicas
@@ -62,17 +63,29 @@ for store in secret redis; do
     for _ in $(seq 1 60); do curl -sf "$NODE_URL/readyz" >/dev/null && break; sleep 1; done
     sleep 5
 
-    "$here/run.sh" "$lt" "$NODE_URL" "$tokens" "$out/$name" s200
+    if ! "$here/run.sh" "$lt" "$NODE_URL" "$tokens" "$out/$name" s200; then
+      echo "== $name: the run failed; the pods' warnings:"
+      k -n "$NS" logs -l app.kubernetes.io/instance=perf --tail=2000 | grep -E "level=(WARN|ERROR)" | tail -20 || true
+      failed=1
+      continue
+    fi
     table+=("$name=$out/$name/s200.json")
 
     # the same load again, one pod deleted a third of the way through
+    # its people sign in afresh: the Secret holds 200 sessions, so the first run's are cleared away
+    k -n "$NS" delete secret vinaire-sessions --ignore-not-found >/dev/null
+    sleep 5
     (sleep $((${DURATION%s} / 3)); k -n "$NS" delete "$(k -n "$NS" get pods -l app.kubernetes.io/instance=perf -o name | head -1)" --wait=false >/dev/null) &
     killer=$!
-    "$here/run.sh" "$lt" "$NODE_URL" "$tokens" "$out/$name-kill" s200
+    if "$here/run.sh" "$lt" "$NODE_URL" "$tokens" "$out/$name-kill" s200; then
+      table+=("$name-one-pod-deleted=$out/$name-kill/s200.json")
+    else
+      failed=1 # with one replica, deleting it can leave nothing to sign in to
+    fi
     wait "$killer"
-    table+=("$name-one-pod-deleted=$out/$name-kill/s200.json")
     k -n "$NS" rollout status deploy -l app.kubernetes.io/instance=perf --timeout=180s >/dev/null
   done
 done
 h uninstall perf -n "$NS" >/dev/null 2>&1 || true
 python3 "$here/summary.py" "${table[@]}" | tee "$out/summary.md"
+exit "$failed"

@@ -116,6 +116,7 @@ func signInOne(client *http.Client, p person, token string) (string, time.Durati
 		return "", 0, err
 	}
 	defer resp.Body.Close()
+	answer, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
 	_, _ = io.Copy(io.Discard, resp.Body)
 	took := time.Since(t0)
 	for _, c := range resp.Cookies() {
@@ -123,7 +124,7 @@ func signInOne(client *http.Client, p person, token string) (string, time.Durati
 			return c.Name + "=" + c.Value, took, nil
 		}
 	}
-	return "", 0, fmt.Errorf("sign-in answered %d without a session cookie", resp.StatusCode)
+	return "", 0, fmt.Errorf("sign-in answered %d without a session cookie: %s", resp.StatusCode, strings.TrimSpace(string(answer)))
 }
 
 type streamRep struct {

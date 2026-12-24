@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -22,7 +24,45 @@ const sessionsSecretName = "vinaire-sessions"
 // SessionBackend is the Secret-backed place for shared sessions. One key per
 // session, changed with a merge patch of that key alone, so replicas never overwrite
 // each other. Values arrive already sealed.
-type SessionBackend struct{ s *SecretStore }
+type SessionBackend struct {
+	s *SecretStore
+	// turn lets one version-checked session write of this replica run at a time (Roadmap Phase 140): every login writes
+	// the same Secret, so a replica's own simultaneous logins refused each other until their retries ran out.
+	turnOnce sync.Once
+	turn     chan struct{}
+}
+
+// guardedAttempts is how often a session write is tried again when another replica changed the Secret in between;
+// the pauses grow to guardedMaxPause and are random, so replicas don't collide in step. The caller's context bounds all.
+const (
+	guardedAttempts = 30
+	guardedMaxPause = 200 * time.Millisecond
+)
+
+// takeTurn waits for this replica's turn to write; the returned function gives it up.
+func (b *SessionBackend) takeTurn(ctx context.Context) (func(), error) {
+	b.turnOnce.Do(func() { b.turn = make(chan struct{}, 1) })
+	select {
+	case b.turn <- struct{}{}:
+		return func() { <-b.turn }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// pause waits a random moment before attempt i (none before the first).
+func pause(ctx context.Context, i int) error {
+	if i == 0 {
+		return ctx.Err()
+	}
+	limit := min(guardedMaxPause, 5*time.Millisecond<<min(i, 10))
+	select {
+	case <-time.After(rand.N(limit)): // #nosec G404 -- spreads retries apart, not a secret
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
 
 // NewSessionBackend is the shared-session backend over any clientset and namespace. The server builds its backend through
 // SecretStore.SessionBackend (which requires the store's key); this is for the integration tests, which put two stores
@@ -83,7 +123,15 @@ func (b *SessionBackend) Put(ctx context.Context, key string, sealed []byte) err
 // saw room for one more can't both take it: the second patch is a Conflict, re-read, and build then sees the first
 // one's session. Roadmap Phase 114 (VAI-03).
 func (b *SessionBackend) PutGuarded(ctx context.Context, key string, build func(current map[string][]byte) ([]byte, error)) error {
-	for i := 0; i < claimAttempts; i++ {
+	done, err := b.takeTurn(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	for i := 0; i < guardedAttempts; i++ {
+		if err := pause(ctx, i); err != nil {
+			return err
+		}
 		sec, err := b.s.clientset.CoreV1().Secrets(b.s.namespace).Get(ctx, sessionsSecretName, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
 			sealed, berr := build(map[string][]byte{})
@@ -130,7 +178,15 @@ func (b *SessionBackend) PutIfPresent(ctx context.Context, key string, sealed []
 // key removed meanwhile is never brought back and two replicas can't both fit a value the Secret has no room for. Roadmap
 // Phase 116 (VAI-06).
 func (b *SessionBackend) ReplaceGuarded(ctx context.Context, key string, build func(current map[string][]byte) ([]byte, error)) (bool, error) {
-	for i := 0; i < claimAttempts; i++ {
+	done, err := b.takeTurn(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer done()
+	for i := 0; i < guardedAttempts; i++ {
+		if err := pause(ctx, i); err != nil {
+			return false, err
+		}
 		sec, err := b.s.clientset.CoreV1().Secrets(b.s.namespace).Get(ctx, sessionsSecretName, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
 			return false, nil

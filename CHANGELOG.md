@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Load-test bench** (Roadmap Phase 140): `scripts/perf/` (fake nodes and pods with KWOK, scenarios, replicas and session stores),
+  `vinaire-loadtest` signs each virtual user in with its own token, holds WebSockets and compares two sets of reports; a nightly
+  `Performance` workflow fails when the code is more than 20 % worse than the baseline commit. See docs/performance.md.
+
+### Changed
+- **Faster under load** (Roadmap Phase 140): search asks for object names only and keeps them for 10 s per identity (a right taken
+  away may still show in search for that long); Overview capacity and the Nodes page make one call for all nodes instead of one per
+  node; live updates check a cluster-wide right once instead of once per namespace.
+
+### Fixed
+- **Simultaneous sign-ins with `sessions.store: secret`**: logins arriving together refused each other (most got `503`). A
+  replica now writes one session at a time and retries, with growing random pauses, when another replica was first.
+- **Live updates with many pods**: the 10-minute informer resync no longer replays every unchanged object to every browser, which
+  filled their buffers and could drop real changes.
+
+
 ### Changed
 - **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.
 - **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.

@@ -606,6 +606,15 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 - **The audit file is a hash chain** (Roadmap Phase 123, `internal/audit/chain.go`): every record goes through `Logger.Write`, which numbers and chains it under one lock; a new audit sink must not write records around it. `Hash` stays the last field of `Entry`. `AUDIT_CHAIN_KEY` is never logged or returned.
 - Phases 0–100 of the roadmap live in `ROADMAP-archive.md`; "ROADMAP.md Phase N" with N ≤ 100 means that file.
 
+## Performance rules (Phase 140)
+
+- **A cache of cluster data is keyed by the credential it was read with and expires** (`internal/api/searchcache.go`, 10 s); it is never
+  filled with Vinaire's own identity and never keeps an error. A new cache, or serving lists from the shared informers to a caller, is a
+  decision to raise first.
+- **No question per node, namespace or object** where one list answers it (`capacity` and `nodes` each made one call per node).
+- A load-test figure is quoted with its hardware. "Not slower" is judged against `scripts/perf/baseline-ref` built and run on the same
+  runner; move that file only in a reviewed change.
+
 ## Documentation in every phase
 
 A phase is not finished until what it changed is written down where a person will look — in the **same branch**, not
