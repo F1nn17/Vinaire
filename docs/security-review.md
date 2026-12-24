@@ -91,6 +91,9 @@ For each: the code, the property to try to break, and what the tests already pro
 * **Coverage and mutation:** coverage may not drop by more than 0.5 points (CI); `authn`, `oidcbroker`, `stream` and `provision`
   are mutation-tested weekly (`mutation.yml`). **CodeQL** and **OpenSSF Scorecard** report to the Security tab.
 * **Node terminal end to end** (`scripts/e2e-node-terminal.sh`): a real sshd on a k3d node, token sign-in.
+* **Resilience drills** (on pull requests): revocation against a Redis failover, a primary cut off from Sentinel, the failed-login
+  count over two pods (`ha-redis`), the age of the pod list after a cut or a lost right (`ha-chaos`); weekly, recovery with a local
+  and a Vault-wrapped key (`recovery.yml`). The drills report figures; they assert bounds, not that nothing is lost.
 * **Release evidence and admission:** a signed archive of job results and coverage on each release (`ci-evidence.sh`); an example
   policy admitting only the signed image (`deploy/policy/`, checked weekly).
 

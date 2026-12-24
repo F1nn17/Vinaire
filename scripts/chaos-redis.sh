@@ -8,7 +8,8 @@
 #   3. more sessions than a Secret can hold (SESSIONS logins, default 250) are all accepted and all work on the other pod;
 #   4. pod 1 is deleted: the session still works on pod 2 and on the pod that replaces it — nobody signs in again;
 #   5. Redis goes away: the pods stop being ready (/readyz) and come back, with the sessions, when it returns;
-#   6. a revoke made on one pod is honoured by the other.
+#   6. a revoke made on one pod is honoured by the other;
+#   7. wrong tokens guessed by turns on the two pods are blocked on the count of both (Roadmap Phase 146).
 #
 # Run it only against a disposable cluster (k3d). It touches nothing outside its namespace and a ClusterRoleBinding named
 # chaos-redis-* (both removed at the end).
@@ -181,6 +182,29 @@ sleep 4; check "the session works on pod 3 or 2 before the revoke" 200 "$(me $P2
 curl -s -o /dev/null -X POST -H "Cookie: vinaire_session=$KEEP" "http://localhost:$P2/api/v1/auth/logout"
 sleep 5
 check "after logging out on pod 2 the cookie is dead" 401 "$(me $P2 "$KEEP")"
+
+say "7. token guessing alternated between the two pods is counted together (Roadmap Phase 146)"
+# The limit is 5 failures for one token and 20 for one address. Each pod sees fewer than that, so a block on both can only come
+# from counting together in Redis. $P2 is the pod that survived, $P3 the one that replaced the deleted pod.
+[ -n "$NEW" ] || { echo "no second pod"; exit 1; }
+attempt() { curl -s -o /dev/null -w '%{http_code}' --max-time 20 -X POST -H "X-Forwarded-For: $3" -H 'Content-Type: application/json' -d "{\"token\":\"$2\"}" "http://localhost:$1/api/v1/auth/login"; }
+codes=""; n=0
+for p in $P2 $P3 $P2 $P3 $P2; do n=$((n+1)); codes="$codes $(attempt $p guessed-token-one 10.55.0.$n)"; done
+check "five wrong guesses of one token, three on one pod and two on the other" " 401 401 401 401 401" "$codes"
+echo "   the sixth, at once, on the pod that saw two of them: $(attempt $P3 guessed-token-one 10.55.0.6) (401: it has not read the block yet)"
+sleep 4
+check "the token is then blocked on the pod that saw two" 429 "$(attempt $P3 guessed-token-one 10.55.0.7)"
+check "and on the pod that saw three" 429 "$(attempt $P2 guessed-token-one 10.55.0.8)"
+
+codes=""
+for i in $(seq 1 20); do p=$P2; [ $((i % 2)) = 0 ] && p=$P3; codes="$codes $(attempt $p "guess-$i" 10.66.0.1)"; done
+check "twenty different tokens from one address, ten on each pod" 20 "$(echo "$codes" | tr ' ' '\n' | grep -c 401)"
+sleep 4
+check "the address is then blocked on one pod" 429 "$(attempt $P2 guess-21 10.66.0.1)"
+check "and on the other" 429 "$(attempt $P3 guess-22 10.66.0.1)"
+check "another address is not blocked" 401 "$(attempt $P2 guess-23 10.66.0.2)"
+blocks=$(rcli "--scan --pattern 'vinaire:sessions:block:*'" | grep -c block)
+[ "$blocks" -ge 2 ] && ok "Redis holds $blocks blocks, named by hashes" || bad "Redis holds $blocks blocks"
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails check(s) FAILED"; exit 1; fi

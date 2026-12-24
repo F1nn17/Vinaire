@@ -291,4 +291,4 @@ time. Kept in case a change reintroduces server-side Node code on that machine.
   weakened: the Sentinels are operator configuration, TLS verification and the password apply to them and to the primary. The price is stated, not hidden:
   asynchronous replication can lose a revocation at a failover.
 - **The HA profile does not switch `sessions.staleLimit` off**: `examples/values-ha.yaml` sets 5 minutes (fail closed after a long outage); remove it to
-  prefer availability. **Open for the owner:** whether that is the right default for the profile.
+  prefer availability. The owner decided on 2026-12-24 to keep 5 minutes: [ADR](./adr/session-stale-limit.md).

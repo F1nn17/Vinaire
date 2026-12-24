@@ -514,7 +514,7 @@ jobs:
     needs: guard
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && needs.guard.result == 'success')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -538,6 +538,11 @@ jobs:
       - name: Run the drill
         run: IMAGE_REPO=vinaire IMAGE_TAG=chaos bash scripts/chaos-ha.sh
 
+      # Roadmap Phase 146: how long the pod list from the informer can show old data (a silently cut connection, a right taken
+      # from Vinaire's ServiceAccount). About 15 minutes, most of it waiting for a watch to end.
+      - name: Pod cache drill
+        run: IMAGE_REPO=vinaire IMAGE_TAG=chaos bash scripts/chaos-podcache.sh
+
       - name: Delete k3d cluster
         if: always()
         run: k3d cluster delete vinaire-chaos
@@ -551,7 +556,7 @@ jobs:
     needs: guard
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && needs.guard.result == 'success')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -574,6 +579,20 @@ jobs:
 
       - name: Run the drill
         run: IMAGE_REPO=vinaire IMAGE_TAG=redischaos bash scripts/chaos-redis.sh
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      # Roadmap Phase 146: how often a revoked session comes back when the Redis primary is killed at once, with and without
+      # min-replicas-to-write 1 (two Redis containers on the runner; the figures go to the job summary).
+      - name: Revoke, then lose the primary
+        working-directory: backend
+        run: |
+          REDIS_FAILOVER_DRILL=1 DRILL_TRIALS=20 DRILL_REPORT="$RUNNER_TEMP/failover.md" go test -run TestDrillRevokeThenFailover -count=1 -v -timeout 20m ./internal/redisstore/
+          cat "$RUNNER_TEMP/failover.md" >> "$GITHUB_STEP_SUMMARY"
 
       # Roadmap Phase 141: charts/vinaire/examples/values-ha.yaml on a server and two agents — three replicas on three nodes,
       # NetworkPolicy enforced, a node drained, the Redis primary taken away with Sentinel.
