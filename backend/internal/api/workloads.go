@@ -95,6 +95,9 @@ type Handler struct {
 	Provisions             *provision.Registry
 	ProvisionAllowInsecure bool
 
+	// NodeTerminalEnabled: the SSH terminal on the cluster's nodes (NODE_TERMINAL_ENABLED), off by default.
+	NodeTerminalEnabled bool
+
 	// OIDCAllowHTTPPrivate (OIDC_ALLOW_HTTP_PRIVATE_NETWORK, a deliberate operator opt-in for a home
 	// server without a certificate): Keycloak may be reached over plain http and its administrator's
 	// password may arrive over plain http — but only on a private network (netguard.IsPrivate), never

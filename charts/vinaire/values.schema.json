@@ -376,6 +376,7 @@
         }
       }
     },
+    "nodeTerminal": {"type": "object", "properties": {"enabled": {"type": "boolean"}}},
     "networkPolicy": {
       "type": "object",
       "properties": {

@@ -366,6 +366,7 @@ func main() {
 		}
 	}
 	workloadsHandler.ProvisionAllowInsecure = os.Getenv("PROVISION_ALLOW_INSECURE") == "true"
+	workloadsHandler.NodeTerminalEnabled = os.Getenv("NODE_TERMINAL_ENABLED") == "true"
 
 	// Roadmap Phase 28: the Helm catalog. Its repositories come only from
 	// configuration (catalog.json built in, or CATALOG_CONFIG), never from a request.
@@ -402,10 +403,12 @@ func main() {
 	streamHandler := unavailableWSHandler
 	logsHandler := unavailableWSHandler
 	execHandler := unavailableWSHandler
+	nodeTerminalHandler := unavailableWSHandler
 	if !registry.Empty() {
 		streamHandler = stream.ServeWS(hubRegistry, registry, registry.Default().Name, cfg.CORSAllowedOrigins, auth)
 		logsHandler = stream.ServeLogs(registry, auth, cfg.CORSAllowedOrigins)
 		execHandler = stream.ServeExec(registry, auth, cfg.CORSAllowedOrigins, workloadsHandler.AuditBackground)
+		nodeTerminalHandler = stream.ServeNodeTerminal(registry, auth, cfg.CORSAllowedOrigins, workloadsHandler.NodeTerminalGate(), workloadsHandler.AuditBackground)
 	}
 
 	// The optional Prometheus endpoint (METRICS_ADDR, Roadmap Phase 117): off unless the operator sets it; always its own
@@ -443,7 +446,8 @@ func main() {
 		cfg:     cfg, auth: auth, h: workloadsHandler,
 		streamHandler: streamHandler, logsHandler: logsHandler, execHandler: execHandler,
 		provisionStream: provisionStream, writeLimiter: writeLimiter,
-		ready: ready, metrics: metricsMW,
+		nodeTerminalHandler: nodeTerminalHandler,
+		ready:               ready, metrics: metricsMW,
 	})
 
 	server := &http.Server{

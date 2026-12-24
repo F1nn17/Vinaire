@@ -3,6 +3,9 @@
 import { useRememberedState } from "@/lib/hooks/useRememberedState";
 import Link from "next/link";
 import { useState } from "react";
+import useSWR from "swr";
+import { getNodeTerminal } from "@/lib/api/nodeTerminal";
+import { t } from "@/lib/i18n/translate";
 import { useNodes, useCapacity } from "@/lib/hooks/useWorkloads";
 import { useNodesStream } from "@/lib/hooks/useNodesStream";
 import { friendlyErrorMessage } from "@/lib/api/errors";
@@ -242,6 +245,10 @@ export default function NodesPage() {
   // (Roadmap Phase 34's detected type) — k3d/kind "nodes" are containers.
   const { data: clusters } = useClusters();
   const selected = useCurrentCluster();
+  const { data: terminal } = useSWR(
+    ["node-terminal", selected],
+    getNodeTerminal,
+  );
   const activeCluster =
     clusters?.find((c) => c.name === selected) ??
     clusters?.find((c) => c.default);
@@ -257,6 +264,14 @@ export default function NodesPage() {
         <div className="text-[15px] font-semibold">Nodes</div>
         <div className="flex items-center gap-3">
           <PillTabs items={tabs} active={tab} onChange={setTab} />
+          {terminal?.enabled && (
+            <Link
+              href="/nodes/terminal"
+              className="rounded-lg border border-border bg-surface px-3.5 py-2 text-[12.5px] font-semibold"
+            >
+              {t("Node terminal")}
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => setAddOpen(true)}
