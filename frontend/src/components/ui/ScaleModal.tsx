@@ -56,6 +56,7 @@ export function ScaleModal({
           </button>
           <input
             type="number"
+            aria-label="Replicas"
             min={0}
             value={value}
             onChange={(e) => setValue(Math.max(0, Number(e.target.value) || 0))}

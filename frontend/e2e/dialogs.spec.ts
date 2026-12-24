@@ -10,17 +10,17 @@ const TOKEN = process.env.E2E_TOKEN ?? "";
 const ns = "vinaire-ci-test";
 const deployment = `/workloads/deployments/detail?namespace=${ns}&name=demo-deployment`;
 
-const dialogs: { at: string; open: string }[] = [
+const dialogs: { at: string; open: string; tab?: string }[] = [
   { at: deployment, open: "Scale" },
   { at: deployment, open: "Restart rollout" },
   { at: deployment, open: "Delete" },
-  { at: `/namespaces/detail?name=${ns}`, open: "Delete" },
+  { at: `/namespaces/detail?name=${ns}`, open: "Delete namespace" },
   { at: "node", open: "Cordon" },
   { at: "node", open: "Drain" },
   { at: "node", open: "Edit labels" },
   { at: "node", open: "Edit taints" },
   { at: "node", open: "Delete node" },
-  { at: "/access-control", open: "Bind a role" },
+  { at: "/access-control", tab: "RoleBindings", open: "Bind a role" },
   { at: "/clusters", open: "Add cluster" },
   { at: "/configmaps", open: "Create" },
 ];
@@ -55,6 +55,8 @@ test.describe("dialogs", () => {
         at = path;
       }
       const what = `${d.at}: ${d.open}`;
+      if (d.tab)
+        await page.getByRole("button", { name: d.tab, exact: true }).click();
       const opener = page.getByRole("button", { name: d.open, exact: true });
       await opener.focus();
       await page.keyboard.press("Enter");
