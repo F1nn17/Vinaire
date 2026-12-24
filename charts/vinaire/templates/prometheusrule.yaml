@@ -53,6 +53,15 @@ spec:
           annotations:
             summary: "Many failed or refused sign-ins"
             description: "A password-guessing attempt, a broken identity provider or a wrong token policy. See docs/runbook.md, 'Sign-ins fail'."
+        - alert: VinaireNodeTerminalSlotsExhausted
+          expr: |
+            max by (namespace, pod) (vinaire_node_terminals_open) >= max by (namespace, pod) (vinaire_node_terminal_slots)
+              or sum by (namespace, pod) (increase(vinaire_node_terminal_refusals_total{reason="limit-total"}[15m])) > 0
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "All node terminal slots of a Vinaire replica are taken"
+            description: "New node terminals are refused on this replica. See docs/runbook.md, 'No free node terminal'."
         - alert: VinaireSessionRenewalsEnding
           expr: sum by (namespace) (rate(vinaire_session_renewals_total{result="ended"}[15m])) > 0.1
           for: 15m

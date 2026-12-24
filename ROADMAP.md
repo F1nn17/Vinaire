@@ -265,6 +265,17 @@ NOTES warning; one `du` per claim and a 10-minute hold after a timeout (that `du
 Not verified: a real (non-test) node, NetworkPolicy on, several replicas. By the owner's decision of 2026-12-24 `du` runs under `timeout 90` where the image
 has it, and plain where it doesn't.
 
+## Phase 138 — фронтенд: тесты экранов, доступность, размер (audit № 10, S-2) ✅ done
+
+Done: component tests (Vitest, `frontend/src/tests/`) for deleting (Secret, claim, several objects), a deployment's restart and delete,
+ending a session, revealing a Secret, measuring a claim and the node terminal; the terminal's login is kept in a ref and dropped once
+sent (the test fails on the old code); `e2e/a11y.spec.ts` (axe, both themes) with its findings fixed, among them a global
+`color: inherit` that silenced the colour classes of buttons; settings, "Add cluster" and metrics-stack split into files; `eslint
+--max-warnings 0`; `scripts/check-bundle.mjs` in CI. Not verified: a screen reader; accessibility of dialogs other than "Add cluster"
+and of the node terminal while a shell is open; browsers other than Chromium.
+Left to the owner: `font: inherit` on buttons and fields still overrides their size and weight classes (fixing it changes how most
+buttons look); ending another session asks for no confirmation.
+
 ## Phase 139 — audit № 10, S-3: architecture, sign-in, maintainability ✅
 
 Done: every limit kept in memory is listed with what is shared (`docs/session-store.md`); with Redis, failed logins are counted by
@@ -287,3 +298,17 @@ whether AGENTS.md's example ClusterRole and write list may move out of it.
 кластеров; вход через OIDC под нагрузкой; рост пропускной способности с репликами (все на одной машине); 5000 pod и 200 человек не выдерживаются (поиск упирается в таймаут); при 5000 pod до сокетов дошло лишь 200 событий, причина не разобрана; настоящий ingress перед репликами; цель «p95 ≤ 2 с при 200 людях» не достигнута.
 **Решения владельца (2026-12-24):** предел памяти чарта по умолчанию поднят до 1Gi; отдавать списки из общих
 informer в пределах прав человека — отдельным PR.
+
+## Phase 141 — эксплуатация на 10/10: HA, восстановление, алерты, обновления (аудит № 10, S-5) ✅ done
+
+Профиль `values-ha.yaml` (3 реплики, anti-affinity, Redis с Sentinel, NetworkPolicy, метрики и алерты), CI ставит его и проверяет drain ноды и отказ
+основного Redis (`scripts/ha-profile-drill.sh`, шаг в задании Redis). Поддержка Sentinel (решение — docs/decisions.md). Еженедельное восстановление после
+потери кластера (`scripts/recovery-drill.sh`, workflow `Recovery drill`) с замером времени. `promtool test rules` на каждый алерт
+(`scripts/test-alerts.sh`, promtool из закреплённого установщика). Метрики терминала нод и алерт о занятых местах. Обновление с трёх последних релизов и
+откат (`scripts/upgrade-drill.sh`, задание chart-upgrade).
+
+Проверено в CI (PR #188): профиль HA (drain ноды, переключение Sentinel), обновление и откат с 1.7.0/1.8.0/1.9.0, восстановление (замер 2026-12-24:
+новый кластер 20 с, вход и список кластеров 30 с, пропущенный коммит GitOps применён 30 с).
+
+Не проверено: настоящий кластер из нескольких машин; Sentinel при сетевом разделении (только пропажа основного узла); алерты на живом трафике; восстановление
+с Vault. Вопрос владельцу: `staleLimit: 5m` в HA-профиле (отказ после долгой недоступности) против «доступность прежде всего».

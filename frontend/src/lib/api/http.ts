@@ -1,4 +1,5 @@
 import { getCurrentCluster } from "@/lib/clusterStore";
+import { reloadAtLogin } from "@/lib/hardRedirect";
 import { tm } from "@/lib/i18n/messages";
 import { API_BASE } from "./config";
 
@@ -47,7 +48,7 @@ export async function apiFetch<T>(
       typeof window !== "undefined" &&
       window.location.pathname !== "/login"
     ) {
-      window.location.href = "/login";
+      reloadAtLogin();
     }
     throw new ApiError(401, "unauthorized");
   }

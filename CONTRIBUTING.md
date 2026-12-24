@@ -10,7 +10,7 @@ Thanks for looking. Issues and pull requests are welcome.
 
   ```bash
   cd backend  && go build ./... && go vet ./... && gofmt -l . && go test ./...
-  cd frontend && npm run lint && npm run check:i18n && npm run check:theme && npx tsc --noEmit && npm run build
+  cd frontend && npm run lint && npm run check:i18n && npm run check:theme && npm run test:unit && npm run test:components && npx tsc --noEmit && npm run build && npm run check:bundle
   ```
 
 - **Tests live with the feature.** A change that fixes a bug adds the test that would have caught it.

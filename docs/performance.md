@@ -107,7 +107,7 @@ CPU are what counts):
 - **The Nodes page asked for each node's metrics separately** (and logged a warning for each on a cluster without
   metrics-server). One list now.
 - **Search listed ten kinds in full, one after another, on every keystroke.** It now asks for metadata only (names; no specs,
-  no Secret data) and keeps the names for 10 s **per identity** — see [security.md](./security.md) (property 55).
+  no Secret data) and keeps the names for 10 s **per identity** — see [security.md](./security.md) (property 57).
 - **Vinaire's client for its own Secrets was held to client-go's 5 requests/s**, and simultaneous logins with shared sessions
   refused each other: most of 200 sign-ins got `503`.
 - **Live updates** asked the cluster about each namespace separately and replayed every object every ten minutes.
