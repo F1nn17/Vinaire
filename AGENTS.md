@@ -283,7 +283,7 @@ flow.
     `gitops-apply` with the commit and counts, only when something was applied
     or failed (not on every no-op poll). Creating/removing sources is, like the
     cluster registry, not gated by Kubernetes RBAC: Phase 36 should revisit it.
-- Sign-in through Keycloak (Roadmap Phase 47, `internal/keycloak`, `internal/api/keycloak.go`)
+- Sign-in through Keycloak (Roadmap Phase 47, `internal/keycloak`, `internal/api/keycloak*.go`)
   — Vinaire's **own** configuration again, plus **writes to a Keycloak** the operator
   names: `POST /api/v1/auth/keycloak/setup` takes a Keycloak administrator's
   credentials (in the POST body, over a secure transport only, wrapped in
@@ -357,7 +357,7 @@ flow.
   there's nowhere to durably persist to otherwise.
 
 - Identity broker for Keycloak sign-in (Roadmap Phase 80, owner's decision of 2026-10-22; `internal/oidcbroker`, `internal/authn/broker.go`,
-  `internal/api/keycloak.go`, chart `templates/users-namespace.yaml`) — the one place where Vinaire acts **with its own identity at
+  `internal/api/keycloak*.go`, chart `templates/users-namespace.yaml`) — the one place where Vinaire acts **with its own identity at
   sign-in**, because there is no caller yet. Kubernetes' API server accepts an OIDC issuer only over https (`url` and `discoveryURL` are
   both validated as https), so with a Keycloak on http it can't be made to trust the ID token. Instead, after Vinaire has verified the
   sign-in itself, `Broker.TokenFor` finds or creates **one ServiceAccount per person** (labelled `vinaire.io/oidc-sub=<sha256 of the
