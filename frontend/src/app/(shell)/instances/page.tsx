@@ -9,6 +9,7 @@ import { UpgradeModal } from "@/components/marketplace/UpgradeModal";
 import { useReleases } from "@/lib/hooks/useCatalog";
 import { BackupsModal } from "@/components/instances/BackupsModal";
 import { DeleteInstanceModal } from "@/components/instances/DeleteInstanceModal";
+import { Dialog } from "@/components/ui/Dialog";
 
 const mono = "font-mono text-xs text-text-muted";
 
@@ -157,9 +158,14 @@ export default function InstancesPage() {
       )}
 
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+        <Dialog
+          onClose={() => setOpen(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        >
           <div className="max-h-[90vh] w-full max-w-xl overflow-auto rounded-xl border border-border bg-surface p-5">
-            <div className="text-sm font-semibold">{open.name}</div>
+            <div data-dialog-title className="text-sm font-semibold">
+              {open.name}
+            </div>
             <div className="mt-3 flex flex-col gap-1.5">
               {open.parts.map((p) => (
                 <div
@@ -193,7 +199,7 @@ export default function InstancesPage() {
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {upgrading && upgrading.origin === "image" && (

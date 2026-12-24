@@ -19,6 +19,7 @@ import {
   toSshTarget,
   type TargetForm,
 } from "./shared";
+import { Dialog } from "@/components/ui/Dialog";
 
 type Phase = "form" | "confirm" | "running" | "done";
 
@@ -118,9 +119,14 @@ export function ResetServerModal({
   }
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4">
+    <Dialog
+      onClose={phase === "running" ? undefined : onClose}
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4"
+    >
       <div className="flex max-h-[92vh] w-full max-w-xl flex-col rounded-xl border border-err/40 bg-surface p-5">
-        <div className="text-sm font-semibold text-err">Reset this server</div>
+        <div data-dialog-title className="text-sm font-semibold text-err">
+          Reset this server
+        </div>
         <div className="mt-1 text-xs text-text-muted">
           {provider === "kubeadm"
             ? "Runs kubeadm reset and clears the CNI configuration, iptables rules and Kubernetes state on the machine."
@@ -219,6 +225,6 @@ export function ResetServerModal({
           )}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

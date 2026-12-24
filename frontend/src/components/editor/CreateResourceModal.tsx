@@ -16,6 +16,7 @@ import {
   type FormState,
 } from "./forms/converters";
 import type { ResourceTemplate } from "./templates";
+import { Dialog } from "@/components/ui/Dialog";
 
 type Mode = "form" | "yaml";
 const modeTabs: { key: Mode; label: string }[] = [
@@ -89,10 +90,15 @@ export function CreateResourceModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={apply.busy ? undefined : onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="flex w-full max-w-3xl flex-col rounded-xl border border-border bg-surface p-5">
         <div className="flex items-center justify-between gap-3">
-          <div className="text-sm font-semibold">Create resource</div>
+          <div data-dialog-title className="text-sm font-semibold">
+            Create resource
+          </div>
           <div className="flex items-center gap-3">
             {templates.length > 1 && (
               <label className="flex items-center gap-2 text-xs text-text-muted">
@@ -198,6 +204,6 @@ export function CreateResourceModal({
           onCancel={apply.cancel}
         />
       )}
-    </div>
+    </Dialog>
   );
 }

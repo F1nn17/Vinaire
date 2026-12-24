@@ -23,6 +23,7 @@ import {
   toSshTarget,
   type TargetForm,
 } from "@/components/ssh/shared";
+import { Dialog } from "@/components/ui/Dialog";
 
 type Phase = "form" | "confirm" | "running" | "done";
 
@@ -184,7 +185,17 @@ export function AddNodeModal({
   const locked = phase === "running";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={
+        locked
+          ? undefined
+          : () => {
+              if (result?.status === "succeeded") onFinished();
+              onClose();
+            }
+      }
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       {resetOpen && (
         <ResetServerModal
           provider={provider}
@@ -195,7 +206,9 @@ export function AddNodeModal({
         />
       )}
       <div className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-xl border border-border bg-surface p-5">
-        <div className="text-sm font-semibold">Add node</div>
+        <div data-dialog-title className="text-sm font-semibold">
+          Add node
+        </div>
         <div className="mt-1 text-xs text-text-faint">
           Vinaire logs into the server over SSH and runs the k3s installer as
           root to join it to this cluster. Credentials are used once, held in
@@ -366,7 +379,7 @@ export function AddNodeModal({
           )}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
 

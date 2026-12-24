@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Dialog } from "@/components/ui/Dialog";
 
 // Roadmap Phase 33's Scale control. `currentReplicas` should be a freshly
 // refetched value (the caller re-validates before rendering this) so a
@@ -29,9 +30,12 @@ export function ScaleModal({
   const [value, setValue] = useState(currentReplicas);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={busy ? undefined : onCancel}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="w-full max-w-sm rounded-xl border border-border bg-surface p-5">
-        <div className="text-sm font-semibold">
+        <div data-dialog-title className="text-sm font-semibold">
           Scale &ldquo;{resourceName}&rdquo;
         </div>
         <div className="mt-1 text-xs text-text-muted">
@@ -87,6 +91,6 @@ export function ScaleModal({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

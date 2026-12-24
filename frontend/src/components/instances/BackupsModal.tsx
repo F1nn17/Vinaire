@@ -12,6 +12,7 @@ import {
   useBackups,
   type BackupItem,
 } from "@/lib/api/backups";
+import { Dialog } from "@/components/ui/Dialog";
 
 const field =
   "rounded-lg border border-border bg-surface-2 px-3 py-1.75 font-mono text-xs outline-none";
@@ -117,9 +118,14 @@ export function BackupsModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="max-h-[90vh] w-full max-w-2xl overflow-auto rounded-xl border border-border bg-surface p-5">
-        <div className="text-sm font-semibold">Backups of {instance.name}</div>
+        <div data-dialog-title className="text-sm font-semibold">
+          Backups of {instance.name}
+        </div>
 
         {!imageOnly ? (
           <div className="mt-3 text-xs text-text-muted">
@@ -342,6 +348,6 @@ export function BackupsModal({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

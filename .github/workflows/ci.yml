@@ -290,7 +290,7 @@ jobs:
 
       - name: Install Playwright browsers
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium firefox webkit
 
       - name: Start frontend dev server
         working-directory: frontend
@@ -788,8 +788,21 @@ jobs:
       - name: Build the image from this checkout
         run: docker build -t vinaire:nodeterm .
 
+      # Roadmap Phase 145: the stand also opens a shell in a browser (axe, keyboard).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: npm ci and Playwright's browser
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
       - name: Run the stand
-        run: IMAGE_REPO=vinaire IMAGE_TAG=nodeterm bash scripts/e2e-node-terminal.sh
+        run: IMAGE_REPO=vinaire IMAGE_TAG=nodeterm E2E_BROWSER=1 bash scripts/e2e-node-terminal.sh
 
   # Roadmap Phase 117: the one job the Release gate looks for. It runs (always) on a manual run only and fails unless every
   # job it needs finished `success` - skipped, cancelled and failure all count as not verified.

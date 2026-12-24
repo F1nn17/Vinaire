@@ -5,6 +5,7 @@ import { useClusters } from "@/lib/hooks/useClusters";
 import { useCurrentCluster } from "@/lib/clusterStore";
 import { buildProxyUrl } from "@/lib/proxyUrl";
 import type { PodPort } from "@/lib/types";
+import { Dialog } from "@/components/ui/Dialog";
 
 // Looks like a TLS port: named for it, or one of the usual suspects.
 function looksLikeHttps(p: PodPort): boolean {
@@ -56,9 +57,14 @@ export function ForwardPortModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="w-full max-w-md rounded-xl border border-border bg-surface p-5">
-        <div className="text-sm font-semibold">Forward port</div>
+        <div data-dialog-title className="text-sm font-semibold">
+          Forward port
+        </div>
         <div className="mt-1 font-mono text-xs text-text-muted">
           {namespace}/{pod}
         </div>
@@ -139,6 +145,6 @@ export function ForwardPortModal({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
