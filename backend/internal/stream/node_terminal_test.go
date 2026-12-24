@@ -139,6 +139,7 @@ func (s *testSSH) serve(c net.Conn, cfg *ssh.ServerConfig) {
 type testGate struct {
 	target provision.NodeTerminalTarget
 	counts *gateCounts
+	hang   bool // Prepare waits until its context ends: a cluster that accepts and says nothing
 }
 
 // gateCounts is what the metrics would have been told.
@@ -175,7 +176,11 @@ func (g testGate) Authorize(http.ResponseWriter, *http.Request) (*clusters.Entry
 	return nil, true
 }
 
-func (g testGate) Prepare(context.Context, *http.Request, []byte) (provision.NodeTerminalTarget, error) {
+func (g testGate) Prepare(ctx context.Context, _ *http.Request, _ []byte) (provision.NodeTerminalTarget, error) {
+	if g.hang {
+		<-ctx.Done()
+		return provision.NodeTerminalTarget{}, errors.New("couldn't list the cluster's nodes")
+	}
 	return g.target, nil
 }
 
@@ -212,13 +217,19 @@ func startTerminal(t *testing.T, target provision.NodeTerminalTarget) (*websocke
 func startCountedTerminal(t *testing.T, target provision.NodeTerminalTarget) (*websocket.Conn, *authn.Manager, *auditRecords, *gateCounts) {
 	t.Helper()
 	counts := &gateCounts{}
+	c, mgr, records := serveTerminal(t, testGate{target: target, counts: counts})
+	return c, mgr, records, counts
+}
+
+func serveTerminal(t *testing.T, gate testGate) (*websocket.Conn, *authn.Manager, *auditRecords) {
+	t.Helper()
 	mgr, err := authn.NewManager(context.Background(), authn.ManagerConfig{AuthMode: "token"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = mgr.Sessions.Create(&authn.Session{ID: "s-live", K8sToken: "t", ExpiresAt: time.Now().Add(time.Hour)})
 	records := &auditRecords{list: map[string]map[string]any{}}
-	handler := ServeNodeTerminal(nil, mgr, nil, testGate{target, counts}, func(action, _, _ string, detail map[string]any) {
+	handler := ServeNodeTerminal(nil, mgr, nil, gate, func(action, _, _ string, detail map[string]any) {
 		records.mu.Lock()
 		defer records.mu.Unlock()
 		records.list[action] = detail
@@ -235,7 +246,7 @@ func startCountedTerminal(t *testing.T, target provision.NodeTerminalTarget) (*w
 	if err := c.WriteMessage(websocket.TextMessage, []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
-	return c, mgr, records, counts
+	return c, mgr, records
 }
 
 func passwordTarget(address, fingerprint, password string) provision.NodeTerminalTarget {
@@ -449,5 +460,43 @@ func TestTheNodeTerminalIsCountedByFixedWords(t *testing.T) {
 		if !slices.Contains(append(slices.Clone(provision.TerminalRefusalReasons), GuardReasons...), r) {
 			t.Errorf("%q is not in the fixed lists", r)
 		}
+	}
+}
+
+// A cluster that does not answer the node list does not hold a slot: not after the browser left, not after the
+// session was revoked, and not for ever while both stay (audit VNR-25).
+func TestASilentClusterDoesNotKeepATerminalSlot(t *testing.T) {
+	defer setSessionCheckInterval(20 * time.Millisecond)()
+	old := nodeTerminalPrepareTimeout
+	defer func() { nodeTerminalPrepareTimeout = old }()
+
+	cases := []struct {
+		name          string
+		limit         time.Duration
+		end           func(*websocket.Conn, *authn.Manager)
+		refused, shut []string
+	}{
+		{"the browser leaves", time.Minute, func(c *websocket.Conn, _ *authn.Manager) { _ = c.Close() }, []string{provision.TerminalAbandoned}, nil},
+		{"the session is revoked", time.Minute, func(_ *websocket.Conn, m *authn.Manager) { m.Sessions.Delete("s-live") }, nil, []string{ReasonSessionEnded}},
+		{"nobody does anything", 300 * time.Millisecond, func(*websocket.Conn, *authn.Manager) {}, []string{"timeout"}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			waitNoTerminals(t)
+			nodeTerminalPrepareTimeout = tc.limit
+			counts := &gateCounts{}
+			c, mgr, _ := serveTerminal(t, testGate{counts: counts, hang: true})
+			for start := time.Now(); openTerminals() == 0; time.Sleep(10 * time.Millisecond) {
+				if time.Since(start) > 3*time.Second {
+					t.Fatal("the terminal was never opened")
+				}
+			}
+			tc.end(c, mgr)
+			waitNoTerminals(t)
+			refused, closed := counts.get()
+			if !slices.Equal(refused, tc.refused) || !slices.Equal(closed, tc.shut) {
+				t.Errorf("counted as refused %v, closed %v; want %v, %v", refused, closed, tc.refused, tc.shut)
+			}
+		})
 	}
 }

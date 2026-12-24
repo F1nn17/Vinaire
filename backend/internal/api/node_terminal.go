@@ -153,7 +153,9 @@ func (h *Handler) NodeTerminalHostKey(w http.ResponseWriter, r *http.Request) {
 	if req.Port == 0 {
 		req.Port = 22
 	}
-	address, err := h.nodeTerminalAddress(r.Context(), clientset, req.Host, req.Port)
+	listCtx, cancelList := context.WithTimeout(r.Context(), ClusterReadTimeout)
+	defer cancelList()
+	address, err := h.nodeTerminalAddress(listCtx, clientset, req.Host, req.Port)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, err.Error())
 		return
