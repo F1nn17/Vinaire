@@ -17,6 +17,21 @@ kubectl rollout status deployment/vinaire -n vinaire
 [README](../README.ru.md#установка-helm). Без доступа в интернет: [air-gapped.ru.md](./air-gapped.ru.md). Как проверить образ
 и чарт перед установкой: [README](../README.ru.md#проверьте-что-ставите).
 
+HTTPS на этом Ingress — ваш сертификат в `tls.crt` и `tls.key`:
+
+```bash
+kubectl create secret tls vinaire-tls -n vinaire --cert=tls.crt --key=tls.key
+# адрес, с которого ваш прокси подключается к Vinaire; с Traefik из k3s:
+PROXY=$(kubectl get pod -n kube-system -l app.kubernetes.io/name=traefik -o jsonpath='{.items[0].status.podIP}')
+helm upgrade vinaire oci://ghcr.io/f1nn17/charts/vinaire --namespace vinaire --reset-then-reuse-values \
+  --set 'ingress.tls[0].secretName=vinaire-tls' --set 'ingress.tls[0].hosts[0]=vinaire.example.com' \
+  --set "trustedProxies[0]=$PROXY/32"
+kubectl rollout status deployment/vinaire -n vinaire
+```
+
+Адрес пода меняется при замене прокси: для постоянной установки укажите небольшую подсеть, где нет никого другого
+([README](../README.ru.md#за-обратным-прокси-который-заканчивает-tls-trustedproxies)).
+
 ## 2. Вход
 
 | Что у вас есть | Что выбрать | Где описано |
@@ -55,12 +70,25 @@ kubectl create token me -n vinaire --duration=1h
 [README](../README.ru.md#больше-одной-реплики), [session-store.ru.md](./session-store.ru.md) (таблица лимитов),
 [observability.ru.md](./observability.ru.md) (метрики, алерты, SIEM), [performance.ru.md](./performance.ru.md).
 
+```bash
+helm upgrade vinaire oci://ghcr.io/f1nn17/charts/vinaire --namespace vinaire --reset-then-reuse-values --set replicaCount=2
+```
+
 ## 5. Резервные копии
 
 - **Состояние самого Vinaire** (реестр кластеров, настройки входа, источники GitOps и ключ, которым они запечатаны):
   копируйте и данные, *и* ключ, и проверьте восстановление: [key-backup.ru.md](./key-backup.ru.md).
 - **Журнал аудита**: `audit.persistence.enabled=true` (одна реплика) или отправляйте логи:
   [security.ru.md](./security.ru.md#как-сохранить-журнал-аудита).
+
+  ```bash
+  helm upgrade vinaire oci://ghcr.io/f1nn17/charts/vinaire --namespace vinaire --reset-then-reuse-values \
+    --set replicaCount=1 --set audit.persistence.enabled=true
+  ```
+
+  С Helm 4 включение на работающем релизе падает (`spec.strategy.rollingUpdate: Forbidden`): выполните ту же
+  команду с `--server-side=false`.
+
 - **Приложения, установленные из образа** (PostgreSQL, MySQL, MariaDB, Redis, Valkey): дампы и снимки со страницы
   приложения, с ролью `vinaire-lifecycle-admin`. Хранилища S3 задаёте вы в `backup.targets`. Дампы не шифруются.
 

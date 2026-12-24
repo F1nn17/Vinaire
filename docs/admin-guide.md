@@ -16,6 +16,21 @@ Serve it over HTTPS and name the proxy that ends TLS in `trustedProxies`, or cre
 trial, registry, production) and what every install needs: [README](../README.md#installation-helm). Without internet access:
 [air-gapped.md](./air-gapped.md). Check the image and chart before installing: [README](../README.md#check-what-you-install).
 
+For HTTPS on that Ingress, with your certificate in `tls.crt` and `tls.key`:
+
+```bash
+kubectl create secret tls vinaire-tls -n vinaire --cert=tls.crt --key=tls.key
+# the address your proxy connects to Vinaire from; with k3s's Traefik:
+PROXY=$(kubectl get pod -n kube-system -l app.kubernetes.io/name=traefik -o jsonpath='{.items[0].status.podIP}')
+helm upgrade vinaire oci://ghcr.io/f1nn17/charts/vinaire --namespace vinaire --reset-then-reuse-values \
+  --set 'ingress.tls[0].secretName=vinaire-tls' --set 'ingress.tls[0].hosts[0]=vinaire.example.com' \
+  --set "trustedProxies[0]=$PROXY/32"
+kubectl rollout status deployment/vinaire -n vinaire
+```
+
+The pod's address changes when the proxy is replaced: for a lasting setup name a small subnet nobody else is in
+([README](../README.md#behind-a-reverse-proxy-that-ends-tls-trustedproxies)).
+
 ## 2. Sign-in
 
 | You have | Use | Where |
@@ -53,12 +68,25 @@ counted per replica, and each replica keeps its own audit file: collect the pods
 [README](../README.md#more-than-one-replica), [session-store.md](./session-store.md) (the table of limits),
 [observability.md](./observability.md) (metrics, alerts, SIEM), [performance.md](./performance.md).
 
+```bash
+helm upgrade vinaire oci://ghcr.io/f1nn17/charts/vinaire --namespace vinaire --reset-then-reuse-values --set replicaCount=2
+```
+
 ## 5. Backups
 
 - **Vinaire's own state** (cluster registry, sign-in settings, GitOps sources and the key that seals them): back up the data
   *and* the key, and try a restore: [key-backup.md](./key-backup.md).
 - **The audit trail**: `audit.persistence.enabled=true` (one replica) or ship the logs:
   [security.md](./security.md#keeping-the-audit-log).
+
+  ```bash
+  helm upgrade vinaire oci://ghcr.io/f1nn17/charts/vinaire --namespace vinaire --reset-then-reuse-values \
+    --set replicaCount=1 --set audit.persistence.enabled=true
+  ```
+
+  With Helm 4, switching this on in a running release fails (`spec.strategy.rollingUpdate: Forbidden`): run the
+  same command with `--server-side=false`.
+
 - **Applications installed from an image** (PostgreSQL, MySQL, MariaDB, Redis, Valkey): dumps and snapshots from the
   application's page, with `vinaire-lifecycle-admin`. S3 targets are set by you in `backup.targets`. Dumps are not encrypted.
 
