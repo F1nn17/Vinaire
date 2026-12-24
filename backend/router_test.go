@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -227,5 +228,38 @@ func TestEmptyCORSListDoesNotOpenTheAPIToOtherSites(t *testing.T) {
 	}
 	if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != "" {
 		t.Errorf("credentials allowed cross-origin: %q", got)
+	}
+}
+
+// An ordinary read carries the common time limit, a WebSocket does not (audit VNR-25).
+func TestReadsAreBoundedAndSocketsAreNot(t *testing.T) {
+	cfg := config.Config{}
+	auth, err := authn.NewManager(t.Context(), authn.ManagerConfig{AuthMode: "token", CookieSameSite: "strict"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.Sessions.Create(&authn.Session{ID: "s", K8sToken: "t", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	var bounded bool
+	r := newRouter(routerDeps{
+		cfg: cfg, auth: auth, h: api.NewHandler(clusters.NewRegistry(), auth, api.ObservabilityConfig{}),
+		streamHandler: func(_ http.ResponseWriter, req *http.Request) { _, bounded = req.Context().Deadline() },
+		logsHandler:   unavailableWSHandler, execHandler: unavailableWSHandler,
+		provisionStream: stream.ServeProvision(nil, auth, nil),
+		writeLimiter:    api.NewWriteRateLimiter(1, 1),
+	})
+	for _, upgrade := range []bool{false, true} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/stream/workloads", nil)
+		req.AddCookie(&http.Cookie{Name: "vinaire_session", Value: "s"})
+		if upgrade {
+			req.Header.Set("Connection", "Upgrade")
+			req.Header.Set("Upgrade", "websocket")
+		}
+		bounded = upgrade // proves the handler ran
+		r.ServeHTTP(httptest.NewRecorder(), req)
+		if bounded == upgrade {
+			t.Errorf("websocket=%v: deadline = %v", upgrade, bounded)
+		}
 	}
 }

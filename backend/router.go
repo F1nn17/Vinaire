@@ -103,6 +103,7 @@ func newRouter(d routerDeps) *chi.Mux {
 
 	r.Route("/api/v1", func(protected chi.Router) {
 		protected.Use(auth.Middleware)
+		protected.Use(api.ReadDeadline(api.ClusterReadTimeout))
 
 		protected.Get("/search", workloadsHandler.Search)
 		protected.Get("/capacity", workloadsHandler.Capacity)
