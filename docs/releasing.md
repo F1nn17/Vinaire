@@ -84,6 +84,31 @@ extra token or GitHub App. Pushing a `v*` tag by hand still works and does the s
 - **The tools CI installs** (k3d, Helm, govulncheck, gosec) are pinned in `.github/tool-versions.env`, k3d and Helm with the
   sha256 of the binary; to update one, change the version (and the hash) there — see the file's header.
 
+## CI evidence attached to a release
+
+The gate also collects what the required jobs concluded for the released commit (CI and Security on the push to `main`, the
+full-verification run, CodeQL when it ran), the coverage measured there and the commit id, **before anything is built**
+([`ci-evidence.sh`](../.github/scripts/ci-evidence.sh)); a required job that did not succeed, a missing run or missing coverage
+stops the release. The publishing job signs that archive with the same keyless identity, verifies it and attaches it to the
+GitHub Release. The coverage is the `coverage` artifact of the CI run, kept 90 days: to release an older commit, run CI for it again.
+
+```bash
+cosign verify-blob vinaire-<version>-ci-evidence.tar.gz \
+  --bundle vinaire-<version>-ci-evidence.tar.gz.sigstore.json \
+  --certificate-identity https://github.com/F1nn17/Vinaire/.github/workflows/release.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+## Coverage, mutation tests and the weekly report
+
+- **Coverage** (`coverage` job of CI): Go statements and the lines of `frontend/src/lib` must not fall more than 0.5 points below
+  `.github/coverage-baseline.json`. When the number rises, raise the baseline (`node frontend/scripts/coverage.mjs go|frontend
+  <report> --update`) with the value **CI** printed; a run on another machine gives slightly different numbers.
+- **Mutation tests** (`mutation.yml`, weekly) for `authn`, `oidcbroker`, `stream` and `provision`; each package's minimum efficacy is
+  in `.github/mutation-thresholds.env` (the first measured run minus 2). It is not part of the release gate.
+- **[ci-status.md](./ci-status.md)** is rewritten weekly by `ci-status.yml`, which opens a pull request. That needs *Allow GitHub
+  Actions to create and approve pull requests* (Settings → Actions → General).
+
 ## Checking a release
 
 ```bash

@@ -1,0 +1,49 @@
+name: CI status report
+
+# Roadmap Phase 137: once a week docs/ci-status.md is rewritten from the runs on main and offered as a pull request. It
+# needs "Allow GitHub Actions to create and approve pull requests" (Settings -> Actions -> General); without it the branch
+# is pushed and this run fails, saying where to open the pull request. A pull request made with the workflow's token does
+# not start other workflows: close and reopen it to run CI on it.
+on:
+  schedule:
+    - cron: "37 7 * * 1" # Mondays 07:37 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: Write docs/ci-status.md and open a pull request
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the report's branch
+      pull-requests: write
+      actions: read # list the workflow runs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Write the report
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/ci-status.sh
+      - name: Offer it as a pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          branch=bot/ci-status
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add docs/ci-status.md
+          if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
+          git commit -m "docs: weekly CI status"
+          # the branch belongs to this workflow alone: last week's commit is replaced
+          git push --force origin "$branch"
+          if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            echo "the open pull request now carries the new report"; exit 0
+          fi
+          gh pr create --base main --head "$branch" --title "docs: weekly CI status" \
+            --body "docs/ci-status.md rewritten from the newest runs on main. Close and reopen to run CI on it." ||
+            { echo "::error::could not open the pull request (is 'Allow GitHub Actions to create and approve pull requests' on?) - open it from https://github.com/$GITHUB_REPOSITORY/compare/main...$branch"; exit 1; }

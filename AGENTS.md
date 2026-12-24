@@ -618,6 +618,13 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 - A load-test figure is quoted with its hardware. "Not slower" is judged against `scripts/perf/baseline-ref` built and run on the same
   runner; move that file only in a reviewed change.
 
+## Phase 137 rules (CI and supply chain)
+
+- **Coverage and mutation numbers are ratchets** (`.github/coverage-baseline.json`, `.github/mutation-thresholds.env`): take them
+  from a CI run; lowering one is argued for in the pull request.
+- **A release attaches signed CI evidence** (`.github/scripts/ci-evidence.sh`, collected by the gate, before anything is built).
+- **`deploy/policy/` names the Release workflow exactly** as the only signer; renaming that workflow changes the policy too.
+
 ## Documentation in every phase
 
 A phase is not finished until what it changed is written down where a person will look — in the **same branch**, not
