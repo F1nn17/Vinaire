@@ -2,6 +2,7 @@
 
 import type { DryRunResult } from "@/lib/api/resources";
 import { YamlDiff } from "./YamlEditor";
+import { Dialog } from "@/components/ui/Dialog";
 
 export function ApplyPreviewModal({
   result,
@@ -22,9 +23,12 @@ export function ApplyPreviewModal({
   const target = `${result.kind} ${result.namespace ? `${result.namespace}/` : ""}${result.name}`;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={busy ? undefined : onCancel}
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="flex w-full max-w-4xl flex-col rounded-xl border border-border bg-surface p-5">
-        <div className="text-sm font-semibold">
+        <div data-dialog-title className="text-sm font-semibold">
           {mode === "create" ? "Review new resource" : "Review changes"}
         </div>
         <div className="mt-1 font-mono text-xs text-text-muted">{target}</div>
@@ -76,6 +80,6 @@ export function ApplyPreviewModal({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

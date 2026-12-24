@@ -30,6 +30,8 @@ export default function NodeTerminalPage() {
   // The login is never React state: it waits in a ref until the socket is open, is handed over once and
   // dropped. The state only says that a terminal is on the screen.
   const login = useRef<object | null>(null);
+  const disconnect = useRef<HTMLButtonElement>(null);
+  const leave = useCallback(() => disconnect.current?.focus(), []);
   const [open, setOpen] = useState(false);
   const [ended, setEnded] = useState(false);
 
@@ -101,6 +103,7 @@ export default function NodeTerminalPage() {
         <>
           <div className="flex items-center gap-3 text-sm text-text-muted">
             <button
+              ref={disconnect}
               type="button"
               className={button}
               onClick={() => {
@@ -113,7 +116,11 @@ export default function NodeTerminalPage() {
             </button>
             {ended && t("The session has ended.")}
           </div>
-          <NodeShell takeLogin={takeLogin} onClosed={() => setEnded(true)} />
+          <NodeShell
+            takeLogin={takeLogin}
+            onClosed={() => setEnded(true)}
+            onLeave={leave}
+          />
         </>
       )}
 

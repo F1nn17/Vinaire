@@ -4,6 +4,7 @@ import { useState } from "react";
 import { t } from "@/lib/i18n/translate";
 import { friendlyErrorMessage } from "@/lib/api/errors";
 import { setSecretKeys } from "@/lib/values/loginHints";
+import { Dialog } from "@/components/ui/Dialog";
 
 const keyRe = /^[-._a-zA-Z0-9]{1,253}$/;
 const inputClass =
@@ -49,9 +50,12 @@ export function SecretKeyModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-border bg-surface p-5 text-sm">
-        <div className="font-semibold">
+        <div data-dialog-title className="font-semibold">
           {t("Add or change a key in {name}", { name })}
         </div>
         <div className="flex flex-wrap gap-1.5 text-[11px]">
@@ -118,6 +122,6 @@ export function SecretKeyModal({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

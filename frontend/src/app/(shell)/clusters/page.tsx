@@ -22,6 +22,7 @@ import {
   clusterTypes,
 } from "@/components/clusters/ClusterTypeBadge";
 import { PlusIcon } from "@/components/icons";
+import { Dialog } from "@/components/ui/Dialog";
 
 // The Clusters page (Roadmap Phase 34): every cluster Vinaire knows, whether
 // it is reachable, what kind it is (correctable), and the wizard for adding
@@ -253,9 +254,19 @@ function ClustersPage() {
       )}
 
       {rotating && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+        <Dialog
+          onClose={
+            rotateBusy
+              ? undefined
+              : () => {
+                  setRotating(null);
+                  setNewToken("");
+                }
+          }
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        >
           <div className="w-full max-w-lg rounded-xl border border-border bg-surface p-5">
-            <div className="text-sm font-semibold">
+            <div data-dialog-title className="text-sm font-semibold">
               Replace the token for &ldquo;{rotating.name}&rdquo;
             </div>
             <div className="mt-1 text-xs text-text-muted">
@@ -299,7 +310,7 @@ function ClustersPage() {
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       <ConfirmModal

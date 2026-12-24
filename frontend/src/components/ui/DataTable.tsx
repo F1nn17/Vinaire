@@ -100,7 +100,8 @@ function readView(search: string, id: string, headers: string[]) {
   const hidden = new Set(
     (p.get(`h_${id}`) ?? "")
       .split("|")
-      .filter((h) => headers.includes(h) && h !== headers[0]),
+      // a column without a header (row actions) cannot be hidden: "".split gives [""]
+      .filter((h) => h !== "" && headers.includes(h) && h !== headers[0]),
   );
   return { sort, query: p.get(`q_${id}`) ?? "", hidden };
 }
@@ -327,23 +328,25 @@ export function DataTable<T>({
                 : ""}
             </summary>
             <div className="absolute right-0 z-20 mt-1 min-w-44 rounded-lg border border-border bg-surface-2 p-2 shadow-lg">
-              {columns.map((c, i) => (
-                <label
-                  key={c.header}
-                  className={`flex items-center gap-2 px-2 py-1 text-xs ${
-                    i === 0 ? "text-text-faint" : "text-text-muted"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={!hidden.has(c.header)}
-                    // the first column names the row — it stays
-                    disabled={i === 0}
-                    onChange={() => toggleColumn(c.header)}
-                  />
-                  {c.header}
-                </label>
-              ))}
+              {columns.map((c, i) =>
+                !c.header ? null : (
+                  <label
+                    key={c.header}
+                    className={`flex items-center gap-2 px-2 py-1 text-xs ${
+                      i === 0 ? "text-text-faint" : "text-text-muted"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={!hidden.has(c.header)}
+                      // the first column names the row — it stays
+                      disabled={i === 0}
+                      onChange={() => toggleColumn(c.header)}
+                    />
+                    {c.header}
+                  </label>
+                ),
+              )}
             </div>
           </details>
         </div>

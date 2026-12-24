@@ -5,7 +5,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { buildStreamURL } from "@/lib/api/wsUrl";
-import { isPasteShortcut } from "@/lib/terminalKeys";
+import { isLeaveShortcut, isPasteShortcut } from "@/lib/terminalKeys";
 import { terminalThemes, useResolvedTheme } from "@/lib/theme";
 import type { ContainerSummary } from "@/lib/types";
 
@@ -26,6 +26,7 @@ export function TerminalTab({
   const [container, setContainer] = useState(containers[0]?.name ?? "");
   const [status, setStatus] = useState<Status>("connecting");
   const containerRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const theme = useResolvedTheme();
 
@@ -55,8 +56,15 @@ export function TerminalTab({
     termRef.current = term;
     term.loadAddon(fitAddon);
     term.open(el);
-    // false = xterm leaves the key alone, so the browser pastes
-    term.attachCustomKeyEventHandler((e) => !isPasteShortcut(e));
+    // false = xterm leaves the key alone, so the browser pastes (or gets the way out)
+    term.attachCustomKeyEventHandler((e) => {
+      if (isLeaveShortcut(e)) {
+        e.preventDefault();
+        if (e.type === "keydown") headerRef.current?.focus();
+        return false;
+      }
+      return !isPasteShortcut(e);
+    });
     fitAddon.fit();
 
     let ws: WebSocket | undefined;
@@ -115,7 +123,11 @@ export function TerminalTab({
 
   return (
     <div className="flex flex-col gap-2.5">
-      <div className="flex items-center gap-2 font-mono text-xs text-text-faint">
+      <div
+        ref={headerRef}
+        tabIndex={-1}
+        className="flex items-center gap-2 font-mono text-xs text-text-faint"
+      >
         <span>Container:</span>
         {containers.length > 1 ? (
           <select
@@ -138,6 +150,9 @@ export function TerminalTab({
         ref={containerRef}
         className="h-[440px] rounded-[10px] border border-border bg-code-bg p-2"
       />
+      <div className="text-[11px] text-text-faint">
+        Press Ctrl+M to leave the terminal.
+      </div>
     </div>
   );
 }

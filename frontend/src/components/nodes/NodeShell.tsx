@@ -5,7 +5,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { buildStreamURL } from "@/lib/api/wsUrl";
-import { isPasteShortcut } from "@/lib/terminalKeys";
+import { isLeaveShortcut, isPasteShortcut } from "@/lib/terminalKeys";
 import { terminalThemes } from "@/lib/theme";
 
 // The open shell. The login is taken from the page when the socket opens, sent once as the first message
@@ -13,16 +13,21 @@ import { terminalThemes } from "@/lib/theme";
 export function NodeShell({
   takeLogin,
   onClosed,
+  onLeave,
 }: {
   takeLogin: () => object | null;
   onClosed: () => void;
+  // the keyboard's way out of the terminal: the caller moves the focus
+  onLeave: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const takeRef = useRef(takeLogin);
   const closedRef = useRef(onClosed);
+  const leaveRef = useRef(onLeave);
   useEffect(() => {
     closedRef.current = onClosed;
-  }, [onClosed]);
+    leaveRef.current = onLeave;
+  }, [onClosed, onLeave]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -40,7 +45,14 @@ export function NodeShell({
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(el);
-    term.attachCustomKeyEventHandler((e) => !isPasteShortcut(e));
+    term.attachCustomKeyEventHandler((e) => {
+      if (isLeaveShortcut(e)) {
+        e.preventDefault();
+        if (e.type === "keydown") leaveRef.current();
+        return false;
+      }
+      return !isPasteShortcut(e);
+    });
     fit.fit();
 
     const ws = new WebSocket(buildStreamURL("/api/v1/nodes/terminal/session"));
@@ -76,9 +88,14 @@ export function NodeShell({
   }, []);
 
   return (
-    <div
-      ref={containerRef}
-      className="h-[520px] rounded-[10px] border border-border bg-code-bg p-2"
-    />
+    <div className="flex flex-col gap-1.5">
+      <div
+        ref={containerRef}
+        className="h-[520px] rounded-[10px] border border-border bg-code-bg p-2"
+      />
+      <div className="text-[11px] text-text-faint">
+        Press Ctrl+M to leave the terminal.
+      </div>
+    </div>
   );
 }

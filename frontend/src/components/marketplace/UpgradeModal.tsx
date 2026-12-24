@@ -9,6 +9,7 @@ import {
 import { useCatalogRepos, useChart } from "@/lib/hooks/useCatalog";
 import { applyErrorMessage } from "@/components/editor/useYamlApply";
 import { YamlEditor } from "@/components/editor/YamlEditor";
+import { Dialog } from "@/components/ui/Dialog";
 
 const inputClass =
   "rounded-lg border border-border bg-surface-2 px-3 py-1.75 text-xs outline-none";
@@ -79,9 +80,14 @@ export function UpgradeModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={busy ? undefined : onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-xl border border-border bg-surface p-5">
-        <div className="text-sm font-semibold">Upgrade {release.name}</div>
+        <div data-dialog-title className="text-sm font-semibold">
+          Upgrade {release.name}
+        </div>
         <div className="mt-1 text-xs text-text-muted">
           Currently {release.chart}-{release.chartVersion} in{" "}
           <span className="font-mono">{release.namespace}</span>.
@@ -193,6 +199,6 @@ export function UpgradeModal({
           )}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
