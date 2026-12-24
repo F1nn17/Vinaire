@@ -169,3 +169,4 @@ own; every grant audited; removal on leaving the group) and a new entry in AGENT
 - ROADMAP.md is large: find a phase with `grep -n "^## Phase" ROADMAP.md` and read only that section.
 - Push feature branches (never `main`); the owner merges the PR, then refresh local `main` and branch the next task from it.
 - A phase marked "discuss first" (e.g. Phase 77) needs the owner's decision before any code.
+- **2026-12-24:** measuring a volume claim may run `timeout 90 du …` in the pod (plain `du` where the image has no `timeout`), so that a long measurement really stops (audit № 10, VNR-23): closing an exec stream does not kill the command.

@@ -15,6 +15,7 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/remotecommand"
+	utilexec "k8s.io/client-go/util/exec"
 )
 
 // Measuring how full a volume claim is when the kubelet doesn't say (local-path and the like): `du` in a pod
@@ -95,23 +96,46 @@ func ParseDU(out string) (int64, error) {
 	return kib * 1024, nil
 }
 
+// duTimeLimit is what `timeout` gives du, in seconds. Closing an exec stream does not kill the command in the pod,
+// so only the pod itself can stop it (owner's decision of 2026-12-24).
+const duTimeLimit = "90"
+
+// ErrDuStopped: du reached the time limit and `timeout` killed it — nothing is left running in the pod.
+var ErrDuStopped = errors.New("du was stopped at the time limit")
+
+// execFunc runs one command in the container and returns what it printed.
+type execFunc func(ctx context.Context, command []string) (stdout string, err error)
+
 // MeasureMount runs du in the container. No shell: the mount path is one argument. partial means du printed a
 // total but also failed (usually files it may not read), so the real figure is higher.
 func MeasureMount(ctx context.Context, clientset kubernetes.Interface, cfg *rest.Config, namespace string, m ClaimMount) (used int64, partial bool, err error) {
-	req := clientset.CoreV1().RESTClient().Post().Resource("pods").Namespace(namespace).Name(m.Pod).SubResource("exec").
-		VersionedParams(&corev1.PodExecOptions{
-			Container: m.Container,
-			Command:   []string{"du", "-s", "-k", "-x", "--", m.Path},
-			Stdout:    true,
-			Stderr:    true,
-		}, scheme.ParameterCodec)
-	executor, err := remotecommand.NewSPDYExecutor(cfg, http.MethodPost, req.URL())
-	if err != nil {
-		return 0, false, err
+	return measureWith(ctx, m.Path, func(ctx context.Context, command []string) (string, error) {
+		req := clientset.CoreV1().RESTClient().Post().Resource("pods").Namespace(namespace).Name(m.Pod).SubResource("exec").
+			VersionedParams(&corev1.PodExecOptions{Container: m.Container, Command: command, Stdout: true, Stderr: true}, scheme.ParameterCodec)
+		executor, err := remotecommand.NewSPDYExecutor(cfg, http.MethodPost, req.URL())
+		if err != nil {
+			return "", err
+		}
+		out, errOut := &limitedBuffer{max: 4 << 10}, &limitedBuffer{max: 1 << 10}
+		err = executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: out, Stderr: errOut})
+		return out.String(), err
+	})
+}
+
+// measureWith runs `timeout 90 du …`, and plain du where the image has no usable `timeout`.
+func measureWith(ctx context.Context, mountPath string, run execFunc) (used int64, partial bool, err error) {
+	du := []string{"du", "-s", "-k", "-x", "--", mountPath}
+	out, runErr := run(ctx, append([]string{"timeout", duTimeLimit}, du...))
+	used, parseErr := ParseDU(out)
+	if parseErr != nil && ctx.Err() == nil {
+		switch status := exitStatus(runErr); {
+		case status == 124 || status == 137 || status == 143: // coreutils says 124; busybox the signal
+			return 0, false, ErrDuStopped
+		case noTimeoutCommand(status, runErr): // missing, or an old busybox that wants `timeout -t`
+			out, runErr = run(ctx, du)
+			used, parseErr = ParseDU(out)
+		}
 	}
-	out, errOut := &limitedBuffer{max: 4 << 10}, &limitedBuffer{max: 1 << 10}
-	runErr := executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: out, Stderr: errOut})
-	used, parseErr := ParseDU(out.String())
 	switch {
 	case ctx.Err() != nil:
 		return 0, false, ctx.Err()
@@ -122,4 +146,17 @@ func MeasureMount(ctx context.Context, clientset kubernetes.Interface, cfg *rest
 	default:
 		return 0, false, parseErr
 	}
+}
+
+// exitStatus is the command's exit code, or -1 when err is not one.
+func exitStatus(err error) int {
+	var exit utilexec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitStatus()
+	}
+	return -1
+}
+
+func noTimeoutCommand(status int, err error) bool {
+	return status == 126 || status == 127 || (err != nil && strings.Contains(err.Error(), "executable file not found"))
 }

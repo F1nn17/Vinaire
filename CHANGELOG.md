@@ -30,8 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reading; a node that accepts the connection and says nothing no longer holds a slot for ever, and leaving while it connects frees
   the slot. Every WebSocket write has a deadline. A failed login is audited with a reason (`auth`, `host-key`, `unreachable`,
   `timeout`, `other`).
-- **Measuring a volume claim** (VNR-23): after a timeout Vinaire says that `du` may still be running in the pod and holds that claim
-  back for 10 minutes; one measurement per claim at a time; absurdly large figures no longer overflow.
+- **Measuring a volume claim** (VNR-23): `du` now runs under `timeout 90`, so a measurement that takes too long is stopped in the
+  pod (in an image without `timeout` it may run on, and Vinaire says so). After one that took too long the claim is held back for
+  10 minutes; one measurement per claim at a time; absurdly large figures no longer overflow.
 - **Ctrl+V pastes in the pod terminal** (Roadmap Phase 130): the terminal sent `^V` to the shell and cancelled the key, so nothing was pasted. Ctrl+V, Ctrl+Shift+V and Cmd+V now go to the browser, with any keyboard layout.
 
 ## [1.9.0] - 2026-12-17

@@ -17,9 +17,13 @@ import (
 
 const measureTimeout = 90 * time.Second
 
-// measureCooldown: Kubernetes does not kill a command when its exec stream is closed, so a du that outlived the
-// wait goes on in the pod. Until it has had time to finish, the same claim is not measured again — otherwise each
-// click would leave one more du behind (audit VNR-23). Kept in this replica's memory.
+// What Vinaire itself waits: a little longer than the `timeout` in the pod, so that one reports first.
+const measureWait = measureTimeout + 10*time.Second
+
+// measureCooldown: Kubernetes does not kill a command when its exec stream is closed, so in an image without
+// `timeout` a du that outlived the wait goes on in the pod. After a measurement that took too long the same claim is
+// not measured again for a while — otherwise each click would leave one more du behind, or walk the whole volume in
+// vain (audit VNR-23). Kept in this replica's memory.
 const measureCooldown = 10 * time.Minute
 
 var measuring = newClaimGate(time.Now)
@@ -50,7 +54,7 @@ func (g *claimGate) take(claim string) (done func(abandoned bool), refused strin
 		return nil, "this claim is already being measured"
 	}
 	if _, held := g.until[claim]; held {
-		return nil, "a measurement of this claim was given up on a short while ago and its du may still be running in the pod; try again in 10 minutes"
+		return nil, "a measurement of this claim took too long a short while ago; try again in 10 minutes"
 	}
 	g.running[claim] = true
 	return func(abandoned bool) {
@@ -136,11 +140,15 @@ func (h *Handler) MeasurePVC(w http.ResponseWriter, r *http.Request) {
 	}
 	// audited before it runs: a command in a pod is on record even if it never returns
 	h.auditLog(r, "measure-pvc", namespace, name, "pod", mount.Pod, "container", mount.Container)
-	ctx, cancel := context.WithTimeout(r.Context(), measureTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), measureWait)
 	defer cancel()
 	used, partial, err := k8s.MeasureMount(ctx, clientset, cfg, namespace, mount)
-	abandoned = ctx.Err() != nil // timed out, or the person left: du is not killed by that
+	// timed out, or the person left (du is not killed by that), or `timeout` stopped it: wait before walking it again
+	abandoned = ctx.Err() != nil || errors.Is(err, k8s.ErrDuStopped)
 	switch {
+	case errors.Is(err, k8s.ErrDuStopped):
+		respondError(w, http.StatusGatewayTimeout, "measuring took longer than 90 seconds; du was stopped")
+		return
 	case errors.Is(err, context.DeadlineExceeded):
 		respondError(w, http.StatusGatewayTimeout, "measuring took longer than 90 seconds; Vinaire stopped waiting, but du may still be running in the pod")
 		return

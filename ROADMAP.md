@@ -262,6 +262,6 @@ xterm отправлял в под `^V` и отменял клавишу; `front
 Done: ending a session closes SSH first; deadlines on every WebSocket write; the SSH handshake and shell are bounded by the context;
 the socket is read while connecting; audited failure reasons; `nodeTerminal.allowedCIDRs`, IPs before names, a security check and a
 NOTES warning; one `du` per claim and a 10-minute hold after a timeout (that `du` goes on was reproduced on k3d); no `int64` overflow.
-Not verified: a real (non-test) node, NetworkPolicy on, several replicas. **Left to the owner:** running `timeout 90 du …` where the
-image has `timeout` (a new command in a pod).
+Not verified: a real (non-test) node, NetworkPolicy on, several replicas. By the owner's decision of 2026-12-24 `du` runs under `timeout 90` where the image
+has it, and plain where it doesn't.
 
