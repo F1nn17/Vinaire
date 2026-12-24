@@ -3,6 +3,7 @@ package stream
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -37,6 +38,9 @@ const (
 
 // How long connecting to the node may take, handshake and shell included (a variable so tests can shorten it).
 var nodeTerminalDialTimeout = 30 * time.Second
+
+// How long the cluster has to answer what Prepare asks it (a variable so tests can shorten it).
+var nodeTerminalPrepareTimeout = 15 * time.Second
 
 var nodeTerminals = struct {
 	sync.Mutex
@@ -116,10 +120,62 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowed
 			return
 		}
 		_ = conn.SetReadDeadline(time.Time{})
-		target, err := gate.Prepare(r.Context(), r, first)
+
+		// The session is watched and the socket is read before anything is asked of the cluster or the node, so
+		// leaving or losing the session ends the attempt and frees the slot.
+		ctx, g := newGuardReason(r.Context(), streamCheck(auth, sess, registry, r.URL.Query().Get("cluster"), entry), idleLimit, maxLifetime)
+		defer g.cancel()
+
+		// Once the session is over, SSH goes first and at once; the browser gets a moment to take the last words,
+		// then the socket is closed under whatever is still writing to it.
+		var live terminalShell
+		defer context.AfterFunc(ctx, func() {
+			live.close()
+			time.AfterFunc(nodeTerminalFarewell, func() { _ = conn.Close() })
+		})()
+
+		// the client: keys and resizes, until it goes
+		go func() {
+			defer g.cancel()
+			for {
+				_, data, err := conn.ReadMessage()
+				if err != nil {
+					return
+				}
+				var msg execControlMessage
+				if ctx.Err() != nil || json.Unmarshal(data, &msg) != nil {
+					continue // nothing typed after the session ended reaches the node
+				}
+				switch msg.Type {
+				case "stdin":
+					g.Touch()
+					if shell := live.get(); shell != nil {
+						if _, err := shell.Write([]byte(msg.Data)); err != nil {
+							return
+						}
+					}
+				case "resize":
+					live.resize(int(msg.Cols), int(msg.Rows))
+				}
+			}
+		}()
+
+		prepareCtx, cancelPrepare := context.WithTimeout(ctx, nodeTerminalPrepareTimeout)
+		defer cancelPrepare()
+		target, err := gate.Prepare(prepareCtx, r, first)
 		clear(first)
 		if err != nil {
-			gate.Refused(provision.TerminalRequest)
+			switch reason := g.Reason(); {
+			case reason != "": // the guard ended it
+				gate.Closed(reason)
+			case ctx.Err() != nil:
+				gate.Refused(provision.TerminalAbandoned)
+			case prepareCtx.Err() != nil:
+				gate.Refused("timeout")
+				err = errors.New("the cluster did not answer in time")
+			default:
+				gate.Refused(provision.TerminalRequest)
+			}
 			_ = out.writeText(err.Error() + "\r\n")
 			return
 		}
@@ -145,44 +201,6 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowed
 			}
 			audit(action, net.JoinHostPort(target.Host, strconv.Itoa(target.Port)), who, detail)
 		}
-
-		ctx, g := newGuardReason(r.Context(), streamCheck(auth, sess, registry, r.URL.Query().Get("cluster"), entry), idleLimit, maxLifetime)
-		defer g.cancel()
-
-		// Once the session is over, SSH goes first and at once; the browser gets a moment to take the last words,
-		// then the socket is closed under whatever is still writing to it.
-		var live terminalShell
-		defer context.AfterFunc(ctx, func() {
-			live.close()
-			time.AfterFunc(nodeTerminalFarewell, func() { _ = conn.Close() })
-		})()
-
-		// the client: keys and resizes, until it goes. Read from the start, so leaving while Vinaire is still
-		// connecting ends the attempt and frees the slot.
-		go func() {
-			defer g.cancel()
-			for {
-				_, data, err := conn.ReadMessage()
-				if err != nil {
-					return
-				}
-				var msg execControlMessage
-				if ctx.Err() != nil || json.Unmarshal(data, &msg) != nil {
-					continue // nothing typed after the session ended reaches the node
-				}
-				switch msg.Type {
-				case "stdin":
-					g.Touch()
-					if shell := live.get(); shell != nil {
-						if _, err := shell.Write([]byte(msg.Data)); err != nil {
-							return
-						}
-					}
-				case "resize":
-					live.resize(int(msg.Cols), int(msg.Rows))
-				}
-			}
-		}()
 
 		dialCtx, cancelDial := context.WithTimeout(ctx, nodeTerminalDialTimeout)
 		defer cancelDial()
