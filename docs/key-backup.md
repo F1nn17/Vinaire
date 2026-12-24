@@ -51,6 +51,9 @@ A new cluster gets the same Vinaire back from the two Secrets, restored **before
 `scripts/recovery-drill.sh` does exactly this weekly in CI (the workflow `Recovery drill`): a cluster with Vinaire and a second cluster it manages
 with a GitOps source; the first is deleted, a new one is created, the two Secrets restored, the chart installed; it then signs in, lists the
 clusters and waits until a commit made while Vinaire was down is applied to the managed cluster. The job's summary has the time of each step.
+Measured in CI on 2026-12-24 (seconds since the cluster was deleted, the image already built): new cluster 20, chart ready with the restored Secrets 29,
+signed in and clusters listed 30, the missed commit applied 30. It is the floor of a tiny k3d setup, not of your cluster: noticing the loss, fetching
+the backup and building machines are not in it.
 
 ## Rotating the key
 
