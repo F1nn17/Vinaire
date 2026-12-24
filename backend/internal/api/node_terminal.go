@@ -172,21 +172,44 @@ func (h *Handler) NodeTerminalHostKey(w http.ResponseWriter, r *http.Request) {
 // log in to its machines), and not too fast.
 func (h *Handler) authorizeNodeTerminal(w http.ResponseWriter, r *http.Request) (*clusters.Entry, *kubernetes.Clientset, bool) {
 	if !h.NodeTerminalEnabled {
+		h.terminalRefused(provision.TerminalDisabled)
 		respondError(w, http.StatusServiceUnavailable, "the node terminal is switched off (chart value nodeTerminal.enabled)")
 		return nil, nil, false
 	}
 	if !h.requireSecureTransport(w, r) {
+		h.terminalRefused(provision.TerminalTransport)
 		return nil, nil, false
 	}
 	entry, clientset, ok := h.resolveCluster(w, r)
-	if !ok || !requireNodeCreate(r.Context(), w, clientset) {
+	if !ok {
+		h.terminalRefused(provision.TerminalCluster)
+		return nil, nil, false
+	}
+	if !requireNodeCreate(r.Context(), w, clientset) {
+		h.terminalRefused(provision.TerminalForbidden)
 		return nil, nil, false
 	}
 	if !nodeTerminalLimiter.limiterFor(ownerKey(r)).Allow() {
+		h.terminalRefused(provision.TerminalRate)
 		respondError(w, http.StatusTooManyRequests, "too many attempts — wait a little and try again")
 		return nil, nil, false
 	}
 	return entry, clientset, true
+}
+
+func (h *Handler) terminalRefused(reason string) {
+	if h.NodeTerminalRefused != nil {
+		h.NodeTerminalRefused(reason)
+	}
+}
+
+// Refused and Closed implement stream.NodeTerminalGate.
+func (g NodeTerminalGate) Refused(reason string) { g.h.terminalRefused(reason) }
+
+func (g NodeTerminalGate) Closed(reason string) {
+	if g.h.NodeTerminalClosed != nil {
+		g.h.NodeTerminalClosed(reason)
+	}
 }
 
 // nodeTerminalAddress is the host:port to dial, only if host is an address a Node object of the cluster names. That

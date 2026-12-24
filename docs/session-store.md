@@ -56,6 +56,38 @@ Rules the chart and the binary keep:
 - The cap (`maxSessions`) and the byte budget are checked inside the write, so two logins racing for the last place cannot both
   get it.
 
+## Sentinel: a failover without a change in Vinaire
+
+Instead of `addr`, name the Sentinels and the name they know the primary by. Vinaire asks them where the primary is and follows a
+failover by itself (go-redis' failover client):
+
+```yaml
+sessions:
+  store: redis
+  redis:
+    sentinel:
+      addrs: [sentinel-0.sentinel.redis.svc:26379, sentinel-1.sentinel.redis.svc:26379, sentinel-2.sentinel.redis.svc:26379]
+      master: mymaster
+      passwordSecret: {name: vinaire-redis, key: password}   # only if the Sentinels ask for one
+    passwordSecret: {name: vinaire-redis, key: password}
+    caSecret: {name: vinaire-redis-ca, key: ca.crt}
+```
+
+The binary reads `REDIS_SENTINEL_ADDRS`, `REDIS_SENTINEL_MASTER` and `REDIS_SENTINEL_PASSWORD`; `REDIS_ADDR` and the Sentinels
+together are refused. TLS, the password, the CA and `serverName` apply to the primary and the Sentinels alike, so **the certificate
+must cover the names they announce**: run Redis and Sentinel with host names (`replica-announce-ip <dns name>`, `sentinel
+resolve-hostnames yes`, `sentinel announce-hostnames yes`), or give one name to check in `serverName`. With `networkPolicy.enabled`,
+`sessions.redis.egress.to` must select the Sentinels' pods too; the chart opens both ports.
+
+**What a failover can lose.** Redis replication is asynchronous: a write the old primary had accepted and not yet sent to the
+replica is gone. A lost login means signing in again. A lost **revocation or logout means that session works again** until it
+expires — after a failover that you care about, end the sessions again (Settings → Sign-in) or disable the person at the provider.
+`min-replicas-to-write 1` and `min-replicas-max-lag` on the Redis narrow the window (at the price of refusing writes while no replica
+is there). `scripts/ha-profile-drill.sh` runs this with a primary, a replica and three Sentinels: the primary is taken away, the
+same session keeps working and new sign-ins work again (the time is printed by the CI job).
+
+[`examples/values-ha.yaml`](../charts/vinaire/examples/values-ha.yaml) is the whole profile with Sentinel.
+
 ## What it costs, and the limits
 
 - A login or a renewal does **not** read the sessions: one Lua script checks the count and the byte budget against two counters kept
@@ -71,9 +103,9 @@ Rules the chart and the binary keep:
   renewals by 50 parallel clients took about 0.7 s and none was refused; the earlier read-everything-under-WATCH code refused almost all
   of them with "the sessions kept changing" at the same load. A real network and a real Redis will be slower — measure yours.
 - Redis is a single point for sign-in: while it is down nobody new can sign in and `/readyz` is 503. Run it with persistence and
-  a replica and a failover (Sentinel, your Redis chart's replication) if sign-in matters. A Redis that **loses** its data signs everyone out — their
+  a replica and Sentinel (above) if sign-in matters. A Redis that **loses** its data signs everyone out — their
   cookies are refused, never admitted — and they sign in again.
-- Vinaire talks to one Redis node (a Sentinel or Cluster address is not followed). Point it at the primary's Service.
+- Redis Cluster is not supported: the scripts touch several keys at once. Use one Redis, or a primary with replicas and Sentinel.
 - Not measured: a Redis over a slow link; `scripts/chaos-redis.sh` drills the behaviour with two pods and `SESSIONS` (250 by default;
   set it higher to try more) logins, not the load. The scripts need Redis 2.6+ and one node (they touch several keys at once).
 

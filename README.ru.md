@@ -469,6 +469,8 @@ trustedProxies:
 
 В Secret помещается около 200 сеансов. Для большего числа людей `sessions.store: redis` хранит сеансы — по-прежнему запечатанными — в
 вашем Redis (`sessions.redis.addr`, пароль из Secret, TLS по умолчанию): см. [docs/session-store.ru.md](./docs/session-store.ru.md).
+Весь профиль — три реплики на разных нодах, Sentinel, NetworkPolicy, метрики и алерты — в
+[`charts/vinaire/examples/values-ha.yaml`](./charts/vinaire/examples/values-ha.yaml); как обновляться и откатываться — в [runbook](./docs/runbook.ru.md#обновление-и-откат).
 
 Реплика, которая не достаёт до API Kubernetes, продолжает принимать сеансы, которые видела в последний раз, поэтому
 отозванный в это время на другой реплике сеанс принимается там, пока API не вернётся. Где отзыв должен держаться и во

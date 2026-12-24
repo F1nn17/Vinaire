@@ -52,10 +52,41 @@ streams into it end within ten seconds. Fix the credentials in Settings (or the 
 2. To cut it immediately: delete their account in the users' namespace (`kubectl -n vinaire-users delete serviceaccount oidc-<name>`) — the credential stops working within seconds — and end their sessions on the Sessions page.
 3. Terminals, logs and live streams they opened end with their session (checked every 10 seconds); a `kubectl` they already have is the cluster's to revoke.
 
+## No free node terminal (`VinaireNodeTerminalSlotsExhausted`)
+
+A replica takes 5 node terminals at once, 2 per person; the sixth is refused. The alert fires when all slots are taken for 5 minutes or a
+terminal was refused for that reason.
+
+1. Who holds them: the audit trail's `node-terminal` records without a matching `node-terminal-ended` (host, user, per replica's stdout).
+2. Terminals end by themselves after `EXEC_IDLE_TIMEOUT` (15 minutes) without input and after `EXEC_MAX_LIFETIME` (4 hours). To free them now, end the
+   holder's session (Settings → Sign-in): the SSH connection closes within seconds.
+3. Other refusals are in `vinaire_node_terminal_refusals_total{reason}` (`forbidden`, `rate`, `auth`, `host-key`, `unreachable`, `timeout`, `request`, …);
+   closes by the guard in `vinaire_node_terminal_closed_total{reason}`. A burst of `auth` or `host-key` is worth a look: somebody is trying logins,
+   or a node was reinstalled.
+
+## The Redis primary failed
+
+With Sentinel (`sessions.redis.sentinel`) Vinaire follows the new primary by itself; sign-in is back a few seconds after the Sentinels have decided
+(`down-after-milliseconds` plus the election). Writes the old primary had not replicated are lost — if a revocation was made just before the failover,
+make it again ([session-store](./session-store.md)). Without Sentinel, point `sessions.redis.addr` at the new primary.
+
+## Upgrading and rolling back
+
+`helm upgrade --reuse-values` to a newer chart, `helm rollback <release> <revision>` back. What survives both, tested by `scripts/upgrade-drill.sh` in CI
+from the three latest releases with two replicas and `sessions.store: secret` (with `memory` a restart always signs people out):
+
+- signed-in sessions, including ones made by the newer version after a rollback;
+- the registry of clusters;
+- group rules: saved by 1.9.0 or newer, they are read by 1.9.0; an older version ignores them and they are there again after the next upgrade.
+
+Check the [changelog](../CHANGELOG.md) before a rollback for anything a newer version writes that the older one does not know. A rollback does not undo
+what was done while the newer version ran (bindings, clusters added).
+
 ## Where the audit trail is
 
 `GET /api/v1/audit` (the audit page) shows this replica's file; the complete trail with several replicas is the stdout of every pod ([observability](./observability.md)).
 
 ## What this runbook does not cover (not verified)
 
-Disaster recovery of the whole cluster, a Vault/OpenBao outage while restoring, and the behaviour of an alert under your Prometheus's own rules: the rules were checked with `promtool` for syntax, not run against live traffic.
+A Vault/OpenBao outage while restoring, and the behaviour of an alert against your traffic: each alert is tested with `promtool test rules` on made-up series
+(`scripts/alerts/alerts_test.yaml`), not on live traffic. Losing the cluster Vinaire runs in is drilled weekly ([key backup](./key-backup.md)).

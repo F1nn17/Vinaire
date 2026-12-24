@@ -430,6 +430,8 @@ flow.
   mode refuses to start without it; a Redis that can't be used at start stops Vinaire — **never a silent fall back** to memory or the Secret; the caps
   (`REDIS_MAX_SESSIONS`, default 5000, at most 50000, and a byte budget in proportion) are checked inside the guarded write. Audited as the sessions
   already are (`session-revoke`); nothing new is written to a cluster.
+- Redis Sentinel (Roadmap Phase 141, `sessions.redis.sentinel`): the Sentinels are operator configuration like `REDIS_ADDR` (never both, never a request); the primary and
+  the Sentinels share TLS verification and the password; a failed read must drop the cached hash (`Backend.forget`).
 - "Update the look of the sign-in page" (Roadmap Phase 99, `internal/keycloak/theme.go`, `app/(shell)/settings/KeycloakLook.tsx`) adds
   one Keycloak admin call and one read, both about the **saved** realm — a request never names a Keycloak or a realm:
   `GET /api/v1/auth/keycloak/theme-check` (right `get` on `auth.vinaire.io`) loads the realm's public sign-in page through the guarded

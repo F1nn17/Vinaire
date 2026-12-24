@@ -265,3 +265,13 @@ NOTES warning; one `du` per claim and a 10-minute hold after a timeout (that `du
 Not verified: a real (non-test) node, NetworkPolicy on, several replicas. By the owner's decision of 2026-12-24 `du` runs under `timeout 90` where the image
 has it, and plain where it doesn't.
 
+## Phase 141 — эксплуатация на 10/10: HA, восстановление, алерты, обновления (аудит № 10, S-5) ✅ done
+
+Профиль `values-ha.yaml` (3 реплики, anti-affinity, Redis с Sentinel, NetworkPolicy, метрики и алерты), CI ставит его и проверяет drain ноды и отказ
+основного Redis (`scripts/ha-profile-drill.sh`, шаг в задании Redis). Поддержка Sentinel (решение — docs/decisions.md). Еженедельное восстановление после
+потери кластера (`scripts/recovery-drill.sh`, workflow `Recovery drill`) с замером времени. `promtool test rules` на каждый алерт
+(`scripts/test-alerts.sh`, promtool из закреплённого установщика). Метрики терминала нод и алерт о занятых местах. Обновление с трёх последних релизов и
+откат (`scripts/upgrade-drill.sh`, задание chart-upgrade).
+
+Не проверено: настоящий кластер из нескольких машин; Sentinel при сетевом разделении (только пропажа основного узла); алерты на живом трафике; восстановление
+с Vault. Вопрос владельцу: `staleLimit: 5m` в HA-профиле (отказ после долгой недоступности) против «доступность прежде всего».

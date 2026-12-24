@@ -64,6 +64,9 @@ const (
 	ReasonMaxLifetime  = "max-lifetime"
 )
 
+// GuardReasons are every word a guard can end a stream with (the values of a metric label).
+var GuardReasons = []string{ReasonSessionEnded, ReasonIdle, ReasonClusterGone, ReasonClusterSwap, ReasonMaxLifetime}
+
 type guard struct {
 	cancel   context.CancelFunc
 	lastSeen atomic.Int64 // unix nanoseconds of the last input

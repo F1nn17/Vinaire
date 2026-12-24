@@ -170,3 +170,12 @@ own; every grant audited; removal on leaving the group) and a new entry in AGENT
 - Push feature branches (never `main`); the owner merges the PR, then refresh local `main` and branch the next task from it.
 - A phase marked "discuss first" (e.g. Phase 77) needs the owner's decision before any code.
 - **2026-12-24:** measuring a volume claim may run `timeout 90 du …` in the pod (plain `du` where the image has no `timeout`), so that a long measurement really stops (audit № 10, VNR-23): closing an exec stream does not kill the command.
+
+## Audit № 10, operations (Roadmap Phase 141)
+
+- **Redis Sentinel is supported rather than refused.** The other way (a Service that points at the primary) needs something else to move it — an
+  operator or a proxy in front of the Sentinels, itself to be made highly available. The client library already follows Sentinel, and nothing is
+  weakened: the Sentinels are operator configuration, TLS verification and the password apply to them and to the primary. The price is stated, not hidden:
+  asynchronous replication can lose a revocation at a failover.
+- **The HA profile does not switch `sessions.staleLimit` off**: `examples/values-ha.yaml` sets 5 minutes (fail closed after a long outage); remove it to
+  prefer availability. **Open for the owner:** whether that is the right default for the profile.

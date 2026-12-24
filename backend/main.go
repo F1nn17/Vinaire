@@ -209,7 +209,8 @@ func main() {
 			os.Exit(1)
 		}
 		backend, err := redisstore.Connect(ctx, redisstore.Options{
-			Addr: cfg.RedisAddr, Username: cfg.RedisUsername, Password: redisstore.Secret(cfg.RedisPassword), DB: cfg.RedisDB,
+			Addr: cfg.RedisAddr, SentinelAddrs: cfg.RedisSentinelAddrs, SentinelMaster: cfg.RedisSentinelMaster,
+			SentinelPassword: redisstore.Secret(cfg.RedisSentinelPassword), Username: cfg.RedisUsername, Password: redisstore.Secret(cfg.RedisPassword), DB: cfg.RedisDB,
 			AllowInsecure: cfg.RedisAllowInsecure, CAFile: cfg.RedisCAFile, ServerName: cfg.RedisServerName,
 			KeyPrefix: cfg.RedisKeyPrefix, MaxSessions: cfg.RedisMaxSessions,
 		})
@@ -226,7 +227,7 @@ func main() {
 		shared.StartJanitor(ctx)
 		auth.UseStore(shared)
 		readyChecks = append(readyChecks, sessionStoreCheck(backend))
-		slog.Info("sessions are kept sealed in Redis, shared by every replica", "addr", cfg.RedisAddr)
+		slog.Info("sessions are kept sealed in Redis, shared by every replica", "addr", cfg.RedisAddr, "sentinels", cfg.RedisSentinelAddrs, "master", cfg.RedisSentinelMaster)
 	default:
 		slog.Error("unknown SESSION_STORE (want memory, secret or redis)", "value", cfg.SessionStore)
 		os.Exit(1)
@@ -430,6 +431,8 @@ func main() {
 		metricsApp := metrics.NewApp(versionFromEnv())
 		metricsApp.AddReadiness(func() bool { return ready.evaluate(context.Background()) })
 		metricsApp.AddConfigFreshness(workloadsHandler.ConfigFreshness)
+		metricsApp.AddNodeTerminal(stream.NodeTerminalSlots, provision.TerminalRefusalReasons, stream.GuardReasons)
+		workloadsHandler.NodeTerminalRefused, workloadsHandler.NodeTerminalClosed = metricsApp.ObserveTerminalRefusal, metricsApp.ObserveTerminalClosed
 		auth.Hooks = authn.Hooks{Login: metricsApp.ObserveLogin, Renewal: metricsApp.ObserveRenewal}
 		metricsMW = metricsApp.Middleware
 		metricsServer = metrics.NewServer(cfg.MetricsAddr, metricsApp)

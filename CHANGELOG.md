@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.
 
 ### Added
+- **High-availability profile** `charts/vinaire/examples/values-ha.yaml` (Roadmap Phase 141): three replicas spread over the nodes, sessions in Redis
+  with Sentinel, NetworkPolicy, metrics and alerts. CI installs it, drains a node and fails the Redis primary.
+- **Redis Sentinel** (`sessions.redis.sentinel`, `REDIS_SENTINEL_ADDRS`/`_MASTER`/`_PASSWORD`): Vinaire follows the primary through a failover.
+- **Node terminal metrics** (open, limit, refusals by reason, closed by the guard) and the alert `VinaireNodeTerminalSlotsExhausted`; every alert has a
+  `promtool` test.
+- **Drills in CI**: recovery from a lost cluster (weekly), upgrade from the three latest releases and rollback.
 - `nodeTerminal.allowedCIDRs`: the networks the node terminal may connect into (checked on the IP dialed). The "only node
   addresses" rule is documented as what it is — a guard against a mistake, not a boundary. Settings → Security shows when the
   terminal is on; the install notes warn when the NetworkPolicy blocks SSH.
