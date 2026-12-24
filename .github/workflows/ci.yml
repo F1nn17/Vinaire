@@ -5,11 +5,11 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  # Roadmap Phase 117 (audit VAI-08): "full verification" of an exact commit. A push to main skips the six expensive jobs
-  # below (integration + e2e, Keycloak browser, chart upgrade, both HA drills); they run on pull requests only, so a release
+  # Roadmap Phase 117 (audit VAI-08): "full verification" of an exact commit. A push to main skips the expensive jobs
+  # below (integration + e2e, Keycloak browser, chart upgrade, the HA drills, the stands); they run on pull requests only, so a release
   # would have no evidence for its own SHA. Run this workflow by hand on main for the merge commit (Actions -> CI -> Run
   # workflow, or `gh workflow run ci.yml --ref main -f sha=<40-hex sha>`): the `guard` job refuses a sha that is not the head of the
-  # ref run, or not reachable from main; the six jobs run; the last job, "Full verification passed", succeeds only if all
+  # ref run, or not reachable from main; those jobs run; the last job, "Full verification passed", succeeds only if all
   # of them did. The Release workflow's gate requires exactly that job (.github/scripts/verify-gate.sh).
   workflow_dispatch:
     inputs:
@@ -74,11 +74,11 @@ jobs:
       - name: go build
         run: go build ./...
 
-      - name: go vet (integration build tag)
+      - name: go vet (integration build tags)
         # Doesn't run the suite (that needs a real cluster — see the
         # integration job below), just makes sure it still compiles on
         # every push, not only on the PRs that job runs for.
-        run: go vet -tags=integration ./...
+        run: go vet -tags=integration ./... && go vet -tags=nodeterminal ./integration/nodeterminal/
 
   frontend:
     name: Frontend (Next.js)
@@ -112,6 +112,70 @@ jobs:
 
       - name: npm run build
         run: npm run build
+
+  # Roadmap Phase 137: coverage must not fall by more than 0.5 percentage points below the baseline kept in
+  # .github/coverage-baseline.json (frontend/scripts/coverage.mjs). The numbers are also this run's "coverage" artifact,
+  # which the release's evidence archive carries (.github/scripts/ci-evidence.sh).
+  coverage:
+    name: Coverage (Go and frontend logic)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Helm (the chart rendering tests need it)
+        run: .github/scripts/install-tools.sh helm
+
+      # the same real Redis as in security.yml, so the session store's code is measured too
+      - name: a real Redis for the session store tests
+        run: |
+          docker run -d --name redis-test -p 6379:6379 redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+          for i in $(seq 1 30); do docker exec redis-test redis-cli ping 2>/dev/null | grep -q PONG && exit 0; sleep 1; done
+          echo "::error::the test Redis did not start"; exit 1
+
+      - name: Go tests with a cover profile
+        working-directory: backend
+        env:
+          REDIS_TEST_ADDR: 127.0.0.1:6379
+        run: go test -count=1 -coverprofile="$RUNNER_TEMP/cover.out" ./...
+
+      - name: Frontend unit tests with coverage
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts
+          npm run test:coverage
+
+      - name: Compare with the baseline
+        run: |
+          set -o pipefail
+          rc=0
+          node frontend/scripts/coverage.mjs go "$RUNNER_TEMP/cover.out" | tee -a coverage.txt || rc=1
+          node frontend/scripts/coverage.mjs frontend frontend/lcov.info | tee -a coverage.txt || rc=1
+          cp "$RUNNER_TEMP/cover.out" go-cover.out
+          cp frontend/lcov.info frontend-lcov.info
+          exit "$rc"
+
+      - name: Keep the numbers
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: |
+            coverage.txt
+            go-cover.out
+            frontend-lcov.info
+          retention-days: 90
 
   # Roadmap Phase 23: real requests against a real, disposable k3d cluster
   # — never mocked client-go, never a mocked backend for the frontend e2e
@@ -660,12 +724,40 @@ jobs:
         if: always()
         run: k3d cluster delete e2e-oidc || true
 
+  # Roadmap Phase 137: the node terminal end to end - a real sshd in the network namespace of a k3d node, Vinaire from the
+  # chart in token sign-in mode (scripts/e2e-node-terminal.sh). PR-only, like the other stands.
+  node-terminal:
+    name: Node terminal (real sshd on a k3d node)
+    needs: guard
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && needs.guard.result == 'success')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install k3d and Helm
+        run: .github/scripts/install-tools.sh k3d helm
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Build the image from this checkout
+        run: docker build -t vinaire:nodeterm .
+
+      - name: Run the stand
+        run: IMAGE_REPO=vinaire IMAGE_TAG=nodeterm bash scripts/e2e-node-terminal.sh
+
   # Roadmap Phase 117: the one job the Release gate looks for. It runs (always) on a manual run only and fails unless every
   # job it needs finished `success` - skipped, cancelled and failure all count as not verified.
   full-verification:
     name: Full verification passed
     if: ${{ always() && github.event_name == 'workflow_dispatch' }}
-    needs: [guard, integration, keycloak-e2e, chart-upgrade, ha-chaos, ha-keycloak, ha-redis, keycloak-groups, oidc-groups]
+    needs: [guard, integration, keycloak-e2e, chart-upgrade, ha-chaos, ha-keycloak, ha-redis, keycloak-groups, oidc-groups, node-terminal]
     runs-on: ubuntu-latest
     steps:
       - name: Every verification job must have succeeded
@@ -676,7 +768,7 @@ jobs:
           printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           bad=$(printf '%s' "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success") | .key] | join(", ")')
           n=$(printf '%s' "$NEEDS" | jq 'length')
-          if [ "$n" -ne 9 ]; then echo "::error::expected 9 verification jobs, saw $n"; exit 1; fi
+          if [ "$n" -ne 10 ]; then echo "::error::expected 10 verification jobs, saw $n"; exit 1; fi
           if [ -n "$bad" ]; then
             echo "::error::not verified - these jobs did not succeed: $bad"; exit 1
           fi
