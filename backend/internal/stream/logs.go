@@ -87,7 +87,7 @@ func ServeLogs(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 		}).Stream(ctx)
 		if err != nil {
 			slog.Warn("logs: stream failed", "namespace", namespace, "name", name, "container", container, "error", err)
-			_ = conn.WriteJSON(logLine{Level: "ERROR", Text: err.Error()})
+			_ = writeJSON(conn, logLine{Level: "ERROR", Text: err.Error()})
 			return
 		}
 		defer readCloser.Close()
@@ -95,7 +95,7 @@ func ServeLogs(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 		scanner := bufio.NewScanner(readCloser)
 		scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 		for scanner.Scan() {
-			if err := conn.WriteJSON(parseLogLine(scanner.Text())); err != nil {
+			if err := writeJSON(conn, parseLogLine(scanner.Text())); err != nil {
 				return
 			}
 		}

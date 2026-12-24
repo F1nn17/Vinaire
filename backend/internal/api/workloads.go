@@ -7,6 +7,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"time"
 
@@ -97,6 +98,9 @@ type Handler struct {
 
 	// NodeTerminalEnabled: the SSH terminal on the cluster's nodes (NODE_TERMINAL_ENABLED), off by default.
 	NodeTerminalEnabled bool
+	// NodeTerminalCIDRs: the networks the node terminal may connect into (NODE_TERMINAL_ALLOWED_CIDRS); empty = any
+	// address a Node object names.
+	NodeTerminalCIDRs []netip.Prefix
 
 	// OIDCAllowHTTPPrivate (OIDC_ALLOW_HTTP_PRIVATE_NETWORK, a deliberate operator opt-in for a home
 	// server without a certificate): Keycloak may be reached over plain http and its administrator's

@@ -31,6 +31,9 @@ const (
 	nodeTerminalTotal     = 5
 )
 
+// How long connecting to the node may take, handshake and shell included (a variable so tests can shorten it).
+var nodeTerminalDialTimeout = 30 * time.Second
+
 var nodeTerminals = struct {
 	sync.Mutex
 	total  int
@@ -127,26 +130,17 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowed
 		ctx, g := newGuardReason(r.Context(), streamCheck(auth, sess, registry, r.URL.Query().Get("cluster"), entry), idleLimit, maxLifetime)
 		defer g.cancel()
 
-		dialCtx, cancelDial := context.WithTimeout(ctx, 30*time.Second)
-		defer cancelDial()
-		shell, err := provision.OpenShell(dialCtx, target.Address, target.Creds, target.Fingerprint, target.Cols, target.Rows, out)
-		if err != nil {
-			record("node-terminal-failed", nil)
-			_ = out.writeText(err.Error() + "\r\n")
-			return
-		}
-		defer shell.Close()
-		started := time.Now()
-		record("node-terminal", nil)
-		defer func() {
-			extra := map[string]any{"duration_s": int(time.Since(started).Seconds())}
-			if reason := g.Reason(); reason != "" {
-				extra["closed_by"] = reason
-			}
-			record("node-terminal-ended", extra)
-		}()
+		// Once the session is over, SSH goes first and at once; the browser gets a moment to take the last words,
+		// then the socket is closed under whatever is still writing to it.
+		var live terminalShell
+		defer context.AfterFunc(ctx, func() {
+			live.close()
+			time.AfterFunc(nodeTerminalFarewell, func() { _ = conn.Close() })
+		})()
 
-		go func() { // the client: keys and resizes, until it goes
+		// the client: keys and resizes, until it goes. Read from the start, so leaving while Vinaire is still
+		// connecting ends the attempt and frees the slot.
+		go func() {
 			defer g.cancel()
 			for {
 				_, data, err := conn.ReadMessage()
@@ -154,30 +148,100 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowed
 					return
 				}
 				var msg execControlMessage
-				if json.Unmarshal(data, &msg) != nil {
-					continue
+				if ctx.Err() != nil || json.Unmarshal(data, &msg) != nil {
+					continue // nothing typed after the session ended reaches the node
 				}
 				switch msg.Type {
 				case "stdin":
 					g.Touch()
-					if _, err := shell.Write([]byte(msg.Data)); err != nil {
-						return
+					if shell := live.get(); shell != nil {
+						if _, err := shell.Write([]byte(msg.Data)); err != nil {
+							return
+						}
 					}
 				case "resize":
-					_ = shell.Resize(int(msg.Cols), int(msg.Rows))
+					live.resize(int(msg.Cols), int(msg.Rows))
 				}
 			}
 		}()
+
+		dialCtx, cancelDial := context.WithTimeout(ctx, nodeTerminalDialTimeout)
+		defer cancelDial()
+		shell, err := provision.OpenShell(dialCtx, target.Address, target.Creds, target.Fingerprint, target.Cols, target.Rows, out)
+		if err != nil {
+			record("node-terminal-failed", map[string]any{"reason": provision.FailureReason(err)})
+			_ = out.writeText(err.Error() + "\r\n")
+			return
+		}
+		defer shell.Close()
+		live.set(shell)
+		if ctx.Err() != nil {
+			shell.Close() // the session ended between connecting and here
+		}
+		started := time.Now()
+		record("node-terminal", nil)
 
 		done := make(chan struct{})
 		go func() { _ = shell.Wait(); close(done) }()
 		select {
 		case <-done:
-			_ = out.writeText("\r\n[session ended]\r\n")
 		case <-ctx.Done():
-			if reason := g.Reason(); reason != "" {
-				_ = out.writeText("\r\n[session closed: " + reason + "]\r\n")
-			}
 		}
+		// on record before anything is written to a socket that may not be read
+		reason := g.Reason()
+		extra := map[string]any{"duration_s": int(time.Since(started).Seconds())}
+		if reason != "" {
+			extra["closed_by"] = reason
+		}
+		record("node-terminal-ended", extra)
+		switch {
+		case reason != "":
+			_ = out.writeText("\r\n[session closed: " + reason + "]\r\n")
+		case ctx.Err() == nil:
+			_ = out.writeText("\r\n[session ended]\r\n")
+		}
+	}
+}
+
+// How long the browser has to take the last message once the session is over.
+const nodeTerminalFarewell = 2 * time.Second
+
+// terminalShell is the shell the client's messages go to, once there is one. A size that arrives while Vinaire
+// is still connecting is kept for it.
+type terminalShell struct {
+	mu         sync.Mutex
+	shell      *provision.Shell
+	cols, rows int
+}
+
+func (t *terminalShell) set(s *provision.Shell) {
+	t.mu.Lock()
+	t.shell = s
+	cols, rows := t.cols, t.rows
+	t.mu.Unlock()
+	if cols > 0 {
+		_ = s.Resize(cols, rows)
+	}
+}
+
+func (t *terminalShell) get() *provision.Shell {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.shell
+}
+
+func (t *terminalShell) resize(cols, rows int) {
+	t.mu.Lock()
+	t.cols, t.rows = cols, rows
+	s := t.shell
+	t.mu.Unlock()
+	if s != nil {
+		_ = s.Resize(cols, rows)
+	}
+}
+
+func (t *terminalShell) close() {
+	if s := t.get(); s != nil {
+		s.Close()
 	}
 }

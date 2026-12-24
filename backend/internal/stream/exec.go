@@ -134,6 +134,7 @@ func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 
 		executor, err := remotecommand.NewSPDYExecutor(restConfig, http.MethodPost, req.URL())
 		if err != nil {
+			_ = conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
 			_ = conn.WriteMessage(websocket.TextMessage, []byte("exec setup failed: "+err.Error()+"\r\n"))
 			return
 		}
@@ -214,6 +215,9 @@ type wsStdin struct {
 }
 
 func (s *wsStdin) Read(p []byte) (int, error) {
+	if s.ctx.Err() != nil {
+		return 0, io.EOF // nothing typed reaches the pod once the session is over
+	}
 	if len(s.pending) == 0 {
 		select {
 		case data, ok := <-s.msgs:
@@ -243,6 +247,7 @@ type wsWriter struct {
 func (w *wsWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	_ = w.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
 	if err := w.conn.WriteMessage(websocket.TextMessage, p); err != nil {
 		return 0, err
 	}
@@ -252,6 +257,16 @@ func (w *wsWriter) Write(p []byte) (int, error) {
 func (w *wsWriter) writeText(s string) error {
 	_, err := w.Write([]byte(s))
 	return err
+}
+
+// wsWriteTimeout bounds one message to the browser. A browser that stops reading would otherwise block the
+// writer for ever, and with it whatever is waiting to close the stream (audit VNR-21).
+const wsWriteTimeout = 10 * time.Second
+
+// writeJSON is conn.WriteJSON with that bound. Only for a connection with a single writer.
+func writeJSON(conn *websocket.Conn, v any) error {
+	_ = conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
+	return conn.WriteJSON(v)
 }
 
 // wsTerminalSizeQueue adapts client resize messages into the

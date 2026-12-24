@@ -412,10 +412,13 @@ resources:
 
 # An SSH terminal on the cluster's nodes (Nodes page -> Node terminal). Off by default. The person types the SSH
 # login each time (it is not stored); what they may do in the shell is what that SSH account may do on the machine,
-# not their Kubernetes rights. Only addresses of the cluster's own nodes can be reached, only by someone who may
-# create nodes, only over HTTPS. With networkPolicy.enabled it also needs networkPolicy.allowSSH.
+# not their Kubernetes rights. Only addresses the cluster's Node objects name can be reached, only by someone who
+# may create nodes, only over HTTPS. That is a guard against a mistake, not a boundary: whoever creates a Node writes
+# its addresses. To have a boundary, list the nodes' networks in allowedCIDRs (the IP actually dialed must be in one;
+# an entry that isn't a CIDR stops Vinaire at start). With networkPolicy.enabled it also needs networkPolicy.allowSSH.
 nodeTerminal:
   enabled: false
+  allowedCIDRs: [] # e.g. ["10.0.0.0/24"]; empty = any address a Node object names
 
 # Roadmap Phase 36. Off by default because the right egress depends on your
 # cluster (and it needs a CNI that enforces NetworkPolicy). When on: inbound only

@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,7 +39,44 @@ type nodeTerminalStatus struct {
 	Nodes   []nodeAddress `json:"nodes"`
 }
 
-// nodeAddresses lists where the cluster's nodes say they can be reached, control-plane nodes first.
+// addressRank: IPs before names — an IP is what will really be dialed.
+var addressRank = map[corev1.NodeAddressType]int{
+	corev1.NodeInternalIP: 0, corev1.NodeExternalIP: 1, corev1.NodeInternalDNS: 2, corev1.NodeExternalDNS: 3, corev1.NodeHostName: 4,
+}
+
+// ParseNodeTerminalCIDRs reads NODE_TERMINAL_ALLOWED_CIDRS: a comma-separated list of networks in CIDR form.
+// Empty means no restriction beyond "an address of a node". Anything else that doesn't parse is an error, so a
+// typo can't quietly leave the terminal open wider than the operator meant.
+func ParseNodeTerminalCIDRs(s string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	if strings.TrimSpace(s) == "" {
+		return out, nil
+	}
+	for _, part := range strings.Split(s, ",") {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(part))
+		if err != nil || prefix.Addr().Is4In6() {
+			return nil, fmt.Errorf("%q is not a network in CIDR form (like 10.0.0.0/24)", strings.TrimSpace(part))
+		}
+		out = append(out, prefix.Masked())
+	}
+	return out, nil
+}
+
+// ipAllowed says whether the address about to be dialed is inside one of the allowed networks (any, if none).
+func ipAllowed(allowed []netip.Prefix, ip string) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false
+	}
+	addr = addr.Unmap()
+	return slices.ContainsFunc(allowed, func(p netip.Prefix) bool { return p.Contains(addr) })
+}
+
+// nodeAddresses lists where the cluster's nodes say they can be reached: control-plane nodes first, a node's IPs
+// before its names.
 func nodeAddresses(nodes []corev1.Node) []nodeAddress {
 	var control, workers []nodeAddress
 	for _, n := range nodes {
@@ -44,7 +84,9 @@ func nodeAddresses(nodes []corev1.Node) []nodeAddress {
 		if !isControl {
 			_, isControl = n.Labels["node-role.kubernetes.io/master"]
 		}
-		for _, a := range n.Status.Addresses {
+		addresses := slices.Clone(n.Status.Addresses)
+		slices.SortStableFunc(addresses, func(a, b corev1.NodeAddress) int { return addressRank[a.Type] - addressRank[b.Type] })
+		for _, a := range addresses {
 			switch a.Type {
 			case corev1.NodeInternalIP, corev1.NodeExternalIP, corev1.NodeInternalDNS, corev1.NodeExternalDNS, corev1.NodeHostName:
 				entry := nodeAddress{Node: n.Name, Address: a.Address, ControlPlane: isControl}
@@ -147,8 +189,9 @@ func (h *Handler) authorizeNodeTerminal(w http.ResponseWriter, r *http.Request) 
 	return entry, clientset, true
 }
 
-// nodeTerminalAddress is the host:port to dial, only if host is an address of one of the cluster's nodes: Vinaire
-// is not a way to SSH anywhere else.
+// nodeTerminalAddress is the host:port to dial, only if host is an address a Node object of the cluster names. That
+// stops a mistake, not somebody who may create Node objects (they write the addresses): the boundary the operator
+// controls is NodeTerminalCIDRs, checked against the IP that will really be dialed.
 func (h *Handler) nodeTerminalAddress(ctx context.Context, clientset *kubernetes.Clientset, host string, port int) (string, error) {
 	if !sshPortAllowed(port) {
 		return "", errors.New("that port is not allowed for SSH on this installation (default: 22; the operator can list more in PROVISION_SSH_PORTS)")
@@ -163,6 +206,9 @@ func (h *Handler) nodeTerminalAddress(ctx context.Context, clientset *kubernetes
 	ip, err := provision.ValidateTarget(ctx, host, port, "")
 	if err != nil {
 		return "", err
+	}
+	if !ipAllowed(h.NodeTerminalCIDRs, ip) {
+		return "", errors.New("that address is outside the networks the operator allows for the node terminal (chart value nodeTerminal.allowedCIDRs)")
 	}
 	return net.JoinHostPort(ip, strconv.Itoa(port)), nil
 }

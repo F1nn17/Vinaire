@@ -33,6 +33,9 @@ func OpenShell(ctx context.Context, address string, creds Credentials, pinnedFin
 		return nil, errors.New("no SSH connection")
 	}
 	s := &Shell{client: r.client}
+	// opening the channel, the PTY and the shell all wait for the server: ctx bounds them too
+	stop := context.AfterFunc(ctx, func() { _ = r.client.Close() })
+	defer stop()
 	if s.session, err = r.client.NewSession(); err == nil {
 		s.session.Stdout, s.session.Stderr = out, out
 		s.stdin, err = s.session.StdinPipe()
@@ -45,7 +48,13 @@ func OpenShell(ctx context.Context, address string, creds Credentials, pinnedFin
 	}
 	if err != nil {
 		s.Close()
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
 		return nil, fmt.Errorf("opening a shell: %w", err)
+	}
+	if !stop() {
+		return nil, fmt.Errorf("opening a shell: %w", ctx.Err())
 	}
 	return s, nil
 }
@@ -58,13 +67,9 @@ func (s *Shell) Resize(cols, rows int) error { return s.session.WindowChange(row
 // Wait returns when the shell ends.
 func (s *Shell) Wait() error { return s.session.Wait() }
 
-// Close ends the shell and the connection.
-func (s *Shell) Close() {
-	if s.session != nil {
-		_ = s.session.Close()
-	}
-	_ = s.client.Close()
-}
+// Close ends the shell and the connection. It closes the transport straight away: saying goodbye on the channel
+// first would block on a server that has stopped reading.
+func (s *Shell) Close() { _ = s.client.Close() }
 
 // NodeTerminalTarget is a validated login for the node terminal.
 type NodeTerminalTarget struct {

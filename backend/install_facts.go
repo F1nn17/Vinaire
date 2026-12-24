@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"strings"
 
 	"github.com/f1nn17/vinaire/backend/internal/config"
 	"github.com/f1nn17/vinaire/backend/internal/securitychecks"
@@ -31,6 +32,8 @@ func installationFacts(cfg config.Config, proxies trustedproxy.Set) *securityche
 		HTTPKeycloakAllowed: os.Getenv("OIDC_ALLOW_HTTP_PRIVATE_NETWORK") == "true",
 		BroadTrustedProxies: proxies.Broad(),
 		ForwardedForIgnored: cfg.TrustForwardedFor && proxies.Empty(),
+		NodeTerminal:        os.Getenv("NODE_TERMINAL_ENABLED") == "true",
+		NodeTerminalCIDRs:   strings.TrimSpace(os.Getenv("NODE_TERMINAL_ALLOWED_CIDRS")),
 	}
 	if d, err := parseConfigMaxStaleness(os.Getenv("CONFIG_MAX_STALENESS"), configSyncInterval()); err == nil {
 		inst.ConfigMaxStalenessSeconds = int(d.Seconds())

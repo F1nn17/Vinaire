@@ -63,7 +63,7 @@ func ServeProvision(reg *provision.Registry, auth *authn.Manager, allowedOrigins
 		}()
 
 		for _, ev := range replay {
-			if err := conn.WriteJSON(ev); err != nil {
+			if err := writeJSON(conn, ev); err != nil {
 				return
 			}
 		}
@@ -73,7 +73,7 @@ func ServeProvision(reg *provision.Registry, auth *authn.Manager, allowedOrigins
 				if !open {
 					return
 				}
-				if err := conn.WriteJSON(ev); err != nil {
+				if err := writeJSON(conn, ev); err != nil {
 					return
 				}
 			case <-ctx.Done():

@@ -367,6 +367,12 @@ func main() {
 	}
 	workloadsHandler.ProvisionAllowInsecure = os.Getenv("PROVISION_ALLOW_INSECURE") == "true"
 	workloadsHandler.NodeTerminalEnabled = os.Getenv("NODE_TERMINAL_ENABLED") == "true"
+	nodeTerminalCIDRs, err := api.ParseNodeTerminalCIDRs(os.Getenv("NODE_TERMINAL_ALLOWED_CIDRS"))
+	if err != nil {
+		slog.Error("invalid NODE_TERMINAL_ALLOWED_CIDRS", "error", err)
+		os.Exit(1)
+	}
+	workloadsHandler.NodeTerminalCIDRs = nodeTerminalCIDRs
 
 	// Roadmap Phase 28: the Helm catalog. Its repositories come only from
 	// configuration (catalog.json built in, or CATALOG_CONFIG), never from a request.

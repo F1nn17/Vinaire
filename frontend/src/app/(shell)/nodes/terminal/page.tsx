@@ -201,6 +201,8 @@ export default function NodeTerminalPage() {
                 )}
               </div>
               <div className="mt-1.5 break-all font-mono">
+                {key.address}
+                <br />
                 {key.keyType} {key.fingerprint}
               </div>
             </div>
