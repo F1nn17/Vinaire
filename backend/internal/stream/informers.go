@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
@@ -63,7 +64,12 @@ func registerInformer[T any, R any](informer cache.SharedIndexInformer, kind str
 				hub.Broadcast(Event{Type: "added", Kind: kind, Row: rowOf(*v)})
 			}
 		},
-		UpdateFunc: func(_, newObj any) {
+		UpdateFunc: func(oldObj, newObj any) {
+			// a resync replays every cached object unchanged: with thousands of pods that flood filled every
+			// client's buffer and pushed real changes out of it (Roadmap Phase 140)
+			if unchanged(oldObj, newObj) {
+				return
+			}
 			if v, ok := asResource[T](newObj); ok {
 				hub.Broadcast(Event{Type: "modified", Kind: kind, Row: rowOf(*v)})
 			}
@@ -77,6 +83,13 @@ func registerInformer[T any, R any](informer cache.SharedIndexInformer, kind str
 	if err != nil {
 		slog.Error("stream: failed to register informer handler", "kind", kind, "error", err)
 	}
+}
+
+// unchanged reports whether an update carries the very same version of the object.
+func unchanged(oldObj, newObj any) bool {
+	o, errOld := meta.Accessor(oldObj)
+	n, errNew := meta.Accessor(newObj)
+	return errOld == nil && errNew == nil && o.GetResourceVersion() != "" && o.GetResourceVersion() == n.GetResourceVersion()
 }
 
 // asResource type-asserts obj (or, for deletes, unwraps a

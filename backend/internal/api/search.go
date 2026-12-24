@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/f1nn17/vinaire/backend/internal/k8s"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 // searchResultLimit caps the total number of results across every resource
@@ -24,109 +24,65 @@ type SearchResult struct {
 	Href      string `json:"href"`
 }
 
+// searchKinds is what the search box looks through, in the order results are given. href builds the link to a
+// result: its own detail page where one exists, its list page otherwise.
+var searchKinds = []struct {
+	kind string
+	gvr  schema.GroupVersionResource
+	href func(namespace, name string) string
+}{
+	{"Pod", schema.GroupVersionResource{Version: "v1", Resource: "pods"}, detailPage("/workloads/pods/detail")},
+	{"Deployment", schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}, detailPage("/workloads/deployments/detail")},
+	{"StatefulSet", schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "statefulsets"}, detailPage("/workloads/statefulsets/detail")},
+	{"DaemonSet", schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "daemonsets"}, detailPage("/workloads/daemonsets/detail")},
+	{"Job", schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "jobs"}, detailPage("/workloads/jobs/detail")},
+	{"Node", schema.GroupVersionResource{Version: "v1", Resource: "nodes"}, func(_, name string) string { return "/nodes/detail?name=" + name }},
+	{"PVC", schema.GroupVersionResource{Version: "v1", Resource: "persistentvolumeclaims"}, detailPage("/storage/pvcs/detail")},
+	{"ConfigMap", schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}, listPage("/configmaps")},
+	{"Secret", schema.GroupVersionResource{Version: "v1", Resource: "secrets"}, listPage("/secrets")},
+	{"Ingress", schema.GroupVersionResource{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}, listPage("/network")},
+}
+
+func detailPage(base string) func(string, string) string {
+	return func(namespace, name string) string { return detailHref(base, namespace, name) }
+}
+
+func listPage(page string) func(string, string) string {
+	return func(string, string) string { return page }
+}
+
 // Search handles GET /api/v1/search?q=... — a substring match on name
-// across every already-implemented, browsable resource kind. Each kind is
-// listed live (the same List() call its own list endpoint already makes),
-// not read from a shared cache, so results never lag behind the cluster's
-// actual state.
+// across every already-implemented, browsable resource kind. The names are
+// listed as the caller, kind by kind until the limit is reached, and may be
+// up to searchCacheTTL old (see searchcache.go). A kind the caller may not
+// list is skipped.
 func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
-	_, clientset, ok := h.resolveCluster(w, r)
+	entry, cfg, ok := h.resolveRESTConfig(w, r)
 	if !ok {
 		return
 	}
 
 	query := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	results := make([]SearchResult, 0, searchResultLimit)
 	if query == "" {
-		respondJSON(w, []SearchResult{})
+		respondJSON(w, results)
 		return
 	}
 
-	ctx := r.Context()
-	results := make([]SearchResult, 0, searchResultLimit)
-
-	add := func(kind, name, namespace, href string) bool {
-		if !strings.Contains(strings.ToLower(name), query) {
-			return len(results) < searchResultLimit
-		}
-		results = append(results, SearchResult{Kind: kind, Name: name, Namespace: namespace, Href: href})
-		return len(results) < searchResultLimit
-	}
-
-	if pods, err := k8s.ListPods(ctx, clientset, ""); err == nil {
-		for _, o := range pods {
-			if !add("Pod", o.Name, o.Namespace, detailHref("/workloads/pods/detail", o.Namespace, o.Name)) {
-				respondJSON(w, results)
+	for _, k := range searchKinds {
+		names, err := h.search.names(r.Context(), entry, cfg, k.gvr)
+		if err != nil {
+			if r.Context().Err() != nil {
 				return
 			}
+			continue
 		}
-	}
-	if deployments, err := k8s.ListDeployments(ctx, clientset, ""); err == nil {
-		for _, o := range deployments {
-			if !add("Deployment", o.Name, o.Namespace, detailHref("/workloads/deployments/detail", o.Namespace, o.Name)) {
-				respondJSON(w, results)
-				return
+		for _, o := range names {
+			if !strings.Contains(strings.ToLower(o.name), query) {
+				continue
 			}
-		}
-	}
-	if statefulSets, err := k8s.ListStatefulSets(ctx, clientset, ""); err == nil {
-		for _, o := range statefulSets {
-			if !add("StatefulSet", o.Name, o.Namespace, detailHref("/workloads/statefulsets/detail", o.Namespace, o.Name)) {
-				respondJSON(w, results)
-				return
-			}
-		}
-	}
-	if daemonSets, err := k8s.ListDaemonSets(ctx, clientset, ""); err == nil {
-		for _, o := range daemonSets {
-			if !add("DaemonSet", o.Name, o.Namespace, detailHref("/workloads/daemonsets/detail", o.Namespace, o.Name)) {
-				respondJSON(w, results)
-				return
-			}
-		}
-	}
-	if jobs, err := k8s.ListJobs(ctx, clientset, ""); err == nil {
-		for _, o := range jobs {
-			if !add("Job", o.Name, o.Namespace, detailHref("/workloads/jobs/detail", o.Namespace, o.Name)) {
-				respondJSON(w, results)
-				return
-			}
-		}
-	}
-	if nodes, err := k8s.ListNodes(ctx, clientset); err == nil {
-		for _, o := range nodes {
-			if !add("Node", o.Name, "", "/nodes/detail?name="+o.Name) {
-				respondJSON(w, results)
-				return
-			}
-		}
-	}
-	if pvcs, err := k8s.ListPersistentVolumeClaims(ctx, clientset, ""); err == nil {
-		for _, o := range pvcs {
-			if !add("PVC", o.Name, o.Namespace, detailHref("/storage/pvcs/detail", o.Namespace, o.Name)) {
-				respondJSON(w, results)
-				return
-			}
-		}
-	}
-	if configMaps, err := k8s.ListConfigMaps(ctx, clientset, ""); err == nil {
-		for _, o := range configMaps {
-			if !add("ConfigMap", o.Name, o.Namespace, "/configmaps") {
-				respondJSON(w, results)
-				return
-			}
-		}
-	}
-	if secrets, err := k8s.ListSecrets(ctx, clientset, ""); err == nil {
-		for _, o := range secrets {
-			if !add("Secret", o.Name, o.Namespace, "/secrets") {
-				respondJSON(w, results)
-				return
-			}
-		}
-	}
-	if ingresses, err := k8s.ListIngresses(ctx, clientset, ""); err == nil {
-		for _, o := range ingresses {
-			if !add("Ingress", o.Name, o.Namespace, "/network") {
+			results = append(results, SearchResult{Kind: k.kind, Name: o.name, Namespace: o.namespace, Href: k.href(o.namespace, o.name)})
+			if len(results) >= searchResultLimit {
 				respondJSON(w, results)
 				return
 			}

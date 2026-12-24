@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	metricsv1beta1 "k8s.io/metrics/pkg/apis/metrics/v1beta1"
 	metricsclientset "k8s.io/metrics/pkg/client/clientset/versioned"
 
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
@@ -108,11 +109,15 @@ func (h *Handler) Nodes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	metrics := h.metricsFor(r, cluster) // as the caller; built once, not per node
+	// As the caller, and one list for all nodes: a question per node made the page's cost grow with the cluster, and
+	// on a cluster without metrics-server each question logged a warning (Roadmap Phase 140).
+	usage := nodeUsageByName(r.Context(), h.metricsFor(r, cluster))
 	rows := make([]NodeRow, 0, len(nodes))
 	for _, n := range nodes {
 		row := NodeRowOf(n)
-		row.CPU, row.Memory = nodeResourceUsage(r.Context(), metrics, n)
+		if m, ok := usage[n.Name]; ok {
+			row.CPU, row.Memory = usageOfNode(n, m)
+		}
 		rows = append(rows, row)
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
@@ -289,6 +294,27 @@ func nodeResourceUsage(ctx context.Context, metricsClientset *metricsclientset.C
 		return nil, nil
 	}
 
+	return usageOfNode(n, *metrics)
+}
+
+// nodeUsageByName is every node's current usage, or nothing when metrics aren't available to the caller.
+func nodeUsageByName(ctx context.Context, mc *metricsclientset.Clientset) map[string]metricsv1beta1.NodeMetrics {
+	if mc == nil {
+		return nil
+	}
+	list, err := mc.MetricsV1beta1().NodeMetricses().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		slog.Warn("node metrics unavailable", "error", err)
+		return nil
+	}
+	out := make(map[string]metricsv1beta1.NodeMetrics, len(list.Items))
+	for _, m := range list.Items {
+		out[m.Name] = m
+	}
+	return out
+}
+
+func usageOfNode(n corev1.Node, metrics metricsv1beta1.NodeMetrics) (cpu, memory *ResourceUsage) {
 	cpuAllocatable := n.Status.Allocatable.Cpu()
 	memAllocatable := n.Status.Allocatable.Memory()
 

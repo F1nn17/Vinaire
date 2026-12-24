@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 
 	"github.com/f1nn17/vinaire/backend/internal/api"
@@ -49,14 +52,14 @@ func TestEventAuthorizerFailsClosedAndCaches(t *testing.T) {
 		a.allow(ctx, podEvent("team-a", "again"))
 		a.allow(ctx, podEvent("team-b", "again"))
 	}
-	if calls.Load() != 2 {
-		t.Errorf("%d access checks for two (kind, namespace) pairs — answers aren't cached", calls.Load())
+	if calls.Load() != 3 {
+		t.Errorf("%d access checks for two namespaces and the cluster-wide question — answers aren't cached", calls.Load())
 	}
 
 	// the answer expires, so a revoked permission takes effect within seconds
 	now = now.Add(authzCacheTTL + time.Second)
 	a.allow(ctx, podEvent("team-a", "p1"))
-	if calls.Load() != 3 {
+	if calls.Load() != 5 {
 		t.Errorf("an expired answer wasn't re-checked (%d calls)", calls.Load())
 	}
 
@@ -77,7 +80,7 @@ func TestEventAuthorizerFailsClosedAndCaches(t *testing.T) {
 	if a.allow(ctx, podEvent("team-c", "p")) {
 		t.Error("team-c isn't granted")
 	}
-	if calls.Load() < 5 {
+	if calls.Load() != 7 {
 		t.Error("a failed check was cached")
 	}
 }
@@ -255,5 +258,29 @@ func TestStreamEndsWithTheSessionAndIsBoundToItsCluster(t *testing.T) {
 		t.Fatal("unexpected message")
 	} else if ne, ok := err.(interface{ Timeout() bool }); ok && ne.Timeout() {
 		t.Fatal("the socket stayed open after its session ended")
+	}
+}
+
+// Someone who may list a kind cluster-wide is asked about once per kind, however many namespaces events come from.
+func TestAClusterWideRightIsAskedForOnce(t *testing.T) {
+	var calls atomic.Int32
+	a := newEventAuthorizer(func(_ context.Context, _, _, ns string) (bool, error) {
+		calls.Add(1)
+		return ns == "", nil
+	})
+	for i := range 200 {
+		if !a.allow(context.Background(), podEvent(fmt.Sprintf("ns-%d", i), "p")) {
+			t.Fatal("dropped")
+		}
+	}
+	if calls.Load() != 1 {
+		t.Errorf("%d access checks for 200 namespaces", calls.Load())
+	}
+}
+
+func TestAResyncIsNotAChange(t *testing.T) {
+	pod := func(rv string) *corev1.Pod { return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{ResourceVersion: rv}} }
+	if !unchanged(pod("7"), pod("7")) || unchanged(pod("7"), pod("8")) || unchanged(pod(""), pod("")) {
+		t.Error("only an update with the same resourceVersion is a resync")
 	}
 }

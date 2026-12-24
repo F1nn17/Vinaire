@@ -76,7 +76,18 @@ func (a *eventAuthorizer) allow(ctx context.Context, evt Event) bool {
 	if !known || !shaped {
 		return false
 	}
-	key := evt.Kind + "/" + ns
+	// Someone who may list the kind cluster-wide may see it in every namespace: one check then covers them all.
+	// Without that, a busy cluster made every connection ask once per namespace, and events queued behind the
+	// questions were dropped (Roadmap Phase 140).
+	if ns != "" && a.may(ctx, ref, evt.Kind, "") {
+		return true
+	}
+	return a.may(ctx, ref, evt.Kind, ns)
+}
+
+// may answers from the cache, or asks the cluster.
+func (a *eventAuthorizer) may(ctx context.Context, ref resourceRef, kind, ns string) bool {
+	key := kind + "/" + ns
 	now := a.now()
 	a.mu.Lock()
 	if c, ok := a.cache[key]; ok && now.Sub(c.at) < authzCacheTTL {
@@ -88,7 +99,7 @@ func (a *eventAuthorizer) allow(ctx context.Context, evt Event) bool {
 	allowed, err := a.check(ctx, ref.group, ref.resource, ns)
 	if err != nil {
 		// can't tell: refuse, and don't cache the failure
-		slog.Debug("stream: access check failed, dropping the event", "kind", evt.Kind, "namespace", ns, "error", err)
+		slog.Debug("stream: access check failed, dropping the event", "kind", kind, "namespace", ns, "error", err)
 		return false
 	}
 	a.mu.Lock()
