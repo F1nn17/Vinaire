@@ -10,13 +10,8 @@ Roadmap Phase 9, a specific, deliberately narrow set of write actions is
 the exception, implemented as **direct client-go calls** — not a GitOps-PR
 flow.
 
-> This supersedes an earlier version of this rule, which required every
-> write to go through a pull request against a GitOps manifests repository.
-> That requirement was dropped for Phase 9's actual scope, as an explicit
-> decision by the project owner — see ROADMAP.md's Phase 9 section for the
-> history. This file is the source of truth for the current rule; anything
-> elsewhere (old comments, prior discussion) describing the GitOps-PR
-> version as current is stale.
+> This file is the source of truth for the current rule; anything elsewhere (old comments, prior discussion) that
+> describes writes going through a GitOps pull request is stale (history: [docs/decisions.md](docs/decisions.md)).
 
 **What's actually allowed to write, today** — and nothing beyond this list:
 - `POST /api/v1/deployments/{namespace}/{name}/restart` — annotation patch
@@ -376,8 +371,7 @@ flow.
   started with this code (`LegacyAdoptIssuer`, pinned in the sealed settings by `RestoreOIDC`); any other issuer never touches them, and
   claiming is audited as `oidc-account-adopted`. Deleting an account ends its tokens within seconds and a recreated account of the same name does
   not revive them. The mode is chosen per setting (`identityMode`: `serviceaccount` | `apiserver`; settings saved before keep
-  `apiserver`): an **http Keycloak is refused in `apiserver` mode** (the wizard used to print `--oidc-*` flags Kubernetes would refuse,
-  and every call came back 401), and `serviceaccount` is refused where Vinaire doesn't run in a cluster or has no users' namespace.
+  `apiserver`): an **http Keycloak is refused in `apiserver` mode**, and `serviceaccount` is refused where Vinaire doesn't run in a cluster or has no users' namespace.
   `GET /api/v1/auth/me` (a read) says how the session is known (`kubernetesUser`, no token). Audited as `oidc-user-provisioned` and
   `oidc-token-issued` (account, subject, expiry — never the token). After sign-in the browser is sent to `FRONTEND_URL`, which is `/` whenever this process serves the UI (`STATIC_DIR`; the chart always
   sets it) — never the `localhost:3100` development default. The wizard offers the first person **sets of the chart's roles** (reader, admin,
@@ -391,8 +385,8 @@ flow.
   token for another subject/issuer ends the session; **`RenewToken` never creates an account** — an administrator who deletes a person's account cuts them
   off (a recreated account of the same name would give the RoleBindings back), and the session ends at the next renewal (the old credential stops working
   within seconds anyway). Concurrent requests share one renewal (`singleflight`, per replica) and, between replicas, a **lease** (key `l-<hash>` of the shared Secret, taken with a `resourceVersion` precondition — `patch` is all the Role needs; `RenewalCoordinator`) lets only one replica present the refresh token while the others wait for its result — a rotated refresh token must not be used twice, the provider may end the whole session on a second use; a renewal is saved with `PutIfPresent` (a version-checked patch that never creates the key), so a session revoked meanwhile is not brought back and the renewed credential is dropped (Phase 100); a lease that can't be taken means no rotation; the lease's length is **computed from the worst renewal** (`renewLeaseTTL()`: both outward calls, the save's retry budget `renewSaveBudget` and its last store call, plus a margin) — change any of those and the lease follows, and `TestAReplicaCannotTakeTheLeaseWhileTheOtherIsStillTryingToSaveTheRotatedToken` fails if it ever stops covering the save (Phase 114). Exposure after a person
-  is disabled in Keycloak is at most one credential lifetime. Keycloak groups were **not mapped to roles** until the owner's decision of 2026-12-16 (Phase 127, see the next entry; it supersedes the decision of 2026-10-24) 
-  Back-channel logout exists since Phase 124 (see the next entry).
+  is disabled in Keycloak is at most one credential lifetime. Keycloak groups become roles only as the "Groups become rights" entry below says, and
+  back-channel logout is the entry after it.
 - Groups become rights (Roadmap Phase 127, owner's decision of 2026-12-16 — it supersedes the 2026-10-24 "never"; `internal/oidcbroker/grouproles.go`,
   `internal/authn/groups.go`, `internal/api/grouproles.go`, chart `templates/group-roles.yaml`, `groupRoles.*`): the **second place where Vinaire acts with its own
   identity**, narrowly. With `groupRoles.enabled` the broker, at every sign-in and renewal through Keycloak (ServiceAccount mode), makes the **signing-in person's
@@ -609,10 +603,8 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 ## Documentation in every phase
 
 A phase is not finished until what it changed is written down where a person will look — in the **same branch**, not
-"later". The audit of 2026-10-24 found the README still describing three roles when there were seven, the in-app help
-telling people the API server must trust Keycloak (untrue since the ServiceAccount mode), a "no unit tests yet" line
-in this file and numbers (fuzz targets, gated handlers) that had long been wrong: each was true when written and was not
-revisited when the code moved. So, in every phase:
+"later". A sentence that was true when written and is not
+revisited when the code moves is the failure this prevents (history: [docs/decisions.md](docs/decisions.md)). So, in every phase:
 
 1. **Decide what changed for a reader** and update each place that says it — only those the phase touches, but all of them:
    - `README.md` **and** `README.ru.md` — install, upgrade, roles, sign-in, anything an operator types;
@@ -1172,22 +1164,9 @@ resource name it doesn't know at build time — these pages instead read
   hit a Turbopack panic mentioning `evaluate_webpack_loader` or "node process
   exited before we could connect to it", that's this issue — don't spend time
   debugging the CSS, just confirm the `--webpack` flag is still in place.
-- **Resolved-by-architecture, formerly a known local issue:** on this dev
-  machine, Proxifier (a running background app, unrelated to this project)
-  intercepts `node.exe`'s outbound TCP connections and breaks them even to
-  `localhost`, confirmed via `tasklist` and by testing plain Node `fetch`/
-  `http`/raw `net.Socket` against several local targets (Docker-published
-  ports and native Windows processes alike) — all failed the same way. This
-  first surfaced when Phase 10's OIDC flow briefly ran through next-auth
-  (a Node-side OIDC client in the Next.js server), and cost real time to
-  diagnose as a Windows/Proxifier issue rather than a Keycloak or
-  Docker-networking bug. Phase 10's current design (see "Rendering model"
-  below and `internal/authn`) does the entire OIDC exchange in the Go
-  backend and ships the frontend as a static export with no Next.js server
-  at runtime at all — so there's no Node process left making outbound calls
-  for Proxifier to intercept, and this class of bug can't recur here. Kept
-  as a record in case a future change reintroduces server-side Node code
-  (an API route, middleware, etc.) on this machine.
+- **No server-side Node code at runtime** (the frontend is a static export, the OIDC exchange is in Go). Before
+  reintroducing any (an API route, middleware) read "Proxifier" in [docs/decisions.md](docs/decisions.md): on this dev
+  machine it breaks Node's outbound TCP connections, even to `localhost`.
 
 ## Running tests / checks
 
