@@ -5,22 +5,25 @@
 What was measured, on what, how to measure it again, and the limits that follow. Decision and capacity figures per replica:
 [decisions.md](./decisions.md#capacity-per-replica-adr-roadmap-phase-140).
 
-**Hardware of every figure below unless it says otherwise:** one GitHub-hosted runner (4 vCPU AMD EPYC 7763, 16 GiB) that
+**Hardware of every figure below:** one GitHub-hosted runner (4 vCPU, 16 GiB; the CPU model differs from runner to runner and
+is named with each set) that
 runs the Kubernetes API server (single-node k3d), Vinaire **and** the load generator. They compete for the same four CPUs, so
 these are a floor and a way to compare versions, not what your hardware will give. The data is 200 namespaces, 50 fake nodes
 and fake pods ([KWOK](https://kwok.sigs.k8s.io/): real API objects, no containers); every virtual person signs in with a
 ServiceAccount token of its own and pauses about a second between requests. The paths: namespaces, nodes, pods, capacity, a
-search that matches and a search that matches nothing.
+search that matches and a search that matches nothing. The load tool gives a request 30 s; one that takes longer counts as an error
+and is **not** in the percentiles.
 
 ## The bench
 
 | Piece | What it does |
 |---|---|
-| `backend/cmd/vinaire-loadtest` | N people, GET only. `-tokens-file` (each person signs in), `-forwarded-for`, `-websockets N`, `-think`, `-json`; `compare` judges two sets of reports |
-| `scripts/perf/seed.sh` | fake nodes, pods, namespaces and ServiceAccounts in a **disposable** cluster (`CONTEXT` is required) |
+| `backend/cmd/vinaire-loadtest` | N people, GET only. `-tokens-file` (each person signs in), `-forwarded-for`, `-websockets N`, `-logs N`, `-exec N`, `-pods`, `-clusters`, `-think`, `-json`; `LOADTEST_OIDC` signs in through a provider; `compare` judges two sets of reports |
+| `scripts/perf/seed.sh` | fake nodes, pods, namespaces and ServiceAccounts in a **disposable** cluster (`CONTEXT` is required); `seed.sh real` adds a few running pods for logs and terminals |
 | `scripts/perf/run.sh` | the scenarios `s50`, `s200`, `ws` (200 people and 200 open live-update sockets) against a running Vinaire |
 | `scripts/perf/local.sh` | starts a Vinaire binary per scenario and records its peak memory and CPU time |
-| `scripts/perf/ha.sh` | the chart with 1 and 3 replicas, sessions in the Secret and in Redis, one pod deleted mid-run |
+| `scripts/perf/ha.sh` | the chart with 1 and 3 replicas, sessions in the Secret, in Redis and in Redis over TLS, one pod deleted mid-run |
+| `scripts/perf/extra.sh` | logs and pod terminals, 1/3/5 registered clusters, sign-in through a Keycloak |
 | `scripts/perf/compare.sh` | this commit against the baseline commit, on one machine |
 
 ### On separate hardware
@@ -42,62 +45,117 @@ python3 scripts/perf/summary.py s50=out/s50.json s200=out/s200.json ws=out/ws.js
 
 Record the three machines' CPU and memory, the API server's version and the round-trip times next to the figures.
 
-## Results (Roadmap Phase 140)
+## Results (Roadmap Phase 144)
 
-### Before and after, 1000 pods
-
-Medians of three alternating runs of 60 s each, the commit before this work (`00df2b5`) and this one, same runner:
-
-| Scenario | | requests/s | p50 | p95 | errors |
-|---|---|---|---|---|---|
-| 50 people | before | 23.5 | 0.52 s | 4.4 s | 0 |
-| 50 people | after | 38.1 | 0.10 s | 1.1 s | 0 |
-| 200 people | before | 24.4 | 2.6 s | 20 s | 2 in one run |
-| 200 people | after | 57.0 | 1.2 s | 8.9 s | 0 |
-
-Two later runs of the same job (on runners with other CPU models) agree: p95 at 50 people 5.0 → 1.2 s and 3.5 → 1.0 s, at 200
-people 23 → 9.9 s and 18 → 8.8 s; requests/s at 200 people 23 → 51 and 28 → 63.
+Three runs of the whole set on the same code (CI run [51586493490](https://github.com/F1nn17/Vinaire/actions/runs/51586493490); the third run's replica step failed once
+on a connection reset during sign-in and was run again). Median of the three, range in brackets. The runners of the first and third
+run had an AMD EPYC 7763, the second an EPYC 9V45, which is visibly faster.
 
 ### 1000 and 5000 pods, one Vinaire process
 
-CI run [51534495938](https://github.com/F1nn17/Vinaire/actions/runs/51534495938) (this runner: 4 vCPU AMD EPYC 9V74, 16 GiB),
-60 s per scenario. In `ws` the script also restarts one Deployment a second, so the sockets have something to carry.
+In the "sockets" rows the script also restarts one Deployment a second, so the sockets have something to carry.
 
-| pods, scenario | requests/s | p50 | p95 | p99 | errors | peak RSS |
-|---|---|---|---|---|---|---|
-| 1000, 50 people | 39 | 0.11 s | 0.9 s | 1.3 s | 0 | 498 MiB |
-| 1000, 200 people | 71 | 0.76 s | 7.3 s | 8.3 s | 0 | 640 MiB |
-| 1000, 200 people + 200 sockets | 41 | 1.4 s | 14.5 s | 18.8 s | 0 | 535 MiB |
-| 5000, 50 people | 17 | 1.8 s | 3.3 s | 3.7 s | 0 | 1768 MiB |
-| 5000, 200 people | 17 | 4.0 s | 24 s | 28 s | 60 | 2265 MiB |
-| 5000, 200 people + 200 sockets | 17 | 3.7 s | 14 s | 30 s | 123 | 1926 MiB |
+| pods, scenario | requests/s | p50 | p95 | errors | peak RSS |
+|---|---|---|---|---|---|
+| 1000, 50 people | 43 | 10 ms | 0.76 s (0.61–0.79) | 0 | 330–362 MiB |
+| 1000, 200 people | 160 | 27 ms | 0.90 s (0.68–1.09) | 0 | 351–436 MiB |
+| 1000, 200 people + 200 sockets | 66 (60–156) | 0.25 s | 10.8 s (0.9–11.8) | 0 | 390–403 MiB |
+| 5000, 50 people | 41 | 78 ms | 0.80 s (0.80–0.86) | 0 | 440–472 MiB |
+| 5000, 200 people | 49 (48–70) | 0.52 s | 12.9 s (10.1–13.5) | 0 | 826–1005 MiB |
+| 5000, 200 people + 200 sockets | 22 (21–31) | 0.58 s | 19.5 s (17.3–21.2) | 161, 0, 170 | 798–854 MiB |
 
-The errors at 5000 pods are searches that match nothing running past the client's 30 s: **at 5000 pods this runner does not carry
-200 people**. All 200 sockets stayed open in both sizes; at 1000 pods they received 373,196 events, at 5000 only 200 in all —
-**why is not known** (the churn script itself may have stalled on the loaded API server); do not read it as "live updates work
-at 5000 pods". Sign-in by token (memory sessions) had a p95 of 10–25 ms.
+The errors in the last row are searches that match nothing running past the 30 s of the load tool, on the two slower runners. They are
+not in that row's percentiles, so read its p95 as "worse than this". **At 5000 pods with constantly changing objects this hardware
+does not carry 200 people who search.** 1005 MiB of the chart's default 1Gi limit is very little headroom.
 
 ### Replicas and session stores (the chart, 1000 pods, 200 people)
 
-Same run. Every replica runs on the same four CPUs, so this shows what replicas do to **correctness and availability**, not how
-throughput scales. Session affinity was turned off for the bench.
+Every replica runs on the same four CPUs, so this shows what replicas do to **correctness and availability**, not how throughput
+scales. Session affinity was off.
 
-| sessions, replicas | requests/s | p50 | p95 | p99 | errors | sign-in p95 |
+| sessions, replicas | requests/s | p95 | errors, three runs | sign-in p95 |
+|---|---|---|---|---|
+| Secret, 1 | 156 | 0.90 s | 0 | 0.58 s |
+| Secret, 1, pod deleted | 84 | 3.1 s | 428, 392, 504 | 0.58 s |
+| Secret, 3 | 107 | 4.3 s | 0 | 1.5 s |
+| Secret, 3, one pod deleted | 109 | 3.9 s | 0 (7 non-2xx in one run) | 1.7 s |
+| Redis, 1 | 145 | 2.1 s | 0 | 16 ms |
+| Redis, 1, pod deleted | 126 | 3.6 s | 417, 267, 282 (6–16 non-2xx) | 19 ms |
+| Redis, 3 | 112 | 4.0 s | 0 | 26 ms |
+| Redis, 3, one pod deleted | 122 | 3.1 s | 0 | 27 ms |
+| Redis with TLS, 1 | 153 | 1.5 s | 0 | 20 ms |
+| Redis with TLS, 1, pod deleted | 125 | 3.5 s | 464, 1035, 606 (up to 14 non-2xx) | 18 ms |
+| Redis with TLS, 3 | 118 | 3.2 s | 0 | 26 ms |
+| Redis with TLS, 3, one pod deleted | 125 | 3.5 s | 7, 0, 0 (1 non-2xx in one run) | 26 ms |
+
+With one replica, deleting it is a short outage. With three it was not noticed apart from a handful of requests in the runs named
+above. 200 people signing in (ten at a time) wait 0.6–1.7 s with the Secret, where every login writes the same object, and tens of
+milliseconds with Redis. TLS to Redis made no difference that stands out from the spread. In one attempt, before the step was run
+again, one of 200 sign-ins against three replicas with the Secret failed with a connection reset; the cause was not established.
+
+### Logs and terminals, several clusters, OIDC sign-in
+
+Vinaire as a single process, 1000 pods, CI run [51586493490](https://github.com/F1nn17/Vinaire/actions/runs/51586493490), runners EPYC 9V74, 9V45 and 7763.
+
+| scenario | requests/s | p50 | p95 | errors | peak RSS |
+|---|---|---|---|---|---|
+| 50 people reading | 44 | 6 ms | 0.64 s | 0 | 353–417 MiB |
+| the same, plus 50 followed logs and 20 terminals | 43 | 11 ms | 0.65 s | 0 | 289–418 MiB |
+| 200 people, 1 cluster | 155 | 21 ms | 1.1 s (0.9–1.4) | 0 | 349–389 MiB |
+| 200 people, 3 clusters | 124 | 70 ms | 3.7 s (2.8–3.9) | 0 | 453–471 MiB |
+| 200 people, 5 clusters | 115 | 95 ms | 3.9 s (3.5–6.9) | 0 | 510–528 MiB |
+
+- **Logs:** all 50 opened and stayed open; the first line arrived with a p50 of 0.31–0.56 s. **Terminals:** all 20 opened; about 1200
+  commands a run, none unanswered, p95 of an answer 3–5 ms. The pods write little, so this measures open streams, not a flood of log
+  lines.
+- **Clusters:** the registered clusters are aliases of **one** API server (separate kubeconfig contexts), so this is what Vinaire
+  itself pays per cluster (informers, clients); it is not what separate API servers would add.
+- **OIDC:** 200 people signed in through a Keycloak 26 container (development mode, plain http on the loopback), all succeeded. The
+  whole sign-in had a p95 of 0.51–0.65 s, most of it in Keycloak (p95 0.35–0.65 s); Vinaire's callback was 53–100 ms and its
+  redirect under 2 ms. Reading `/auth/me` afterwards: p95 9–25 ms.
+
+## Live updates under load
+
+Roadmap Phase 140 saw only 200 events reach 200 sockets at 5000 pods. Counting at every step
+(`vinaire_stream_events_total{stage}`, [observability.md](./observability.md)) separated the causes:
+
+- **The load script.** The 5000-pod step of the workflow never switched the restarts on (`CHURN=1`), so there was one stray event to
+  deliver, 200 times. With restarts, 370,000–610,000 events arrive.
+- **Vinaire did lose events**, apart from that: a socket's buffer held 32 events and what did not fit was thrown away without a word.
+  The buffer now holds 1024, and a socket that still falls behind is told to read the list again (`resync`, at most once in 10 s).
+
+Before and after on one runner (EPYC 9V74, CI run [51586493031](https://github.com/F1nn17/Vinaire/actions/runs/51586493031), 5000 pods, 200 people and 200 sockets, two
+alternating runs each; "before" is the code with the counters and the old hub):
+
+| run | from the informers | queued for sockets | dropped | sent | received | restarts |
 |---|---|---|---|---|---|---|
-| Secret, 1 | 66 | 0.8 s | 7.6 s | 10.7 s | 0 | 0.48 s |
-| Secret, 1, pod deleted | 67 | 1.1 s | 8.0 s | 10.0 s | 603 + 9 non-2xx | 0.49 s |
-| Secret, 3 | 59 | 1.1 s | 8.4 s | 13.0 s | 0 | 1.2 s |
-| Secret, 3, one pod deleted | 64 | 1.0 s | 7.7 s | 9.8 s | 0 | 1.0 s |
-| Redis, 1 | 62 | 0.9 s | 8.8 s | 10.3 s | 0 | 0.02 s |
-| Redis, 1, pod deleted | 67 | 1.0 s | 6.3 s | 10.3 s | 429 + 10 non-2xx | 0.02 s |
-| Redis, 3 | 64 | 1.0 s | 7.5 s | 11.3 s | 0 | 0.03 s |
-| Redis, 3, one pod deleted | 64 | 1.0 s | 8.1 s | 10.9 s | 0 | 0.02 s |
+| before 1 | 8054 | 505,463 | **3345** | 505,416 | 505,361 | 41 |
+| before 2 | 8651 | 470,864 | **377** | 470,864 | 470,864 | 40 |
+| after 1 | 8586 | 502,851 | 0 | 502,639 | 502,477 | 42 |
+| after 2 | 8879 | 489,883 | 0 | 489,883 | 489,883 | 41 |
 
-With one replica, deleting it is a short outage (the errors); with three, nobody noticed. 200 people signing in at once wait
-about a second with the Secret (every login writes the same object) and a few milliseconds with Redis. Peak memory was not
-recorded for the in-cluster runs.
+The small differences between queued, sent and received are events still on their way when the run ended. Two earlier runs dropped
+580–2506 events with the old hub at 5000 pods, none at 1000. No run of the new code needed a `resync`: that path is covered by the unit
+tests, not by a load run.
 
-## Why p95 was high, and what remains
+## Where the time goes at 5000 pods
+
+CPU, block and mutex profiles of 200 people, same CI run (EPYC 9V74), 30 s each. **The p95 is the search.** In the full mix the search
+that matches nothing had a p95 of 13.7 s and the matching one 5.1 s; every other path stayed under 0.75 s (the pod list, from the
+informers: 114 ms).
+
+- Each search lists the metadata of several kinds. At most 16 such lists run at once, over all people; the rest wait. The API server
+  answered a list in 0.05–0.5 s on average, so the wait is in Vinaire's queue.
+- Of Vinaire's CPU samples, filling the search cache was 38 % in the mix and 66 % with only the no-match search; unpacking the API
+  server's gzip was 13–21 % (part of it inside that), garbage collection 14–22 %.
+- Sorting the pod list built a string at every comparison: 14.7 % of CPU samples. It no longer does (8.4 %); in the one pair of runs
+  that compared them p95 went from 13.8 to 10.8 s, in an earlier pair it did not move.
+- **Tried, not taken:** 64 lists at once instead of 16 lowered the mix's p95 from 10.8 to 7.8 s (in two earlier runs by 40–49 %) and
+  made the API server three to four times slower to answer a pod list, with about 300 MiB more memory in Vinaire. This trades the
+  cluster's API server for Vinaire's users and is a question for the owner, as are serving names for the search from the informers (a
+  new cache) and asking the API server not to compress.
+
+## Why p95 was high before Roadmap Phase 140
 
 Profiles (CPU, block, mutex) of 200 people, taken on a developer machine shared with other work (noisy timings; the shares of
 CPU are what counts):
@@ -113,8 +171,7 @@ CPU are what counts):
 - **Live updates** asked the cluster about each namespace separately and replayed every object every ten minutes.
 
 What was left was work proportional to the cluster: the pod list, the namespace list (which counts pods) and capacity each
-fetched **every pod**, for every person, every time. In the profile that was decoding the lists (about a third of CPU),
-decompressing them (over a tenth) and collecting the garbage (about a quarter). No lock stood out.
+fetched **every pod**, for every person, every time.
 
 **Pod lists from the shared informers** (owner's decision of 2026-12-24, [security.md](./security.md) property 60) take that
 work away: the lists come from the copy the live updates already keep, after an access review as the caller. Measured by
@@ -125,22 +182,23 @@ the regression job on one shared CI runner, 1000 pods, median of three runs each
 | 50 people | 37 → 43 | 97 → 9 ms | 1.1 → 0.68 s | 0 → 0 | about 59 → 18 s | 445–589 → 295–399 MiB |
 | 200 people | 53 → 142 | 1.5 s → 38 ms | 9.7 → 2.0 s | 0 → 0 | about 81 → 53 s | 617–699 → 356–379 MiB |
 
-One report run with 5000 pods (another runner than the earlier table, so compare with care): 50 people p95 0.86 s, 200 people
-47 requests/s with p95 15 s and no errors, peak RSS about 990 MiB. The tables above this section were measured **before**
-this change. Still fetched from the API server by each person: everything that is not a pod list, the node list in capacity
-among it.
+Still fetched from the API server by each person: everything that is not a pod list, the node and namespace lists among it
+(measured and left as they are: [decisions.md](./decisions.md), draft ADR of Phase 144).
 
 ## Targets
 
-For one replica on hardware like the above, with 1000 pods (what was measured, rounded to leave a margin):
+For **one replica** on hardware like the above (rounded from what was measured, with a margin for a slower runner):
 
-| Load | p50 | p95 | errors |
-|---|---|---|---|
-| 50 people | ≤ 0.3 s | ≤ 2 s | 0 |
-| 200 people | ≤ 2 s | ≤ 12 s | 0 |
+| pods | load | p50 | p95 | errors |
+|---|---|---|---|---|
+| 1000 | 50 people | ≤ 0.1 s | ≤ 1.5 s | 0 |
+| 1000 | 200 people | ≤ 0.2 s | ≤ 2 s | 0 |
+| 1000 | 200 people, 200 sockets, a restart a second | ≤ 0.5 s | ≤ 15 s | 0, nothing dropped |
+| 5000 | 50 people | ≤ 0.2 s | ≤ 2 s | 0 |
+| 5000 | 200 people | ≤ 1 s | ≤ 20 s | 0 |
 
-These targets were set before the pod lists moved to the informers (above) and are left as they are until the full set of
-scenarios has been repeated more than once.
+There is **no target** for 5000 pods with 200 open sockets and constant changes: searches time out there. These are figures to
+judge a change by; no automatic check enforces them (the nightly check below compares with a baseline commit).
 
 ## The nightly check
 
@@ -158,8 +216,7 @@ default 100, and `KUBE_CLIENT_BURST`, default 200; chart `kubeClient.qps` / `kub
 
 ## Not measured (do not infer it)
 
-- Generator, Vinaire and API server on **separate machines**; a real multi-node cluster with running pods.
-- **OIDC / Keycloak sign-in** under load; exec and log streams; Helm installs.
-- Several clusters registered at once.
+- Generator, Vinaire and API server on **separate machines**, with 1 and 3 replicas: there are no such machines (see above).
+- A real multi-node cluster with running pods; several separate API servers behind one Vinaire.
+- Helm installs under load; a heavy stream of log lines; OIDC against a provider on another machine or over TLS.
 - A real load balancer or ingress in front of several replicas (the bench uses a node port without session affinity).
-- Redis with TLS under load (the bench's Redis is plain).

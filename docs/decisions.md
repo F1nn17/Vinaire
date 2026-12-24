@@ -172,19 +172,18 @@ generator, 200 namespaces, 1000 and 5000 fake pods.
 
 **Decision: plan by this until your own measurement says otherwise.**
 
-- **People per replica:** about **50 active people** (one request a second each) with 1000 pods and a p95 near 1 s. 200 are served
-  without errors but with a p95 of about 9 s. Idle open pages cost little; 200 live-update sockets with constant changes took about
-  a third of the request throughput.
-- **With 5000 pods** one replica serves about 17 requests/s on that hardware: 50 people with a p95 of 3 s; 200 people see searches
-  time out. Memory peaks near 2.3 GiB.
+- **People per replica** (figures of Roadmap Phase 144): with 1000 pods 200 active people (one request a second each) are served
+  without errors and with a p95 near 1 s. Open live-update sockets with constant changes are far dearer: p95 up to 12 s.
+- **With 5000 pods** 50 people have a p95 under 1 s; 200 are served with a p95 of 10–14 s (the search), and with 200 sockets and
+  constant changes searches time out. Memory peaks near 1 GiB.
 - **Several replicas:** with three, deleting a pod caused no errors; with one it is a short outage. Their effect on throughput is
   **not measured** (they shared one machine).
 - **Clusters per replica:** **not measured.** Each registered cluster adds informers that hold its pods, workloads and nodes in
   memory, so memory grows with the sum of all clusters' objects.
 - **Sessions:** 200 with `sessions.store: secret` (a Kubernetes Secret's size), 5000 by default with Redis.
-- **What gives out first:** **CPU**, spent decoding whole pod lists from the API server and collecting that garbage; then
-  **memory** — the measured peak was 430–770 MiB at 1000 pods and 1.8–2.3 GiB at 5000, above the old default limit of 512Mi.
-  The chart's default is **1Gi** since the owner's decision of 2026-12-24; give a replica more for a cluster near 5000 pods.
+- **What gives out first:** **CPU**, spent listing for the search and collecting that garbage; then **memory** — the measured
+  peak was 330–440 MiB at 1000 pods and up to 1005 MiB at 5000. The chart's default is **1Gi** since the owner's decision of
+  2026-12-24; give a replica more for a cluster near 5000 pods.
 - **More replicas** need a balancer that spreads people. The Service asks for client-IP affinity when `replicaCount > 1`, so behind
   anything that hides the clients' addresses (a NAT, some load balancers) everyone lands on one replica. An ingress controller that
   talks to the pods directly is not affected.
@@ -206,6 +205,39 @@ the caller"; the rules are in AGENTS.md, the security checklist.
 the cluster by the watch delay; a connection that is silently cut is noticed by client-go's health check, and until then
 (tens of seconds) the old pods are served. The API server's audit log no longer has one `list pods` per request — it has
 the access reviews, at most one per person, namespace and 10 s. Not done for other kinds: a new decision each.
+
+### Node and namespace lists from the shared informers (draft ADR, Roadmap Phase 144)
+
+**Status: proposed, not decided. Nothing is changed in the product.** The owner asked for measurements first (2026-12-24).
+
+**Context.** `/nodes`, `/namespaces` and `/capacity` read the node and namespace lists from the API server for every person, every time.
+The pod lists no longer do (the decision above). The node informer already runs for the live updates; a namespace informer would be new.
+
+**Measured** with a throwaway patch (never merged): the same access review as for pods (`list` as the caller, kept 10 s), then the
+informer's copy. 200 people, 1000 pods, three alternating runs of 60 s, medians, one shared GitHub runner (4 vCPU AMD EPYC 9V45, 15 GiB),
+on the code with the 60 s read deadline (CI run [51586493031](https://github.com/F1nn17/Vinaire/actions/runs/51586493031), job `nscache`).
+
+| nodes (size of the node list) | load | p95, from the API server → from the cache | p50 | requests/s | CPU s per run |
+|---|---|---|---|---|---|
+| 50 (205 KB) | the two lists only | 548 → 253 ms | 9 → 2 ms | 169 → 184 | 20–23 → 11–15 |
+| 50 | the full mix | 1.15 → 0.82 s | 19 → 2 ms | 156 → 158 | 32–34 → 28–30 |
+| 500 (2.0 MB) | the two lists only | 650 → 107 ms | 344 → 8 ms | 141 → 186 | 59–66 → 20–21 |
+| 500 | the full mix | 7.8 → 1.2 s | 226 → 8 ms | 78 → 155 | 48–49 → 39–42 |
+
+At 50 nodes the full mix's p95 ranges overlap (0.93–1.66 s without the cache, 0.59–1.44 s with it): there the gain is in the p50 only.
+The node list itself, two lists only, answered at a p50 of 2 ms from the cache against 370 ms from the API server at 500 nodes.
+184–186 requests/s is what 200 people with a second's pause can ask at most, so "from the cache" is limited by the load there.
+`/namespaces` still reads the quotas from the API server. An earlier run on another runner, before the read deadline
+([51575333095](https://github.com/F1nn17/Vinaire/actions/runs/51575333095)), pointed the same way with other absolute figures
+(500 nodes, full mix: p95 11.1 → 7.9 s): trust the direction and the order of the CPU saving, not a single p95.
+
+**Not measured.** Real nodes are bigger than KWOK's (their status lists images), which would favour the cache more, but that is an expectation,
+not a figure. More than 200 namespaces. The memory of a namespace informer on its own (expected to be small: the list here is 106 KB at most).
+
+**If accepted**, the same rules as for pods apply (AGENTS.md, the security checklist; security.md property 60): a `yes` to `list` as the caller first,
+10 s, only while the informer is healthy, the caller's own list otherwise. It would **widen Vinaire's own ClusterRole**: the chart grants its ServiceAccount
+`get` on the `kube-system` namespace only, so a namespace informer needs `list`/`watch` on namespaces (nodes are already granted), and the node list's health has to be observed as the pod informer's is. A right taken away would stop
+showing within 10 s, as for pods. **Secrets and ConfigMaps are not to be moved into a cache, whatever the figures** (owner, 2026-12-24).
 
 ## Working with agents
 
