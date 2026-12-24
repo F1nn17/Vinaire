@@ -149,7 +149,8 @@ func TestEveryRequestBodyIsSizeLimited(t *testing.T) {
 // not by the bare Service name. A role listing bare names grants nothing: Prometheus and Loki
 // answered "forbidden" to a viewer who had, on paper, the right to reach them.
 func TestServiceProxyRulesNameSchemeServicePort(t *testing.T) {
-	for _, file := range []string{"../charts/vinaire/templates/_helpers.tpl", "../AGENTS.md"} {
+	for _, file := range []string{"../charts/vinaire/templates/_helpers.tpl", "../docs/agents/clusterrole-example.md"} {
+		checked := 0
 		data, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -165,11 +166,15 @@ func TestServiceProxyRulesNameSchemeServicePort(t *testing.T) {
 					continue
 				}
 				for _, name := range regexp.MustCompile(`"([^"]+)"`).FindAllStringSubmatch(lines[j], -1) {
+					checked++
 					if !regexp.MustCompile(`^https?:[a-z0-9.-]+:[0-9]+$`).MatchString(name[1]) {
 						t.Errorf("%s:%d: services/proxy resourceName %q must be scheme:service:port", file, j+1, name[1])
 					}
 				}
 			}
+		}
+		if checked == 0 {
+			t.Errorf("%s: no services/proxy resourceNames found - has the role moved?", file)
 		}
 	}
 }

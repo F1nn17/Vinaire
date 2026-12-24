@@ -1,5 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { violations } from "./axe";
 
 // Roadmap Phase 138: an automated accessibility check (axe-core, the WCAG 2.1 A and AA rules) of the main
 // screens with real cluster data, in both themes. It finds what a machine can find — names of controls,
@@ -32,23 +32,6 @@ const screens = [
   "/audit",
   "/settings",
 ];
-
-async function violations(page: Page) {
-  // the screen with its data, not its skeleton
-  await page.waitForLoadState("networkidle").catch(() => {});
-  await expect(page.getByText("Loading…")).toHaveCount(0);
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .exclude("nextjs-portal") // the dev server's own indicator, not part of the app
-    .analyze();
-  return violations.map((v) => ({
-    rule: v.id,
-    at: v.nodes
-      .slice(0, 3)
-      .map((n) => `${n.target.join(" ")} ${n.html.slice(0, 120)}`),
-    count: v.nodes.length,
-  }));
-}
 
 test.describe("accessibility of the main screens", () => {
   test.skip(!TOKEN, "E2E_TOKEN not set — requires a real cluster + token");

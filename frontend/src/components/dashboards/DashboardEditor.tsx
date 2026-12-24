@@ -16,6 +16,7 @@ import {
   type PanelUnit,
 } from "@/lib/dashboards/model";
 import { PanelView } from "./PanelView";
+import { Dialog } from "@/components/ui/Dialog";
 
 const input =
   "rounded-lg border border-border bg-surface-2 px-3 py-1.75 font-mono text-xs outline-none placeholder:text-text-faint";
@@ -53,8 +54,14 @@ function MetricFinder({ onPick }: { onPick: (name: string) => void }) {
   const { data, error } = useSWR(
     ok ? ["metric-names", term] : null,
     async () => {
-      const rows = await queryNow(`count by (__name__) ({__name__=~".*${term}.*"})`);
-      return rows.map((r) => r.metric.__name__).filter(Boolean).sort().slice(0, 40);
+      const rows = await queryNow(
+        `count by (__name__) ({__name__=~".*${term}.*"})`,
+      );
+      return rows
+        .map((r) => r.metric.__name__)
+        .filter(Boolean)
+        .sort()
+        .slice(0, 40);
     },
     { revalidateOnFocus: false, shouldRetryOnError: false },
   );
@@ -73,9 +80,15 @@ function MetricFinder({ onPick }: { onPick: (name: string) => void }) {
           Letters, digits, _ and : — at least 2 characters.
         </div>
       )}
-      {error && <div className="text-[11px] text-err">{friendlyErrorMessage(error)}</div>}
+      {error && (
+        <div className="text-[11px] text-err">
+          {friendlyErrorMessage(error)}
+        </div>
+      )}
       {data && data.length === 0 && (
-        <div className="text-[11px] text-text-faint">No metric has that in its name.</div>
+        <div className="text-[11px] text-text-faint">
+          No metric has that in its name.
+        </div>
       )}
       {data && data.length > 0 && (
         <div className="flex max-h-36 flex-wrap gap-1.5 overflow-auto">
@@ -125,11 +138,20 @@ export function DashboardEditor({
   function patchPanel(i: number, patch: Partial<Panel>) {
     setPanels((ps) => ps.map((p, j) => (j === i ? { ...p, ...patch } : p)));
   }
-  function patchQuery(i: number, q: number, patch: { expr?: string; legend?: string }) {
+  function patchQuery(
+    i: number,
+    q: number,
+    patch: { expr?: string; legend?: string },
+  ) {
     setPanels((ps) =>
       ps.map((p, j) =>
         j === i
-          ? { ...p, queries: p.queries.map((x, k) => (k === q ? { ...x, ...patch } : x)) }
+          ? {
+              ...p,
+              queries: p.queries.map((x, k) =>
+                k === q ? { ...x, ...patch } : x,
+              ),
+            }
           : p,
       ),
     );
@@ -138,7 +160,9 @@ export function DashboardEditor({
     const p = panels[sel.panel];
     if (!p) return;
     const cur = p.queries[sel.query]?.expr ?? "";
-    patchQuery(sel.panel, sel.query, { expr: cur.trim() ? `${cur} ${name}` : name });
+    patchQuery(sel.panel, sel.query, {
+      expr: cur.trim() ? `${cur} ${name}` : name,
+    });
   }
 
   const draft: Dashboard = {
@@ -153,10 +177,17 @@ export function DashboardEditor({
       title: p.title.trim(),
       queries: p.queries
         .filter((q) => q.expr.trim())
-        .map((q) => ({ expr: q.expr.trim(), legend: q.legend?.trim() || undefined })),
+        .map((q) => ({
+          expr: q.expr.trim(),
+          legend: q.legend?.trim() || undefined,
+        })),
     })),
   };
-  const problem = validateDashboard(draft) || (dashboardIdRe.test(id) ? "" : "The name must be lower-case letters, digits and dashes.");
+  const problem =
+    validateDashboard(draft) ||
+    (dashboardIdRe.test(id)
+      ? ""
+      : "The name must be lower-case letters, digits and dashes.");
 
   async function save() {
     setBusy(true);
@@ -174,13 +205,20 @@ export function DashboardEditor({
   const sp = panels[sel.panel];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-black/60 p-4">
+    <Dialog
+      onClose={busy ? undefined : onClose}
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-black/60 p-4"
+    >
       <div className="w-full max-w-5xl rounded-xl border border-border bg-surface p-5">
         <div className="flex items-center justify-between">
-          <div className="text-sm font-semibold">
+          <div data-dialog-title className="text-sm font-semibold">
             {isEdit ? "Edit the dashboard" : "New dashboard"}
           </div>
-          <button type="button" onClick={onClose} className="text-xs text-text-muted">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-xs text-text-muted"
+          >
             Close
           </button>
         </div>
@@ -188,20 +226,35 @@ export function DashboardEditor({
         <div className="mt-4 grid gap-3 md:grid-cols-3">
           <label className="flex flex-col gap-1 text-xs text-text-muted">
             Title
-            <input aria-label="Dashboard title" value={title} onChange={(e) => setTitle(e.target.value)} className={input} />
+            <input
+              aria-label="Dashboard title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className={input}
+            />
           </label>
           <label className="flex flex-col gap-1 text-xs text-text-muted">
             Description (optional)
-            <input value={description} onChange={(e) => setDescription(e.target.value)} className={input} />
+            <input
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className={input}
+            />
           </label>
           <label className="flex flex-col gap-1 text-xs text-text-muted">
             Save it in namespace
-            <input aria-label="Namespace to save in" value={namespace} onChange={(e) => setNamespace(e.target.value)} className={input} />
+            <input
+              aria-label="Namespace to save in"
+              value={namespace}
+              onChange={(e) => setNamespace(e.target.value)}
+              className={input}
+            />
           </label>
         </div>
         <div className="mt-1 text-[11px] text-text-faint">
-          Stored as the ConfigMap <span className="font-mono">vinaire-dashboard-{id || "…"}</span> in that
-          namespace; saving needs the right to create ConfigMaps there.
+          Stored as the ConfigMap{" "}
+          <span className="font-mono">vinaire-dashboard-{id || "…"}</span> in
+          that namespace; saving needs the right to create ConfigMaps there.
         </div>
 
         <div className="mt-4 grid gap-4 md:grid-cols-[1fr_320px]">
@@ -210,7 +263,9 @@ export function DashboardEditor({
               <div
                 key={i}
                 className={`rounded-lg border p-3 ${sel.panel === i ? "border-accent" : "border-border"}`}
-                onFocus={() => setSel((s) => (s.panel === i ? s : { panel: i, query: 0 }))}
+                onFocus={() =>
+                  setSel((s) => (s.panel === i ? s : { panel: i, query: 0 }))
+                }
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <input
@@ -223,7 +278,9 @@ export function DashboardEditor({
                   <select
                     aria-label={`Panel ${i + 1} kind`}
                     value={p.kind}
-                    onChange={(e) => patchPanel(i, { kind: e.target.value as PanelKind })}
+                    onChange={(e) =>
+                      patchPanel(i, { kind: e.target.value as PanelKind })
+                    }
                     className={input}
                   >
                     <option value="line">Chart</option>
@@ -232,7 +289,9 @@ export function DashboardEditor({
                   <select
                     aria-label={`Panel ${i + 1} unit`}
                     value={p.unit}
-                    onChange={(e) => patchPanel(i, { unit: e.target.value as PanelUnit })}
+                    onChange={(e) =>
+                      patchPanel(i, { unit: e.target.value as PanelUnit })
+                    }
                     className={input}
                   >
                     {units.map((u) => (
@@ -243,7 +302,9 @@ export function DashboardEditor({
                   </select>
                   <button
                     type="button"
-                    onClick={() => setPanels((ps) => ps.filter((_, j) => j !== i))}
+                    onClick={() =>
+                      setPanels((ps) => ps.filter((_, j) => j !== i))
+                    }
                     disabled={panels.length === 1}
                     className="text-xs text-err disabled:opacity-40"
                   >
@@ -251,27 +312,38 @@ export function DashboardEditor({
                   </button>
                 </div>
                 {p.queries.map((q, k) => (
-                  <div key={k} className="mt-2 flex flex-wrap items-start gap-2">
+                  <div
+                    key={k}
+                    className="mt-2 flex flex-wrap items-start gap-2"
+                  >
                     <textarea
                       aria-label={`Panel ${i + 1} query ${k + 1}`}
                       value={q.expr}
                       rows={2}
                       onFocus={() => setSel({ panel: i, query: k })}
-                      onChange={(e) => patchQuery(i, k, { expr: e.target.value })}
+                      onChange={(e) =>
+                        patchQuery(i, k, { expr: e.target.value })
+                      }
                       placeholder="PromQL, e.g. sum(rate(http_requests_total[5m]))"
                       className={`${input} min-w-[240px] flex-1`}
                     />
                     <input
                       aria-label={`Panel ${i + 1} legend ${k + 1}`}
                       value={q.legend ?? ""}
-                      onChange={(e) => patchQuery(i, k, { legend: e.target.value })}
+                      onChange={(e) =>
+                        patchQuery(i, k, { legend: e.target.value })
+                      }
                       placeholder="legend, e.g. {pod}"
                       className={`${input} w-36`}
                     />
                     {p.queries.length > 1 && (
                       <button
                         type="button"
-                        onClick={() => patchPanel(i, { queries: p.queries.filter((_, x) => x !== k) })}
+                        onClick={() =>
+                          patchPanel(i, {
+                            queries: p.queries.filter((_, x) => x !== k),
+                          })
+                        }
                         className="text-xs text-text-muted"
                       >
                         ×
@@ -282,7 +354,9 @@ export function DashboardEditor({
                 {p.queries.length < MAX_QUERIES && (
                   <button
                     type="button"
-                    onClick={() => patchPanel(i, { queries: [...p.queries, { expr: "" }] })}
+                    onClick={() =>
+                      patchPanel(i, { queries: [...p.queries, { expr: "" }] })
+                    }
                     className="mt-2 text-xs text-accent-text"
                   >
                     + another query on this panel
@@ -305,11 +379,17 @@ export function DashboardEditor({
             <MetricFinder onPick={pickMetric} />
             {sp && sp.queries.some((q) => q.expr.trim()) && (
               <div>
-                <div className="mb-1 text-xs text-text-muted">Preview of panel {sel.panel + 1}</div>
+                <div className="mb-1 text-xs text-text-muted">
+                  Preview of panel {sel.panel + 1}
+                </div>
                 <PanelView
                   dashboardId="preview"
                   index={sel.panel}
-                  panel={{ ...sp, title: sp.title || "Preview", queries: sp.queries.filter((q) => q.expr.trim()) }}
+                  panel={{
+                    ...sp,
+                    title: sp.title || "Preview",
+                    queries: sp.queries.filter((q) => q.expr.trim()),
+                  }}
                   declared={(initial.variables ?? []).map((v) => v.name)}
                   chosen={{}}
                   rangeSec={3600}
@@ -326,7 +406,12 @@ export function DashboardEditor({
           </div>
         )}
         <div className="mt-5 flex justify-end gap-2.5">
-          <button type="button" onClick={onClose} disabled={busy} className="rounded-lg border border-border bg-surface-2 px-3.5 py-2 text-[12.5px]">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className="rounded-lg border border-border bg-surface-2 px-3.5 py-2 text-[12.5px]"
+          >
             Cancel
           </button>
           <button
@@ -339,6 +424,6 @@ export function DashboardEditor({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

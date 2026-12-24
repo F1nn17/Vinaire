@@ -7,6 +7,7 @@ import { getResourceObject, type TableRow } from "@/lib/api/allResources";
 import { createResource } from "@/lib/api/resources";
 import { applyErrorMessage } from "@/components/editor/useYamlApply";
 import { CodeBlock } from "@/components/ui/CodeBlock";
+import { Dialog } from "@/components/ui/Dialog";
 
 type SvcPort = {
   name?: string;
@@ -161,9 +162,12 @@ export function PublishServiceModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-3 overflow-auto rounded-xl border border-border bg-surface p-5 text-sm">
-        <div className="font-semibold">
+        <div data-dialog-title className="font-semibold">
           {t("Publish a Service outside the cluster")}
         </div>
         <div className="text-xs text-text-muted">
@@ -291,6 +295,6 @@ export function PublishServiceModal({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

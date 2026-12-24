@@ -20,6 +20,7 @@ import {
   deleteService,
   deleteStatefulSet,
 } from "@/lib/api/workloadDelete";
+import { Dialog } from "@/components/ui/Dialog";
 
 // Roadmap Phase 58: the bar above a list that has rows ticked, and the window that runs the
 // action. Only what already exists can be done in bulk — restart / delete a Deployment and
@@ -183,9 +184,14 @@ function BulkModal({
       : t("Delete {n} {kind}", { n: items.length, kind: t(kindWord[kind]) });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={phase === "running" ? undefined : () => onClose(succeeded)}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="w-full max-w-lg rounded-xl border border-border bg-surface p-5 text-sm">
-        <div className="font-semibold">{title}</div>
+        <div data-dialog-title className="font-semibold">
+          {title}
+        </div>
 
         {phase === "confirm" && (
           <>
@@ -304,6 +310,6 @@ function BulkModal({
           </>
         )}
       </div>
-    </div>
+    </Dialog>
   );
 }

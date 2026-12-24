@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The action buttons in tables whose last column has no header were never drawn: **Remove** and **Replace token** on Clusters,
+  **Sync now** of an Argo CD application, and the actions of Instances and Helm releases.
+- Buttons and input fields take their size and weight from their style again (`font: inherit` overrode them): some text is
+  now smaller or bolder than before.
+- Administrator guide: the commands for HTTPS, more replicas and a persistent audit log; with Helm 4, switching
+  `audit.persistence.enabled` on in a running release needs `--server-side=false`.
+
+### Changed
+- Ending another person's session asks first. Dialogs keep the focus inside, close on Escape and give the focus back;
+  **Ctrl+M** leaves a terminal by keyboard (Roadmap Phase 145).
+- `AGENTS.md` keeps the rules and links; long lists and examples are in `docs/agents/`.
+
 ### Added
 - **Tests, CI and supply chain** (Roadmap Phase 143): a coverage minimum for each security package and a separate figure for the
   screens; `scripts/verify-release.sh` checks the signature of the CI evidence and that it is for the tag's commit

@@ -273,13 +273,14 @@ jobs:
         run: |
           kubectl create serviceaccount vinaire-e2e -n default
           kubectl create clusterrolebinding vinaire-e2e --clusterrole=cluster-admin --serviceaccount=default:vinaire-e2e
-          echo "E2E_TOKEN=$(kubectl create token vinaire-e2e --duration=15m)" >> "$GITHUB_ENV"
+          echo "E2E_TOKEN=$(kubectl create token vinaire-e2e --duration=30m)" >> "$GITHUB_ENV"
 
       - name: Start backend (AUTH_MODE=token) for e2e
         working-directory: backend
         run: |
           # the browser test loads the UI from :3100 and talks to this backend on :8080 - another origin, which is no longer allowed by default
-          AUTH_MODE=token PORT=8080 CORS_ALLOWED_ORIGINS=http://localhost:3100 ./vinaire > backend-e2e.log 2>&1 &
+          # COOKIE_SECURE=false: this is http://localhost, where WebKit drops a Secure cookie (Chromium and Firefox keep it)
+          AUTH_MODE=token PORT=8080 CORS_ALLOWED_ORIGINS=http://localhost:3100 COOKIE_SECURE=false ./vinaire > backend-e2e.log 2>&1 &
           echo $! > backend.pid
           for i in $(seq 1 30); do curl -sf http://localhost:8080/healthz && exit 0; sleep 1; done
           echo "backend never became healthy"; cat backend-e2e.log; exit 1
@@ -296,7 +297,7 @@ jobs:
 
       - name: Install Playwright browsers
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium firefox webkit
 
       - name: Start frontend dev server
         working-directory: frontend
@@ -794,8 +795,21 @@ jobs:
       - name: Build the image from this checkout
         run: docker build -t vinaire:nodeterm .
 
+      # Roadmap Phase 145: the stand also opens a shell in a browser (axe, keyboard).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: npm ci and Playwright's browser
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
       - name: Run the stand
-        run: IMAGE_REPO=vinaire IMAGE_TAG=nodeterm bash scripts/e2e-node-terminal.sh
+        run: IMAGE_REPO=vinaire IMAGE_TAG=nodeterm E2E_BROWSER=1 bash scripts/e2e-node-terminal.sh
 
   # Roadmap Phase 117: the one job the Release gate looks for. It runs (always) on a manual run only and fails unless every
   # job it needs finished `success` - skipped, cancelled and failure all count as not verified.

@@ -10,6 +10,7 @@ import {
   type QuotaPreset,
   type StepResult,
 } from "@/lib/api/projects";
+import { Dialog } from "@/components/ui/Dialog";
 
 const input =
   "rounded-lg border border-border bg-surface px-3 py-1.75 font-mono text-xs outline-none placeholder:text-text-faint";
@@ -63,9 +64,14 @@ export function CreateProjectModal({
   const failed = steps?.filter((s) => !s.ok) ?? [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+    <Dialog
+      onClose={busy ? undefined : onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+    >
       <div className="flex max-h-[90vh] w-full max-w-xl flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-surface p-5">
-        <div className="text-sm font-semibold">Create a project</div>
+        <div data-dialog-title className="text-sm font-semibold">
+          Create a project
+        </div>
         <div className="text-xs text-text-muted">
           A project groups namespaces under the label{" "}
           <code className="font-mono">vinaire.io/project</code> — it is kept in
@@ -192,6 +198,6 @@ export function CreateProjectModal({
           ) : null}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

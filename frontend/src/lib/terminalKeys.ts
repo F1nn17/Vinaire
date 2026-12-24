@@ -11,3 +11,17 @@ export function isPasteShortcut(e: {
 }): boolean {
   return e.code === "KeyV" && (e.ctrlKey || e.metaKey) && !e.altKey;
 }
+
+// A terminal takes Tab for the shell, so a keyboard user needs another way out (WCAG 2.1.2, no
+// keyboard trap): Ctrl+M, as in VS Code. In a shell it is only a second name for Enter.
+export function isLeaveShortcut(e: {
+  code: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}): boolean {
+  return (
+    e.code === "KeyM" && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey
+  );
+}
