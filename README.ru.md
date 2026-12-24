@@ -144,6 +144,9 @@ docker run -p 8080:8080 --env AUTH_MODE=disabled vinaire
 
 ## Установка (Helm)
 
+Ставите для других? Весь путь на одной странице (установка, вход, права, HA, резервные копии, обновление):
+[docs/admin-guide.ru.md](./docs/admin-guide.ru.md).
+
 Для установки на настоящий кластер, а не сборки из исходников. Helm-чарт в
 [`/charts/vinaire`](./charts/vinaire) упаковывает тот же единый образ и создаёт **всё, что
 нужно Vinaire** — Deployment, Service, собственный ServiceAccount и его RBAC. Писать вручную

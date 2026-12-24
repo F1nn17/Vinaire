@@ -19,13 +19,13 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/rest"
 
-	"github.com/f1nn17/vinaire/backend/internal/api"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/rows"
 )
 
 func podEvent(ns, name string) Event {
-	return Event{Type: "modified", Kind: "pods", Row: api.WorkloadRow{Name: name, Namespace: ns}}
+	return Event{Type: "modified", Kind: "pods", Row: rows.WorkloadRow{Name: name, Namespace: ns}}
 }
 
 func TestEventAuthorizerFailsClosedAndCaches(t *testing.T) {
@@ -64,7 +64,7 @@ func TestEventAuthorizerFailsClosedAndCaches(t *testing.T) {
 	}
 
 	// unknown kinds and unknown row shapes are refused, not guessed
-	if a.allow(ctx, Event{Kind: "secrets", Row: api.WorkloadRow{Namespace: "team-a"}}) {
+	if a.allow(ctx, Event{Kind: "secrets", Row: rows.WorkloadRow{Namespace: "team-a"}}) {
 		t.Error("an unknown kind was allowed")
 	}
 	if a.allow(ctx, Event{Kind: "pods", Row: "not a row"}) {
@@ -206,9 +206,11 @@ func TestStreamIsScopedToWhatTheCallerMayList(t *testing.T) {
 	}
 }
 
-func workloadRow(ns, name string) api.WorkloadRow { return api.WorkloadRow{Name: name, Namespace: ns} }
+func workloadRow(ns, name string) rows.WorkloadRow {
+	return rows.WorkloadRow{Name: name, Namespace: ns}
+}
 
-func nodeRowFor(name string) api.NodeRow { return api.NodeRow{Name: name} }
+func nodeRowFor(name string) rows.NodeRow { return rows.NodeRow{Name: name} }
 
 // An open live-update socket ends when its session is ended (sign-out, revoke) and a session signed in to another
 // cluster is not given a stream of this one.

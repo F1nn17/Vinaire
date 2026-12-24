@@ -17,7 +17,7 @@ import (
 // (SESSION_STORE=secret) a replica that blocks an address or a token now also writes that block into the same sealed Secret
 // as a key "b-<hash>", and every replica refuses the key until it expires.
 //
-// Only the *block* is shared, not every failed attempt: a write per failure would let a flood of bad logins turn into a flood
+// Into the Secret only the *block* goes, not every failed attempt (a Redis does count them, failures.go): a write per failure would let a flood of bad logins turn into a flood
 // of writes to one Secret. The price is that up to N times the per-replica count of failures is needed before the first
 // block (then all replicas stop); docs/security.md says so. The key is a hash — the address or token is never stored — and the
 // number of blocks kept is capped, so the Secret cannot be filled this way. A store that can't be reached changes nothing:

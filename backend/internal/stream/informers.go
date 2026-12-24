@@ -10,7 +10,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
 
-	"github.com/f1nn17/vinaire/backend/internal/api"
+	"github.com/f1nn17/vinaire/backend/internal/rows"
 )
 
 // resyncPeriod controls how often informers replay their full cache as
@@ -26,12 +26,12 @@ const resyncPeriod = 10 * time.Minute
 func StartWorkloadInformers(ctx context.Context, clientset *kubernetes.Clientset, hub *Hub) {
 	factory := informers.NewSharedInformerFactory(clientset, resyncPeriod)
 
-	registerInformer(factory.Core().V1().Pods().Informer(), "pods", hub, api.PodRow)
-	registerInformer(factory.Apps().V1().Deployments().Informer(), "deployments", hub, api.DeploymentRow)
-	registerInformer(factory.Apps().V1().StatefulSets().Informer(), "statefulsets", hub, api.StatefulSetRow)
-	registerInformer(factory.Apps().V1().DaemonSets().Informer(), "daemonsets", hub, api.DaemonSetRow)
-	registerInformer(factory.Batch().V1().Jobs().Informer(), "jobs", hub, api.JobRow)
-	registerInformer(factory.Core().V1().Nodes().Informer(), "nodes", hub, api.NodeRowOf)
+	registerInformer(factory.Core().V1().Pods().Informer(), "pods", hub, rows.PodRow)
+	registerInformer(factory.Apps().V1().Deployments().Informer(), "deployments", hub, rows.DeploymentRow)
+	registerInformer(factory.Apps().V1().StatefulSets().Informer(), "statefulsets", hub, rows.StatefulSetRow)
+	registerInformer(factory.Apps().V1().DaemonSets().Informer(), "daemonsets", hub, rows.DaemonSetRow)
+	registerInformer(factory.Batch().V1().Jobs().Informer(), "jobs", hub, rows.JobRow)
+	registerInformer(factory.Core().V1().Nodes().Informer(), "nodes", hub, rows.NodeRowOf)
 
 	factory.Start(ctx.Done())
 
@@ -55,7 +55,7 @@ func StartWorkloadInformers(ctx context.Context, clientset *kubernetes.Clientset
 // registerInformer wires generic added/modified/deleted handling for one
 // resource type onto informer, mapping each object to its row shape R via
 // rowOf and broadcasting it on hub tagged with kind. R varies by resource
-// kind (api.WorkloadRow for most, api.NodeRow for "nodes") — Event.Row is
+// kind (rows.WorkloadRow for most, rows.NodeRow for "nodes") — Event.Row is
 // `any`, so any concrete row type satisfies it.
 func registerInformer[T any, R any](informer cache.SharedIndexInformer, kind string, hub *Hub, rowOf func(T) R) {
 	_, err := informer.AddEventHandler(cache.ResourceEventHandlerFuncs{

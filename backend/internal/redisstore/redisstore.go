@@ -261,6 +261,54 @@ func (b *Backend) TryReplace(ctx context.Context, key string, sealed []byte, max
 	return false, false, nil
 }
 
+// countFailureScript: KEYS = count, block, blocks; ARGV = limit, window ms, base ms, max ms. It returns for how many more
+// milliseconds the name is blocked (0: not blocked). Every key expires by itself.
+var countFailureScript = redis.NewScript(`
+local left = redis.call('PTTL', KEYS[2])
+if left > 0 then return left end
+local n = redis.call('INCR', KEYS[1])
+if n == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[2]) end
+if n < tonumber(ARGV[1]) then return 0 end
+local b = redis.call('INCR', KEYS[3])
+redis.call('PEXPIRE', KEYS[3], tonumber(ARGV[2]) + tonumber(ARGV[4]))
+local d = tonumber(ARGV[3]) * 2 ^ math.min(b - 1, 20)
+if d > tonumber(ARGV[4]) then d = tonumber(ARGV[4]) end
+redis.call('SET', KEYS[2], 1, 'PX', d)
+redis.call('DEL', KEYS[1])
+return d
+`)
+
+// The keys of the failed-login counts are beside the sessions' hash, not in it: they expire one by one, and a replica never
+// reads them with the sessions.
+func (b *Backend) failKey(name string) string   { return b.hash + ":fail:" + name }
+func (b *Backend) blockKey(name string) string  { return b.hash + ":block:" + name }
+func (b *Backend) blocksKey(name string) string { return b.hash + ":blocks:" + name }
+
+// CountFailure is authn.CounterKV.
+func (b *Backend) CountFailure(ctx context.Context, name string, limit int, window, base, max time.Duration) (time.Duration, error) {
+	ms, err := countFailureScript.Run(ctx, b.c, []string{b.failKey(name), b.blockKey(name), b.blocksKey(name)},
+		limit, window.Milliseconds(), base.Milliseconds(), max.Milliseconds()).Int64()
+	if err != nil {
+		return 0, fmt.Errorf("redis: count failed login: %w", err)
+	}
+	return time.Duration(ms) * time.Millisecond, nil
+}
+
+// ForgetFailures is authn.CounterKV.
+func (b *Backend) ForgetFailures(ctx context.Context, names ...string) error {
+	keys := make([]string, 0, 2*len(names))
+	for _, n := range names {
+		keys = append(keys, b.failKey(n), b.blocksKey(n))
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	if err := b.c.Del(ctx, keys...).Err(); err != nil {
+		return fmt.Errorf("redis: forget failed logins: %w", err)
+	}
+	return nil
+}
+
 // Connect validates the options, connects and pings: a Redis that can't be reached or authenticated against is an error
 // at start-up, never a silent fall back to another store.
 func Connect(ctx context.Context, o Options) (*Backend, error) {

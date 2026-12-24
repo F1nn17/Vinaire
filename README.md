@@ -153,6 +153,9 @@ and set `AUTH_MODE`/`OIDC_*` env vars for a real deployment instead of
 
 ## Installation (Helm)
 
+Running it for others? One page with the whole path (install, sign-in, rights, HA, backups, upgrade):
+[docs/admin-guide.md](./docs/admin-guide.md).
+
 For installing onto a real cluster rather than building from source. The Helm chart in
 [`/charts/vinaire`](./charts/vinaire) packages the same single combined image as above and
 creates **everything Vinaire needs** — the Deployment, Service, its own ServiceAccount and its

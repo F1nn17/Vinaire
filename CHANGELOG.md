@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Load-test bench** (Roadmap Phase 140): `scripts/perf/` (fake nodes and pods with KWOK, scenarios, replicas and session stores),
   `vinaire-loadtest` signs each virtual user in with its own token, holds WebSockets and compares two sets of reports; a nightly
   `Performance` workflow fails when the code is more than 20 % worse than the baseline commit. See docs/performance.md.
+- **Administrator guide** (Roadmap Phase 139): one page with links, `docs/admin-guide.md` and `.ru.md`.
 
 ### Changed
 - **The chart's default memory limit is 1Gi** (was 512Mi, below the measured peak at 1000 pods). Requests are unchanged.
@@ -27,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Live updates with many pods**: the 10-minute informer resync no longer replays every unchanged object to every browser, which
   filled their buffers and could drop real changes.
 
+### Security
+- **Failed logins are counted by all replicas together** with `sessions.store: redis` (Roadmap Phase 139), so the limit no
+  longer grows with the number of replicas. With the Secret store nothing changes. An ACL user of your Redis needs `INCR`,
+  `PTTL`, `PEXPIRE`, `SET` and `DEL` on the key prefix. Every limit kept in memory, and what is shared, is listed in
+  `docs/session-store.md`.
 
 ### Changed
 - **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.

@@ -199,3 +199,40 @@ shared informers within the person's own rights (a separate change).
 - Push feature branches (never `main`); the owner merges the PR, then refresh local `main` and branch the next task from it.
 - A phase marked "discuss first" (e.g. Phase 77) needs the owner's decision before any code.
 - **2026-12-24:** measuring a volume claim may run `timeout 90 du …` in the pod (plain `du` where the image has no `timeout`), so that a long measurement really stops (audit № 10, VNR-23): closing an exec stream does not kill the command.
+
+## History moved out of AGENTS.md (Roadmap Phase 139)
+
+The rules stay in [AGENTS.md](../AGENTS.md); what follows is how some of them came about.
+
+### Writes are direct client-go calls, not GitOps pull requests
+
+The first version of the core rule required every write to go through a pull request against a GitOps manifests repository.
+That requirement was dropped for Phase 9's actual scope, as an explicit decision by the project owner (the history is in
+Phase 9 of [ROADMAP-archive.md](../ROADMAP-archive.md)).
+
+### An http Keycloak and `--oidc-*` flags
+
+Before `apiserver` mode refused an http Keycloak, the setup wizard printed `--oidc-*` flags that Kubernetes would refuse, and
+every call came back 401.
+
+### Keycloak groups and back-channel logout
+
+Groups were not mapped to roles until the owner's decision of 2026-12-16 (Phase 127, above), which supersedes the decision of
+2026-10-24. Back-channel logout exists since Phase 124.
+
+### Why documentation is part of every phase
+
+The audit of 2026-10-24 found the README still describing three roles when there were seven, the in-app help telling people
+the API server must trust Keycloak (untrue since the ServiceAccount mode), a "no unit tests yet" line in AGENTS.md and
+numbers (fuzz targets, gated handlers) that had long been wrong: each was true when written and was not revisited when the
+code moved.
+
+### Proxifier and Node on the development machine
+
+Resolved by the architecture, formerly a known local issue: Proxifier (a background app unrelated to this project) intercepts
+`node.exe`'s outbound TCP connections and breaks them even to `localhost`, confirmed with `tasklist` and by testing plain Node
+`fetch`/`http`/raw `net.Socket` against several local targets (Docker-published ports and native Windows processes alike). It
+first surfaced when Phase 10's OIDC flow briefly ran through next-auth (a Node-side OIDC client in the Next.js server), and
+cost real time to diagnose as a Windows issue rather than a Keycloak or Docker-networking bug. Phase 10's design does the whole
+OIDC exchange in the Go backend and ships the frontend as a static export, so no Node process makes outbound calls at run
+time. Kept in case a change reintroduces server-side Node code on that machine.
