@@ -40,7 +40,7 @@ test("a test named in docs/ui-actions.md mentions the call", () => {
   const rows = [...doc.matchAll(/^\| `(\w+)` \|.*\| ([^|]*) \|\r?$/gm)];
   assert.ok(rows.length > 40);
   for (const [, name, tests] of rows) {
-    const files = [...tests.matchAll(/`([\w.]+\.test\.tsx)`/g)].map(
+    const files = [...tests.matchAll(/`tests\/([\w.]+\.test\.tsx)`/g)].map(
       (m) => m[1],
     );
     if (files.length === 0) continue;
