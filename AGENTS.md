@@ -417,7 +417,7 @@ flow.
   within 5 minutes); never log or echo the token; keep the route's own limiter. It ends sessions only by issuer + subject/`sid` as the
   verified token names them, and writes nothing else. `Session.Sid` is stored with the session. The Keycloak setup sets the client's
   `backchannel.logout.url` only when asked (`backchannelLogout`). Login blocks are shared through `b-<hash>` keys of the sessions Secret:
-  hashes only, capped, never every failure (a write per failure would be a flood), and an unreachable Secret must change nothing.
+  hashes only, capped, never every failure (a write per failure would be a flood), and an unreachable Secret must change nothing. With Redis the failures themselves are counted by all replicas (Phase 139, `internal/authn/failures.go`): hashed names, every key with an expiry, the Secret store never counts, and a store that cannot be asked changes nothing. A new limit or counter kept in memory is added to the table in `docs/session-store.md` (and `.ru.md`) with what is shared.
 - A Redis for the shared sessions (Roadmap Phase 125, `internal/redisstore`, chart `sessions.redis`) is Vinaire's **own** state again, written by Vinaire
   with its own connection, **never a browsed cluster**: `SESSION_STORE=redis` keeps the same sealed session blobs as the Secret mode, in one hash
   `<prefix>:sessions`, through the same `authn.KV` (a new KV must give `PutGuarded`/`ReplaceGuarded`/`Claim` the same version-checked meaning; here
