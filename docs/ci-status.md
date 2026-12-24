@@ -5,7 +5,7 @@ live view: the Actions tab is the source.
 
 - Date: 2026-12-24
 - Head of main: `00df2b51251b399c1d1c9fb368401eccf28fb209`
-- Coverage baseline (CI fails on a drop of more than 0.5 points): Go 1% of statements, frontend logic 20.24% of lines
+- Coverage baseline (CI fails on a drop of more than 0.5 points): Go 51.02% of statements, frontend logic 20.24% of lines
 
 ## Newest run of each workflow on main
 
