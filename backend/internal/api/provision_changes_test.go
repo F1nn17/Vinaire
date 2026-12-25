@@ -103,8 +103,8 @@ func TestTheMarketplaceRefusesInvalidRequests(t *testing.T) {
 	hs.h.InstallJobs = helm.NewJobs()
 	params := map[string]string{"namespace": "app", "name": "web", "id": "nobody"}
 	for name, h := range map[string]http.HandlerFunc{
-		"install": hs.h.CatalogInstall, "upgrade": hs.h.CatalogUpgrade, "preflight": hs.h.CatalogInstallPreflight,
-		"manifest": hs.h.CatalogInstallManifest, "install job": hs.h.CatalogStartInstallJob,
+		"install": hs.h.Marketplace().CatalogInstall, "upgrade": hs.h.Marketplace().CatalogUpgrade, "preflight": hs.h.Marketplace().CatalogInstallPreflight,
+		"manifest": hs.h.Marketplace().CatalogInstallManifest, "install job": hs.h.Marketplace().CatalogStartInstallJob,
 	} {
 		for _, body := range []string{`{`, `{"postRenderer":"sh"}`} {
 			if w := hs.act(h, params, body); w.Code != http.StatusBadRequest {
@@ -112,7 +112,7 @@ func TestTheMarketplaceRefusesInvalidRequests(t *testing.T) {
 			}
 		}
 	}
-	if w := hs.act(hs.h.CatalogCancelInstallJob, params, ""); w.Code != http.StatusNotFound {
+	if w := hs.act(hs.h.Marketplace().CatalogCancelInstallJob, params, ""); w.Code != http.StatusNotFound {
 		t.Errorf("cancelling an install nobody started: %d", w.Code)
 	}
 	if got := hs.changed(); len(got) != 0 {

@@ -1,8 +1,9 @@
-package api
+package catalog
 
 import (
 	"net/http"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/instances"
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
 )
@@ -13,7 +14,7 @@ import (
 // are the existing, audited ones (DELETE statefulsets/deployments/pvcs, Helm uninstall). A kind the
 // caller may not list is reported in `unreadable` rather than silently treated as absent.
 func (h *Handler) Instances(w http.ResponseWriter, r *http.Request) {
-	_, cs, ok := h.resolveCluster(w, r)
+	cs, ok := h.host.Clientset(w, r)
 	if !ok {
 		return
 	}
@@ -42,9 +43,9 @@ func (h *Handler) Instances(w http.ResponseWriter, r *http.Request) {
 	note("Secret", err)
 	// Nothing readable at all is a real error (401/403 for the caller), not an empty list.
 	if len(unreadable) == 5 {
-		respondK8sError(w, firstErr)
+		respond.K8sError(w, firstErr)
 		return
 	}
 	list := instances.Build(snap)
-	respondJSON(w, map[string]any{"instances": list, "unreadable": unreadable})
+	respond.JSON(w, map[string]any{"instances": list, "unreadable": unreadable})
 }

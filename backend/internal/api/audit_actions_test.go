@@ -266,14 +266,14 @@ const installDemo = `{"repo":"fake","chart":"demo","version":"1.0.0","namespace"
 
 func TestACatalogInstallAndUpgradeAreOnRecordWithoutTheValues(t *testing.T) {
 	hs, subject := catalogHarness(t)
-	if w := hs.act(hs.h.CatalogInstall, nil, installDemo); w.Code != http.StatusCreated {
+	if w := hs.act(hs.h.Marketplace().CatalogInstall, nil, installDemo); w.Code != http.StatusCreated {
 		t.Fatalf("install: %d %s", w.Code, w.Body)
 	}
 	e := hs.recorded(t, subject, "helm-install", "app", "web", "HELM-VALUE-SECRET")
 	if e.Detail["chart"] != "demo" || e.Detail["repo"] != "fake" || e.Detail["version"] != "1.0.0" {
 		t.Errorf("detail: %+v", e.Detail)
 	}
-	w := hs.act(hs.h.CatalogUpgrade, map[string]string{"namespace": "app", "name": "web"},
+	w := hs.act(hs.h.Marketplace().CatalogUpgrade, map[string]string{"namespace": "app", "name": "web"},
 		`{"repo":"fake","chart":"demo","version":"1.1.0","values":"password: HELM-VALUE-SECRET"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("upgrade: %d %s", w.Code, w.Body)
@@ -287,7 +287,7 @@ func TestACatalogInstallAndUpgradeAreOnRecordWithoutTheValues(t *testing.T) {
 // The UI installs through a background job: the record is written when it ends, still in the person's name.
 func TestABackgroundCatalogInstallIsOnRecord(t *testing.T) {
 	hs, subject := catalogHarness(t)
-	if w := hs.act(hs.h.CatalogStartInstallJob, nil, installDemo); w.Code != http.StatusAccepted {
+	if w := hs.act(hs.h.Marketplace().CatalogStartInstallJob, nil, installDemo); w.Code != http.StatusAccepted {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	hs.recorded(t, subject, "helm-install", "app", "web", "HELM-VALUE-SECRET")

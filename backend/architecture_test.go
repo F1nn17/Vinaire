@@ -28,11 +28,12 @@ var allowedImports = map[string][]string{
 	"cmd/vinaire-audit-verify": {"audit"},
 	"cmd/vinaire-loadtest":     {},
 
-	"api": {"api/backups", "api/nodes", "api/respond", "apps", "audit", "authn", "backup", "clusters", "diagnose", "gitops", "helm", "imagetags", "instances", "k8s", "keycloak",
+	"api": {"api/backups", "api/catalog", "api/nodes", "api/respond", "apps", "audit", "authn", "backup", "clusters", "diagnose", "gitops", "helm", "k8s", "keycloak",
 		"logging", "metricsstack", "netguard", "oidcbroker", "provision", "rows", "safego", "securitychecks", "trustedproxy"},
 	// an area of the REST layer (docs/adr/split-api-by-area.md): it never imports api, and learns of the caller only through
 	// the Host it is given, so it is allowed neither authn nor clusters
 	"api/backups": {"api/respond", "backup", "k8s"},
+	"api/catalog": {"api/respond", "helm", "imagetags", "instances", "k8s"},
 	"api/nodes":   {"api/respond", "k8s", "provision", "rows"},
 	"api/respond": {},
 	"stream":      {"audit", "authn", "clusters", "k8s", "provision", "rows", "safego"},
