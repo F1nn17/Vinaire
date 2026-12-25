@@ -49,7 +49,7 @@ streams into it end within ten seconds. Fix the credentials in Settings (or the 
 ## A person must lose access now
 
 1. Disable them in the identity provider (Keycloak). Their next renewal ends the session; the exposure is at most one credential lifetime (`SESSION_TOKEN_TTL`, default 30 minutes).
-2. To cut it immediately: delete their account in the users' namespace (`kubectl -n vinaire-users delete serviceaccount oidc-<name>`) — the credential stops working within seconds — and end their sessions on the Sessions page.
+2. To cut it immediately: delete their account in the users' namespace (`kubectl -n vinaire-users delete serviceaccount oidc-<name>`) — the credential stops working within seconds — and end their sessions on the Sessions page. With Redis replicas, a page that says the end was not confirmed by a replica means a failover may bring the session back: end it again once the replica is healthy.
 3. Terminals, logs and live streams they opened end with their session (checked every 10 seconds); a `kubectl` they already have is the cluster's to revoke.
 
 ## No free node terminal (`VinaireNodeTerminalSlotsExhausted`)

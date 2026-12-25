@@ -57,8 +57,8 @@ export default function LoginPage() {
 
         {signOutUnconfirmed && (
           <div role="alert" className="mb-4 text-xs text-err">
-            You are signed out, but no replica of the session store confirmed it.
-            If the store fails over, that session may work again until it
+            You are signed out, but no replica of the session store confirmed
+            it. If the store fails over, that session may work again until it
             expires: tell an administrator.
           </div>
         )}
