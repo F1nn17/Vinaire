@@ -32,11 +32,3 @@ func (a areaHost) ReservedNamespace(namespace string) bool { return reservedName
 func (a areaHost) Audit(r *http.Request, action, namespace, name string, extra ...any) {
 	a.h.auditLog(r, action, namespace, name, extra...)
 }
-
-func (areaHost) JSON(w http.ResponseWriter, v any) { respondJSON(w, v) }
-
-func (areaHost) Error(w http.ResponseWriter, status int, message string) {
-	respondError(w, status, message)
-}
-
-func (areaHost) K8sError(w http.ResponseWriter, err error) { respondK8sError(w, err) }

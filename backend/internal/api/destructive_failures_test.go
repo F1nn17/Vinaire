@@ -57,12 +57,12 @@ func destructiveActions() map[string]actionCase {
 		"resume":            {func(h *Handler) http.HandlerFunc { return h.ResumeDeploymentRollout }, deploymentParams(), ""},
 		"delete pod":        {func(h *Handler) http.HandlerFunc { return h.DeletePod }, deploymentParams(), ""},
 		"delete namespace":  {func(h *Handler) http.HandlerFunc { return h.DeleteNamespace }, map[string]string{"name": "app"}, `{"confirmName":"app"}`},
-		"cordon":            {func(h *Handler) http.HandlerFunc { return h.CordonNode }, nodeParams(), ""},
-		"uncordon":          {func(h *Handler) http.HandlerFunc { return h.UncordonNode }, nodeParams(), ""},
-		"drain":             {func(h *Handler) http.HandlerFunc { return h.DrainNode }, nodeParams(), `{"confirmName":"node-1"}`},
-		"node labels":       {func(h *Handler) http.HandlerFunc { return h.SetNodeLabels }, nodeParams(), `{"set":{"disk":"ssd"}}`},
-		"node taints":       {func(h *Handler) http.HandlerFunc { return h.SetNodeTaints }, nodeParams(), `{"taints":[]}`},
-		"delete node":       {func(h *Handler) http.HandlerFunc { return h.DeleteNodeObject }, nodeParams(), `{"confirmName":"node-1"}`},
+		"cordon":            {func(h *Handler) http.HandlerFunc { return h.Nodes().CordonNode }, nodeParams(), ""},
+		"uncordon":          {func(h *Handler) http.HandlerFunc { return h.Nodes().UncordonNode }, nodeParams(), ""},
+		"drain":             {func(h *Handler) http.HandlerFunc { return h.Nodes().DrainNode }, nodeParams(), `{"confirmName":"node-1"}`},
+		"node labels":       {func(h *Handler) http.HandlerFunc { return h.Nodes().SetNodeLabels }, nodeParams(), `{"set":{"disk":"ssd"}}`},
+		"node taints":       {func(h *Handler) http.HandlerFunc { return h.Nodes().SetNodeTaints }, nodeParams(), `{"taints":[]}`},
+		"delete node":       {func(h *Handler) http.HandlerFunc { return h.Nodes().DeleteNodeObject }, nodeParams(), `{"confirmName":"node-1"}`},
 	}
 }
 

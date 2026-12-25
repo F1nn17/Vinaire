@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/nodes"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 )
@@ -18,12 +19,12 @@ import (
 // credentials is Phase 30's and is enforced the same way here: HTTPS only,
 // credentials only in the POST body and only in memory, host key pinned before
 // anything is sent, the caller must be allowed to create nodes, runs audited
-// without secrets. See provision.go.
+// without secrets. See internal/api/nodes/provision.go.
 
 type clusterSSHRequest struct {
 	Provider string          `json:"provider"`
 	Name     string          `json:"name"`
-	Node     provisionTarget `json:"node"`
+	Node     nodes.SSHTarget `json:"node"`
 	// Address is how the cluster will be reached (and what its certificate must
 	// cover); defaults to the SSH host. ServerURL overrides the whole API URL.
 	Address   string `json:"address"`
@@ -31,7 +32,7 @@ type clusterSSHRequest struct {
 	Version   string `json:"version"`
 	Type      string `json:"type"`
 	// Kubeadm configures a kubeadm install (create mode); ignored for k3s.
-	Kubeadm kubeadmRequest `json:"kubeadm"`
+	Kubeadm nodes.KubeadmRequest `json:"kubeadm"`
 }
 
 // ClusterSSHStart returns the handler for POST /api/v1/clusters/{import,create}-ssh.
@@ -42,7 +43,7 @@ func (h *Handler) ClusterSSHStart(mode string) http.HandlerFunc {
 		if !h.requireVinaireRight(w, r, "clusters", "create") {
 			return
 		}
-		if !h.provisioningEnabled(w) || !h.requireSecureTransport(w, r) {
+		if !nodes.ProvisioningEnabled(w, h.Provisions) || !h.requireSecureTransport(w, r) {
 			return
 		}
 		if h.ClusterStore == nil {
@@ -50,12 +51,12 @@ func (h *Handler) ClusterSSHStart(mode string) http.HandlerFunc {
 			return
 		}
 		_, clientset, ok := h.resolveCluster(w, r)
-		if !ok || !requireNodeCreate(r.Context(), w, clientset) {
+		if !ok || !nodes.RequireNodeCreate(r.Context(), w, clientset) {
 			return
 		}
 
 		var req clusterSSHRequest
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProvisionBody))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, nodes.MaxProvisionBody))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&req); err != nil {
 			respondError(w, http.StatusBadRequest, "invalid request body")
@@ -67,7 +68,7 @@ func (h *Handler) ClusterSSHStart(mode string) http.HandlerFunc {
 			respondError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		node, err := req.Node.toTarget("server")
+		node, err := req.Node.ToTarget("server")
 		if err != nil {
 			respondError(w, http.StatusBadRequest, err.Error())
 			return
@@ -101,7 +102,7 @@ func (h *Handler) ClusterSSHStart(mode string) http.HandlerFunc {
 			}
 		} else if mode == provision.ModeCreate {
 			var err error
-			if kubeadmOpts, err = req.Kubeadm.options(); err != nil {
+			if kubeadmOpts, err = req.Kubeadm.Options(); err != nil {
 				respondError(w, http.StatusBadRequest, err.Error())
 				return
 			}
@@ -172,7 +173,7 @@ func (h *Handler) ClusterSSHStart(mode string) http.HandlerFunc {
 		})
 
 		w.WriteHeader(http.StatusAccepted)
-		respondJSON(w, provisionStarted{JobID: job.ID})
+		respondJSON(w, nodes.Started{JobID: job.ID})
 	}
 }
 

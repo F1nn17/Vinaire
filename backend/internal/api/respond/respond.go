@@ -1,4 +1,6 @@
-package api
+// Package respond writes the REST API's answers: JSON, an error, and a client-go error as the HTTP status it means. It is
+// a leaf that internal/api and the areas split off it share (docs/adr/split-api-by-area.md).
+package respond
 
 import (
 	"context"
@@ -10,14 +12,16 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
-func respondJSON(w http.ResponseWriter, v any) {
+// JSON answers 200 with v.
+func JSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		slog.Error("encode response", "error", err)
 	}
 }
 
-func respondError(w http.ResponseWriter, status int, message string) {
+// Error answers status with {"error": message}.
+func Error(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(map[string]string{"error": message}); err != nil {
@@ -25,28 +29,28 @@ func respondError(w http.ResponseWriter, status int, message string) {
 	}
 }
 
-// clusterDidNotAnswer has its Russian text in the frontend's dictionary, keyed by these very words.
-const clusterDidNotAnswer = "the cluster did not answer in time"
+// ClusterDidNotAnswer has its Russian text in the frontend's dictionary, keyed by these very words.
+const ClusterDidNotAnswer = "the cluster did not answer in time"
 
-// respondK8sError maps a client-go error to the HTTP status it actually
+// K8sError maps a client-go error to the HTTP status it actually
 // means, instead of flattening everything to 502. Since Roadmap Phase 10,
 // every Kubernetes API call runs as the caller's own logged-in identity
-// (see resolveCluster), so a permission error here is a *real* RBAC
+// (see internal/api's resolveCluster), so a permission error here is a *real* RBAC
 // decision — an unauthorized attempt must come back as 403, not a
 // generic gateway error, for the frontend's "not authorized" handling to
 // work and for this to actually match what `kubectl` would show.
-func respondK8sError(w http.ResponseWriter, err error) {
+func K8sError(w http.ResponseWriter, err error) {
 	status := http.StatusBadGateway
 	message := err.Error()
 
 	switch {
-	// Vinaire's own limit ran out (readtimeout.go): the cluster accepted the request and didn't answer
+	// Vinaire's own limit ran out (internal/api/readtimeout.go): the cluster accepted the request and didn't answer
 	case errors.Is(err, context.DeadlineExceeded):
 		status = http.StatusGatewayTimeout
-		message = clusterDidNotAnswer
+		message = ClusterDidNotAnswer
 	case apierrors.IsForbidden(err):
 		status = http.StatusForbidden
-		message = forbiddenMessage(err)
+		message = ForbiddenMessage(err)
 	case apierrors.IsUnauthorized(err):
 		status = http.StatusUnauthorized
 	case apierrors.IsNotFound(err):
@@ -55,12 +59,12 @@ func respondK8sError(w http.ResponseWriter, err error) {
 		status = http.StatusConflict
 	case apierrors.IsInvalid(err), apierrors.IsBadRequest(err):
 		status = http.StatusUnprocessableEntity
-		message = statusMessage(err)
+		message = StatusMessage(err)
 	}
-	respondError(w, status, message)
+	Error(w, status, message)
 }
 
-// forbiddenMessage extracts the Kubernetes API server's own explanation for
+// ForbiddenMessage extracts the Kubernetes API server's own explanation for
 // a Forbidden error (it already names the verb/resource/namespace, e.g.
 // `deployments.apps "x" is forbidden: User "y" cannot patch resource
 // "deployments" in API group "apps" in the namespace "z"`) — Roadmap
@@ -68,7 +72,7 @@ func respondK8sError(w http.ResponseWriter, err error) {
 // not this backend's own wrapping prefix (e.g. "list pods: ") tacked in
 // front of it. errors.As unwraps through that wrapping to find the
 // underlying *apierrors.StatusError.
-func forbiddenMessage(err error) string {
+func ForbiddenMessage(err error) string {
 	var statusErr *apierrors.StatusError
 	if errors.As(err, &statusErr) {
 		return statusErr.Status().Message
@@ -76,10 +80,10 @@ func forbiddenMessage(err error) string {
 	return err.Error()
 }
 
-// statusMessage pulls the API server's own explanation out of a StatusError
+// StatusMessage pulls the API server's own explanation out of a StatusError
 // (for a dry-run rejection that's the specific field-level validation
 // failure), not this backend's wrapping prefix.
-func statusMessage(err error) string {
+func StatusMessage(err error) string {
 	var statusErr *apierrors.StatusError
 	if errors.As(err, &statusErr) {
 		return statusErr.Status().Message

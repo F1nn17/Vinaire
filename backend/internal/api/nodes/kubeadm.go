@@ -1,4 +1,4 @@
-package api
+package nodes
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 )
 
@@ -51,11 +51,11 @@ func (h *Handler) ProvisionOptionsHandler(w http.ResponseWriter, r *http.Request
 	for _, c := range cfg.CNIs {
 		out.Kubeadm.CNIs = append(out.Kubeadm.CNIs, kubeadmCNIOption{Name: c.Name, Label: c.Label, Version: c.Version, PodCIDR: c.PodCIDR, Default: c.Default})
 	}
-	respondJSON(w, out)
+	respond.JSON(w, out)
 }
 
-// kubeadmRequest is the kubeadm part of a create-cluster request.
-type kubeadmRequest struct {
+// KubeadmRequest is the kubeadm part of a create-cluster request.
+type KubeadmRequest struct {
 	Minor                 string   `json:"minor"`
 	CNI                   string   `json:"cni"`
 	SingleNode            bool     `json:"singleNode"`
@@ -63,7 +63,8 @@ type kubeadmRequest struct {
 	IgnorePreflightErrors []string `json:"ignorePreflightErrors"`
 }
 
-func (k kubeadmRequest) options() (provision.KubeadmOptions, error) {
+// Options checks the request against the kubeadm configuration.
+func (k KubeadmRequest) Options() (provision.KubeadmOptions, error) {
 	return provision.NormalizeKubeadmOptions(provision.CurrentKubeadmConfig(), provision.KubeadmOptions{
 		Minor: k.Minor, CNI: k.CNI, SingleNode: k.SingleNode,
 		ControlPlaneEndpoint: k.ControlPlaneEndpoint, IgnorePreflightErrors: k.IgnorePreflightErrors,
@@ -74,8 +75,8 @@ func (k kubeadmRequest) options() (provision.KubeadmOptions, error) {
 
 // providerForCluster picks the provisioner for an Add node request that didn't
 // name one: by the selected cluster's type.
-func providerForCluster(entry *clusters.Entry) string {
-	if entry != nil && entry.Type() == clusters.TypeKubeadm {
+func providerForCluster(cluster Cluster) string {
+	if cluster.Kubeadm() {
 		return "kubeadm"
 	}
 	return "k3s"
@@ -120,8 +121,8 @@ func existingNodes(clientset *kubernetes.Clientset) func(ctx context.Context) []
 // --- reset ---
 
 type resetRequest struct {
-	Provider string          `json:"provider"`
-	Node     provisionTarget `json:"node"`
+	Provider string    `json:"provider"`
+	Node     SSHTarget `json:"node"`
 	// ConfirmHost must equal node.host: the UI makes the user type it, and the
 	// backend re-checks, because a reset is destructive and can't be undone.
 	ConfirmHost string `json:"confirmHost"`
@@ -132,43 +133,43 @@ type resetRequest struct {
 // Same credential rules as every other SSH run, plus the typed confirmation.
 func (h *Handler) ProvisionReset(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !h.provisioningEnabled(w) || !h.requireSecureTransport(w, r) {
+	if !h.provisioningEnabled(w) || !h.host.SecureTransport(w, r) {
 		return
 	}
-	_, clientset, ok := h.resolveCluster(w, r)
-	if !ok || !requireNodeCreate(r.Context(), w, clientset) {
+	clientset, ok := h.clientset(w, r)
+	if !ok || !RequireNodeCreate(r.Context(), w, clientset) {
 		return
 	}
 
 	var req resetRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProvisionBody))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxProvisionBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, "invalid request body")
+		respond.Error(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	provider, err := provision.ProviderByName(req.Provider)
 	if err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	node, err := req.Node.toTarget("server")
+	node, err := req.Node.ToTarget("server")
 	if err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if req.ConfirmHost == "" || req.ConfirmHost != req.Node.Host {
-		respondError(w, http.StatusBadRequest, "type the server's address to confirm — a reset is destructive and can't be undone")
+		respond.Error(w, http.StatusBadRequest, "type the server's address to confirm — a reset is destructive and can't be undone")
 		return
 	}
 
-	job, err := h.Provisions.New(ownerKey(r), provider.Name(), req.Node.Host)
+	job, err := h.cfg.Provisions.New(h.host.Owner(r), provider.Name(), req.Node.Host)
 	if err != nil {
 		if err == provision.ErrTooManyJobs {
-			respondError(w, http.StatusTooManyRequests, err.Error())
+			respond.Error(w, http.StatusTooManyRequests, err.Error())
 			return
 		}
-		respondError(w, http.StatusInternalServerError, "couldn't start the run")
+		respond.Error(w, http.StatusInternalServerError, "couldn't start the run")
 		return
 	}
 
@@ -176,7 +177,7 @@ func (h *Handler) ProvisionReset(w http.ResponseWriter, r *http.Request) {
 		"provider", provider.Name(), "host", node.Host, "port", node.Port,
 		"username", node.Creds.Username, "authType", req.Node.Auth.Type, "job", job.ID,
 	}
-	h.auditLog(r, "provision-reset", "", node.Host, auditExtra...)
+	h.host.Audit(r, "provision-reset", "", node.Host, auditExtra...)
 
 	job.Step("Starting")
 	provision.StartReset(job, provision.ResetRequest{Provider: provider.Name(), Node: node}, func(err error) {
@@ -186,9 +187,9 @@ func (h *Handler) ProvisionReset(w http.ResponseWriter, r *http.Request) {
 			result = "failed"
 			extra = append(extra, "error", err.Error())
 		}
-		h.auditLog(r, "provision-reset-"+result, "", node.Host, extra...)
+		h.host.Audit(r, "provision-reset-"+result, "", node.Host, extra...)
 	})
 
 	w.WriteHeader(http.StatusAccepted)
-	respondJSON(w, provisionStarted{JobID: job.ID})
+	respond.JSON(w, Started{JobID: job.ID})
 }

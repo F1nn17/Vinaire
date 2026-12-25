@@ -1,4 +1,4 @@
-package api
+package nodes
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
 )
 
@@ -38,7 +39,7 @@ var protectedNodeLabels = map[string]bool{
 func nodeNameParam(w http.ResponseWriter, r *http.Request) (string, bool) {
 	name := chi.URLParam(r, "name")
 	if errs := validation.IsDNS1123Subdomain(name); len(errs) > 0 {
-		respondError(w, http.StatusBadRequest, "invalid node name")
+		respond.Error(w, http.StatusBadRequest, "invalid node name")
 		return "", false
 	}
 	return name, true
@@ -48,7 +49,7 @@ func decodeNodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxNodeBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		respondError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		respond.Error(w, http.StatusBadRequest, "invalid request body: "+err.Error())
 		return false
 	}
 	return true
@@ -59,7 +60,7 @@ type confirmBody struct {
 }
 
 func (h *Handler) setCordon(w http.ResponseWriter, r *http.Request, unschedulable bool) {
-	_, cs, ok := h.resolveCluster(w, r)
+	cs, ok := h.clientset(w, r)
 	if !ok {
 		return
 	}
@@ -68,15 +69,15 @@ func (h *Handler) setCordon(w http.ResponseWriter, r *http.Request, unschedulabl
 		return
 	}
 	if err := k8s.CordonNode(r.Context(), cs, name, unschedulable); err != nil {
-		respondK8sError(w, err)
+		respond.K8sError(w, err)
 		return
 	}
 	action := "uncordon-node"
 	if unschedulable {
 		action = "cordon-node"
 	}
-	h.auditLog(r, action, "", name)
-	respondJSON(w, map[string]string{"status": "ok"})
+	h.host.Audit(r, action, "", name)
+	respond.JSON(w, map[string]string{"status": "ok"})
 }
 
 // CordonNode handles POST /api/v1/nodes/{name}/cordon.
@@ -88,7 +89,7 @@ func (h *Handler) UncordonNode(w http.ResponseWriter, r *http.Request) { h.setCo
 // DrainPlan handles GET /api/v1/nodes/{name}/drain-plan: what a drain would do to
 // each pod, so the UI can show it (and the consents it needs) before anything moves.
 func (h *Handler) DrainPlan(w http.ResponseWriter, r *http.Request) {
-	_, cs, ok := h.resolveCluster(w, r)
+	cs, ok := h.clientset(w, r)
 	if !ok {
 		return
 	}
@@ -98,10 +99,10 @@ func (h *Handler) DrainPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	plan, err := k8s.PlanDrain(r.Context(), cs, name)
 	if err != nil {
-		respondK8sError(w, err)
+		respond.K8sError(w, err)
 		return
 	}
-	respondJSON(w, map[string]any{"pods": plan})
+	respond.JSON(w, map[string]any{"pods": plan})
 }
 
 type drainBody struct {
@@ -112,7 +113,7 @@ type drainBody struct {
 
 // DrainNode handles POST /api/v1/nodes/{name}/drain.
 func (h *Handler) DrainNode(w http.ResponseWriter, r *http.Request) {
-	_, cs, ok := h.resolveCluster(w, r)
+	cs, ok := h.clientset(w, r)
 	if !ok {
 		return
 	}
@@ -125,7 +126,7 @@ func (h *Handler) DrainNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if b.ConfirmName != name {
-		respondError(w, http.StatusBadRequest, `request body must repeat the node's name as "confirmName"`)
+		respond.Error(w, http.StatusBadRequest, `request body must repeat the node's name as "confirmName"`)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), drainWait+30*time.Second)
@@ -133,18 +134,19 @@ func (h *Handler) DrainNode(w http.ResponseWriter, r *http.Request) {
 	res, err := k8s.DrainNode(ctx, cs, name, k8s.DrainOptions{EvictUnmanaged: b.EvictUnmanaged, DeleteLocalData: b.DeleteLocalData}, drainWait)
 	if err != nil {
 		if errors.Is(err, k8s.ErrDrainBlocked) {
-			respondError(w, http.StatusConflict, err.Error())
+			respond.Error(w, http.StatusConflict, err.Error())
 			return
 		}
-		h.auditLog(r, "drain-node-failed", "", name, "error", truncateAudit(err.Error()))
-		respondK8sError(w, err)
+		h.host.Audit(r, "drain-node-failed", "", name, "error", truncateAudit(err.Error()))
+		respond.K8sError(w, err)
 		return
 	}
-	h.auditLog(r, "drain-node", "", name, "evicted", res.Evicted, "skipped", res.Skipped, "pending", len(res.Pending),
+	h.host.Audit(r, "drain-node", "", name, "evicted", res.Evicted, "skipped", res.Skipped, "pending", len(res.Pending),
 		"failed", len(res.Failed), "evictUnmanaged", b.EvictUnmanaged, "deleteLocalData", b.DeleteLocalData)
-	respondJSON(w, res)
+	respond.JSON(w, res)
 }
 
+// truncateAudit is internal/api's: an error in an audit record is bounded.
 func truncateAudit(s string) string {
 	if len(s) > 300 {
 		return s[:300] + "…"
@@ -194,7 +196,7 @@ func validateLabelChange(b labelsBody) error {
 
 // SetNodeLabels handles PUT /api/v1/nodes/{name}/labels.
 func (h *Handler) SetNodeLabels(w http.ResponseWriter, r *http.Request) {
-	_, cs, ok := h.resolveCluster(w, r)
+	cs, ok := h.clientset(w, r)
 	if !ok {
 		return
 	}
@@ -207,11 +209,11 @@ func (h *Handler) SetNodeLabels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := validateLabelChange(b); err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := k8s.PatchNodeLabels(r.Context(), cs, name, b.Set, b.Remove); err != nil {
-		respondK8sError(w, err)
+		respond.K8sError(w, err)
 		return
 	}
 	setKeys := make([]string, 0, len(b.Set))
@@ -219,8 +221,8 @@ func (h *Handler) SetNodeLabels(w http.ResponseWriter, r *http.Request) {
 		setKeys = append(setKeys, k)
 	}
 	sort.Strings(setKeys)
-	h.auditLog(r, "label-node", "", name, "set", setKeys, "removed", b.Remove)
-	respondJSON(w, map[string]string{"status": "ok"})
+	h.host.Audit(r, "label-node", "", name, "set", setKeys, "removed", b.Remove)
+	respond.JSON(w, map[string]string{"status": "ok"})
 }
 
 type taintBody struct {
@@ -262,7 +264,7 @@ func validateTaints(b taintBody) ([]corev1.Taint, error) {
 // SetNodeTaints handles PUT /api/v1/nodes/{name}/taints — the node's complete
 // taint list, replaced (guarded by the resourceVersion it was read at).
 func (h *Handler) SetNodeTaints(w http.ResponseWriter, r *http.Request) {
-	_, cs, ok := h.resolveCluster(w, r)
+	cs, ok := h.clientset(w, r)
 	if !ok {
 		return
 	}
@@ -276,25 +278,25 @@ func (h *Handler) SetNodeTaints(w http.ResponseWriter, r *http.Request) {
 	}
 	taints, err := validateTaints(b)
 	if err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := k8s.ReplaceNodeTaints(r.Context(), cs, name, taints); err != nil {
-		respondK8sError(w, err)
+		respond.K8sError(w, err)
 		return
 	}
 	desc := make([]string, 0, len(taints))
 	for _, t := range taints {
 		desc = append(desc, fmt.Sprintf("%s=%s:%s", t.Key, t.Value, t.Effect))
 	}
-	h.auditLog(r, "taint-node", "", name, "taints", desc)
-	respondJSON(w, map[string]string{"status": "ok"})
+	h.host.Audit(r, "taint-node", "", name, "taints", desc)
+	respond.JSON(w, map[string]string{"status": "ok"})
 }
 
 // DeleteNodeObject handles DELETE /api/v1/nodes/{name} — removes the Node object
 // only; the body must repeat the name.
 func (h *Handler) DeleteNodeObject(w http.ResponseWriter, r *http.Request) {
-	_, cs, ok := h.resolveCluster(w, r)
+	cs, ok := h.clientset(w, r)
 	if !ok {
 		return
 	}
@@ -307,13 +309,13 @@ func (h *Handler) DeleteNodeObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if b.ConfirmName != name {
-		respondError(w, http.StatusBadRequest, `request body must be {"confirmName": "<the node's name>"}`)
+		respond.Error(w, http.StatusBadRequest, `request body must be {"confirmName": "<the node's name>"}`)
 		return
 	}
 	if err := k8s.DeleteNode(r.Context(), cs, name); err != nil {
-		respondK8sError(w, err)
+		respond.K8sError(w, err)
 		return
 	}
-	h.auditLog(r, "delete-node", "", name)
-	respondJSON(w, map[string]string{"status": "ok"})
+	h.host.Audit(r, "delete-node", "", name)
+	respond.JSON(w, map[string]string{"status": "ok"})
 }

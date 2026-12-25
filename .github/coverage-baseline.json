@@ -4,6 +4,7 @@
   "goPackages": {
     "internal/api": 49.33,
     "internal/api/backups": 69.5,
+    "internal/api/nodes": 83.4,
     "internal/authn": 91.65,
     "internal/clusters": 65.62,
     "internal/gitops": 84.24,

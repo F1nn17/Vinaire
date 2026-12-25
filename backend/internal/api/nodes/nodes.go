@@ -1,4 +1,4 @@
-package api
+package nodes
 
 import (
 	"context"
@@ -13,36 +13,40 @@ import (
 	metricsv1beta1 "k8s.io/metrics/pkg/apis/metrics/v1beta1"
 	metricsclientset "k8s.io/metrics/pkg/client/clientset/versioned"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
+	"github.com/f1nn17/vinaire/backend/internal/rows"
 )
 
-// Nodes handles GET /api/v1/nodes.
-func (h *Handler) Nodes(w http.ResponseWriter, r *http.Request) {
-	cluster, clientset, ok := h.resolveCluster(w, r)
+// List handles GET /api/v1/nodes.
+func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
+	cluster, ok := h.host.Cluster(w, r)
 	if !ok {
 		return
 	}
 
+	clientset := cluster.Clientset()
+
 	nodes, err := k8s.ListNodes(r.Context(), clientset)
 	if err != nil {
-		respondK8sError(w, err)
+		respond.K8sError(w, err)
 		return
 	}
 
 	// As the caller, and one list for all nodes: a question per node made the page's cost grow with the cluster, and
 	// on a cluster without metrics-server each question logged a warning (Roadmap Phase 140).
-	usage := nodeUsageByName(r.Context(), h.metricsFor(r, cluster))
-	rows := make([]NodeRow, 0, len(nodes))
+	usage := nodeUsageByName(r.Context(), cluster.Metrics(r))
+	out := make([]rows.NodeRow, 0, len(nodes))
 	for _, n := range nodes {
-		row := NodeRowOf(n)
+		row := rows.NodeRowOf(n)
 		if m, ok := usage[n.Name]; ok {
 			row.CPU, row.Memory = usageOfNode(n, m)
 		}
-		rows = append(rows, row)
+		out = append(out, row)
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 
-	respondJSON(w, rows)
+	respond.JSON(w, out)
 }
 
 // NodeConditionRow matches the frontend's NodeConditionRow type.
@@ -92,8 +96,8 @@ type NodeDetailResponse struct {
 	OS             string                `json:"os"`
 	Capacity       NodeResources         `json:"capacity"`
 	Allocatable    NodeResources         `json:"allocatable"`
-	CPU            *ResourceUsage        `json:"cpu,omitempty"`
-	Memory         *ResourceUsage        `json:"memory,omitempty"`
+	CPU            *rows.ResourceUsage   `json:"cpu,omitempty"`
+	Memory         *rows.ResourceUsage   `json:"memory,omitempty"`
 	Conditions     []NodeConditionRow    `json:"conditions"`
 	Taints         []NodeTaintRow        `json:"taints"`
 	Pods           []NodeScheduledPodRow `json:"pods"`
@@ -103,18 +107,19 @@ type NodeDetailResponse struct {
 	YAML          string `json:"yaml"`
 }
 
-// NodeDetail handles GET /api/v1/nodes/{name}.
-func (h *Handler) NodeDetail(w http.ResponseWriter, r *http.Request) {
-	cluster, clientset, ok := h.resolveCluster(w, r)
+// Detail handles GET /api/v1/nodes/{name}.
+func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
+	cluster, ok := h.host.Cluster(w, r)
 	if !ok {
 		return
 	}
 
+	clientset := cluster.Clientset()
 	name := chi.URLParam(r, "name")
 
 	node, err := k8s.GetNode(r.Context(), clientset, name)
 	if err != nil {
-		respondK8sError(w, err)
+		respond.K8sError(w, err)
 		return
 	}
 
@@ -124,13 +129,13 @@ func (h *Handler) NodeDetail(w http.ResponseWriter, r *http.Request) {
 		pods = nil
 	}
 
-	cpu, memory := nodeResourceUsage(r.Context(), h.metricsFor(r, cluster), *node)
+	cpu, memory := nodeResourceUsage(r.Context(), cluster.Metrics(r), *node)
 
-	respondJSON(w, buildNodeDetail(*node, pods, cpu, memory))
+	respond.JSON(w, buildNodeDetail(*node, pods, cpu, memory))
 }
 
-func buildNodeDetail(n corev1.Node, pods []corev1.Pod, cpu, memory *ResourceUsage) NodeDetailResponse {
-	status, color := nodeStatus(n)
+func buildNodeDetail(n corev1.Node, pods []corev1.Pod, cpu, memory *rows.ResourceUsage) NodeDetailResponse {
+	status, color := rows.NodeStatus(n)
 
 	conditions := make([]NodeConditionRow, 0, len(n.Status.Conditions))
 	for _, c := range n.Status.Conditions {
@@ -149,15 +154,15 @@ func buildNodeDetail(n corev1.Node, pods []corev1.Pod, cpu, memory *ResourceUsag
 
 	podRows := make([]NodeScheduledPodRow, 0, len(pods))
 	for _, p := range pods {
-		ready, total := podReadyCount(p)
-		pStatus, pColor := podStatus(p)
+		ready, total := rows.PodReadyCount(p)
+		pStatus, pColor := rows.PodStatus(p)
 		podRows = append(podRows, NodeScheduledPodRow{
 			Name:        p.Name,
 			Namespace:   p.Namespace,
 			Ready:       fmt.Sprintf("%d/%d", ready, total),
 			Status:      pStatus,
 			StatusColor: string(pColor),
-			Age:         formatAge(p.CreationTimestamp.Time),
+			Age:         rows.FormatAge(p.CreationTimestamp.Time),
 		})
 	}
 
@@ -168,14 +173,14 @@ func buildNodeDetail(n corev1.Node, pods []corev1.Pod, cpu, memory *ResourceUsag
 
 	n.TypeMeta.Kind = "Node"
 	n.TypeMeta.APIVersion = "v1"
-	yaml := marshalYAML(n)
+	yaml := rows.MarshalYAML(n)
 
 	return NodeDetailResponse{
 		Name:           n.Name,
 		Status:         status,
 		StatusColor:    string(color),
-		Roles:          nodeRoles(n),
-		Age:            formatAge(n.CreationTimestamp.Time),
+		Roles:          rows.NodeRoles(n),
+		Age:            rows.FormatAge(n.CreationTimestamp.Time),
 		KubeletVersion: n.Status.NodeInfo.KubeletVersion,
 		OS:             n.Status.NodeInfo.OSImage,
 		Capacity: NodeResources{
@@ -203,7 +208,7 @@ func buildNodeDetail(n corev1.Node, pods []corev1.Pod, cpu, memory *ResourceUsag
 // metrics-server, if available) against its own allocatable capacity — the
 // same "degrade to nil rather than fail" rule clusterResourceUsage
 // (dashboard.go) follows cluster-wide, applied to a single node.
-func nodeResourceUsage(ctx context.Context, metricsClientset *metricsclientset.Clientset, n corev1.Node) (cpu, memory *ResourceUsage) {
+func nodeResourceUsage(ctx context.Context, metricsClientset *metricsclientset.Clientset, n corev1.Node) (cpu, memory *rows.ResourceUsage) {
 	if metricsClientset == nil {
 		return nil, nil
 	}
@@ -234,15 +239,15 @@ func nodeUsageByName(ctx context.Context, mc *metricsclientset.Clientset) map[st
 	return out
 }
 
-func usageOfNode(n corev1.Node, metrics metricsv1beta1.NodeMetrics) (cpu, memory *ResourceUsage) {
+func usageOfNode(n corev1.Node, metrics metricsv1beta1.NodeMetrics) (cpu, memory *rows.ResourceUsage) {
 	cpuAllocatable := n.Status.Allocatable.Cpu()
 	memAllocatable := n.Status.Allocatable.Memory()
 
 	cpuUsedMilli := metrics.Usage.Cpu().MilliValue()
 	memUsedBytes := metrics.Usage.Memory().Value()
 
-	cpu = &ResourceUsage{Used: fmt.Sprintf("%dm", cpuUsedMilli), Limit: formatQuantity(*cpuAllocatable, formatMilli)}
-	memory = &ResourceUsage{Used: fmt.Sprintf("%dMi", memUsedBytes/(1024*1024)), Limit: formatQuantity(*memAllocatable, formatMebibytes)}
+	cpu = &rows.ResourceUsage{Used: fmt.Sprintf("%dm", cpuUsedMilli), Limit: rows.FormatQuantity(*cpuAllocatable, rows.FormatMilli)}
+	memory = &rows.ResourceUsage{Used: fmt.Sprintf("%dMi", memUsedBytes/(1024*1024)), Limit: rows.FormatQuantity(*memAllocatable, rows.FormatMebibytes)}
 
 	if capMilli := cpuAllocatable.MilliValue(); capMilli > 0 {
 		cpu.Pct = int(cpuUsedMilli * 100 / capMilli)

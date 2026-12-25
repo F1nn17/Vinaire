@@ -1,6 +1,9 @@
-package api
+package nodes
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 type taintRow = struct {
 	Key    string `json:"key"`
@@ -47,4 +50,37 @@ func TestTaintValidation(t *testing.T) {
 	if _, err := validateTaints(dup); err == nil {
 		t.Error("a duplicate key+effect was accepted")
 	}
+}
+
+func FuzzNodeLabelAndTaintValidation(f *testing.F) {
+	f.Add("disktype", "ssd", "NoSchedule")
+	f.Add("kubernetes.io/hostname", "x", "NoExecute")
+	f.Add("a b", "c\nd", "Evict")
+	f.Add("", "", "")
+	f.Add(strings.Repeat("k", 300), strings.Repeat("v", 100), "PreferNoSchedule")
+	f.Fuzz(func(t *testing.T, key, value, effect string) {
+		if err := validateLabelChange(labelsBody{Set: map[string]string{key: value}}); err == nil {
+			if protectedNodeLabels[key] {
+				t.Fatalf("a protected label %q may be set", key)
+			}
+			if strings.ContainsAny(key+value, " \n\r\t\"'\\") {
+				t.Fatalf("accepted label %q=%q", key, value)
+			}
+		}
+		var tb taintBody
+		tb.Taints = append(tb.Taints, struct {
+			Key    string `json:"key"`
+			Value  string `json:"value"`
+			Effect string `json:"effect"`
+		}{key, value, effect})
+		if ts, err := validateTaints(tb); err == nil {
+			e := string(ts[0].Effect)
+			if e != "NoSchedule" && e != "PreferNoSchedule" && e != "NoExecute" {
+				t.Fatalf("accepted taint effect %q", e)
+			}
+			if strings.ContainsAny(ts[0].Key+ts[0].Value, " \n\r\t\"'\\") {
+				t.Fatalf("accepted taint %q=%q", ts[0].Key, ts[0].Value)
+			}
+		}
+	})
 }

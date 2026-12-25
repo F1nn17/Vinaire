@@ -38,7 +38,8 @@ a server outside the cluster and runs the k3s installer there **as root**.
 It is not a Kubernetes write, but it is the highest-risk thing Vinaire does —
 a compromised Vinaire could use it to run code on any machine whose
 credentials a user types in. Code: `internal/provision` (SSH, `ClusterProvisioner`,
-k3s provider, jobs), `internal/api/provision.go`, `internal/stream/provision.go`.
+k3s provider, jobs), `internal/api/nodes/provision.go`, `internal/api/transport.go` (the HTTPS rule),
+`internal/stream/provision.go`.
 Keep every one of these rules when touching it:
 
 - **Credentials never leave memory and never reach a log.** They arrive in a
@@ -113,7 +114,7 @@ unavailable when Vinaire runs as a pod.
 
 ## Node terminal (Phase 135) — a shell on the cluster's machines
 
-Owner's decision of 2026-12-23. `internal/stream/node_terminal.go`, `internal/api/node_terminal.go`, `internal/provision/shell.go`,
+Owner's decision of 2026-12-23. `internal/stream/node_terminal.go`, `internal/api/nodes/terminal.go`, `internal/provision/shell.go`,
 `app/(shell)/nodes/terminal`. `GET /api/v1/nodes/terminal` (status and node addresses), `POST .../terminal/hostkey`, and the WebSocket
 `.../terminal/session`. The shell has **the SSH account's rights, not the caller's Kubernetes rights** — say so wherever it is offered.
 Rules to keep:

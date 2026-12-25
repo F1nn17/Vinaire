@@ -1,4 +1,4 @@
-package api
+package nodes
 
 import (
 	"context"
@@ -13,20 +13,16 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/time/rate"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 )
 
 // The node terminal (owner's decision of 2026-12-23): an SSH shell on a node of the cluster, with the login the
 // person types each time. Off unless the operator switches it on (NODE_TERMINAL_ENABLED) — see AGENTS.md.
-
-// Opening one is an outbound login attempt of the caller's choosing: a few, then one every few seconds.
-var nodeTerminalLimiter = NewWriteRateLimiter(rate.Every(6*time.Second), 5)
 
 type nodeAddress struct {
 	Node         string `json:"node"`
@@ -121,22 +117,22 @@ func (h *Handler) clusterNodeAddresses(ctx context.Context, clientset *kubernete
 // NodeTerminalStatus handles GET /api/v1/nodes/terminal: whether the operator allows it and which addresses may
 // be connected to.
 func (h *Handler) NodeTerminalStatus(w http.ResponseWriter, r *http.Request) {
-	out := nodeTerminalStatus{Enabled: h.NodeTerminalEnabled, Nodes: []nodeAddress{}}
+	out := nodeTerminalStatus{Enabled: h.cfg.TerminalEnabled, Nodes: []nodeAddress{}}
 	if !out.Enabled {
-		respondJSON(w, out)
+		respond.JSON(w, out)
 		return
 	}
-	_, clientset, ok := h.resolveCluster(w, r)
+	clientset, ok := h.clientset(w, r)
 	if !ok {
 		return
 	}
 	nodes, err := h.clusterNodeAddresses(r.Context(), clientset)
 	if err != nil {
-		respondK8sError(w, err)
+		respond.K8sError(w, err)
 		return
 	}
 	out.Nodes = append(out.Nodes, nodes...)
-	respondJSON(w, out)
+	respond.JSON(w, out)
 }
 
 // NodeTerminalHostKey reads the SSH host key of one of the cluster's nodes, for the person to compare.
@@ -147,76 +143,82 @@ func (h *Handler) NodeTerminalHostKey(w http.ResponseWriter, r *http.Request) {
 	}
 	var req hostKeyRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, `request body must be {"host": "...", "port": 22}`)
+		respond.Error(w, http.StatusBadRequest, `request body must be {"host": "...", "port": 22}`)
 		return
 	}
 	if req.Port == 0 {
 		req.Port = 22
 	}
-	listCtx, cancelList := context.WithTimeout(r.Context(), ClusterReadTimeout)
+	listCtx, cancelList := context.WithTimeout(r.Context(), h.host.ReadTimeout())
 	defer cancelList()
 	address, err := h.nodeTerminalAddress(listCtx, clientset, req.Host, req.Port)
 	if err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	info, err := provision.FetchHostKey(ctx, address)
 	if err != nil {
-		respondError(w, http.StatusBadGateway, hostKeyProbeFailed)
+		respond.Error(w, http.StatusBadGateway, hostKeyProbeFailed)
 		return
 	}
-	respondJSON(w, hostKeyResponse{Fingerprint: info.Fingerprint, KeyType: info.KeyType, Address: address})
+	respond.JSON(w, hostKeyResponse{Fingerprint: info.Fingerprint, KeyType: info.KeyType, Address: address})
 }
 
 // authorizeNodeTerminal: switched on, a secure transport, the right to create nodes (who may grow the cluster may
 // log in to its machines), and not too fast.
-func (h *Handler) authorizeNodeTerminal(w http.ResponseWriter, r *http.Request) (*clusters.Entry, *kubernetes.Clientset, bool) {
-	if !h.NodeTerminalEnabled {
-		h.terminalRefused(provision.TerminalDisabled)
-		respondError(w, http.StatusServiceUnavailable, "the node terminal is switched off (chart value nodeTerminal.enabled)")
+func (h *Handler) authorizeNodeTerminal(w http.ResponseWriter, r *http.Request) (Cluster, *kubernetes.Clientset, bool) {
+	if !h.cfg.TerminalEnabled {
+		h.TerminalRefused(provision.TerminalDisabled)
+		respond.Error(w, http.StatusServiceUnavailable, "the node terminal is switched off (chart value nodeTerminal.enabled)")
 		return nil, nil, false
 	}
-	if !h.requireSecureTransport(w, r) {
-		h.terminalRefused(provision.TerminalTransport)
+	if !h.host.SecureTransport(w, r) {
+		h.TerminalRefused(provision.TerminalTransport)
 		return nil, nil, false
 	}
-	entry, clientset, ok := h.resolveCluster(w, r)
+	cluster, ok := h.host.Cluster(w, r)
 	if !ok {
-		h.terminalRefused(provision.TerminalCluster)
+		h.TerminalRefused(provision.TerminalCluster)
 		return nil, nil, false
 	}
-	if !requireNodeCreate(r.Context(), w, clientset) {
-		h.terminalRefused(provision.TerminalForbidden)
+	clientset := cluster.Clientset()
+	if !RequireNodeCreate(r.Context(), w, clientset) {
+		h.TerminalRefused(provision.TerminalForbidden)
 		return nil, nil, false
 	}
-	if !nodeTerminalLimiter.limiterFor(ownerKey(r)).Allow() {
-		h.terminalRefused(provision.TerminalRate)
-		respondError(w, http.StatusTooManyRequests, "too many attempts — wait a little and try again")
+	if !h.host.AllowTerminal(r) {
+		h.TerminalRefused(provision.TerminalRate)
+		respond.Error(w, http.StatusTooManyRequests, "too many attempts — wait a little and try again")
 		return nil, nil, false
 	}
-	return entry, clientset, true
+	return cluster, clientset, true
 }
 
-func (h *Handler) terminalRefused(reason string) {
-	if h.NodeTerminalRefused != nil {
-		h.NodeTerminalRefused(reason)
+// TerminalRefused counts a terminal that was not opened.
+func (h *Handler) TerminalRefused(reason string) {
+	if h.cfg.TerminalRefused != nil {
+		h.cfg.TerminalRefused(reason)
 	}
 }
 
-// Refused and Closed implement stream.NodeTerminalGate.
-func (g NodeTerminalGate) Refused(reason string) { g.h.terminalRefused(reason) }
-
-func (g NodeTerminalGate) Closed(reason string) {
-	if g.h.NodeTerminalClosed != nil {
-		g.h.NodeTerminalClosed(reason)
+// TerminalClosed counts a terminal the guard closed.
+func (h *Handler) TerminalClosed(reason string) {
+	if h.cfg.TerminalClosed != nil {
+		h.cfg.TerminalClosed(reason)
 	}
+}
+
+// AuthorizeTerminal is the check the WebSocket makes before it upgrades: the answer has been written on false.
+func (h *Handler) AuthorizeTerminal(w http.ResponseWriter, r *http.Request) (Cluster, bool) {
+	cluster, _, ok := h.authorizeNodeTerminal(w, r)
+	return cluster, ok
 }
 
 // nodeTerminalAddress is the host:port to dial, only if host is an address a Node object of the cluster names. That
 // stops a mistake, not somebody who may create Node objects (they write the addresses): the boundary the operator
-// controls is NodeTerminalCIDRs, checked against the IP that will really be dialed.
+// controls is TerminalCIDRs, checked against the IP that will really be dialed.
 func (h *Handler) nodeTerminalAddress(ctx context.Context, clientset *kubernetes.Clientset, host string, port int) (string, error) {
 	if !sshPortAllowed(port) {
 		return "", errors.New("that port is not allowed for SSH on this installation (default: 22; the operator can list more in PROVISION_SSH_PORTS)")
@@ -232,38 +234,21 @@ func (h *Handler) nodeTerminalAddress(ctx context.Context, clientset *kubernetes
 	if err != nil {
 		return "", err
 	}
-	if !ipAllowed(h.NodeTerminalCIDRs, ip) {
+	if !ipAllowed(h.cfg.TerminalCIDRs, ip) {
 		return "", errors.New("that address is outside the networks the operator allows for the node terminal (chart value nodeTerminal.allowedCIDRs)")
 	}
 	return net.JoinHostPort(ip, strconv.Itoa(port)), nil
 }
 
 type nodeTerminalStart struct {
-	provisionTarget
+	SSHTarget
 	Cols int `json:"cols"`
 	Rows int `json:"rows"`
 }
 
-// NodeTerminalGate is what stream.ServeNodeTerminal asks before it connects (it can't be named there: stream
-// already imports this package).
-func (h *Handler) NodeTerminalGate() NodeTerminalGate { return NodeTerminalGate{h} }
-
-// NodeTerminalGate implements stream.NodeTerminalGate.
-type NodeTerminalGate struct{ h *Handler }
-
-// withCluster: a WebSocket can't send the X-Cluster header, so the cluster comes as ?cluster=.
-func withCluster(r *http.Request) *http.Request {
-	c := r.Clone(r.Context())
-	c.Header.Set(clusterHeader, r.URL.Query().Get("cluster"))
-	return c
-}
-
-func (g NodeTerminalGate) Authorize(w http.ResponseWriter, r *http.Request) (*clusters.Entry, bool) {
-	entry, _, ok := g.h.authorizeNodeTerminal(w, withCluster(r))
-	return entry, ok
-}
-
-func (g NodeTerminalGate) Prepare(ctx context.Context, r *http.Request, first []byte) (provision.NodeTerminalTarget, error) {
+// PrepareTerminal reads the login that opens a terminal and settles what will be dialed, for the WebSocket, after
+// AuthorizeTerminal let the request in.
+func (h *Handler) PrepareTerminal(ctx context.Context, r *http.Request, first []byte) (provision.NodeTerminalTarget, error) {
 	var req nodeTerminalStart
 	if err := json.Unmarshal(first, &req); err != nil {
 		return provision.NodeTerminalTarget{}, errors.New("the first message must be the login")
@@ -271,19 +256,15 @@ func (g NodeTerminalGate) Prepare(ctx context.Context, r *http.Request, first []
 	if req.Port == 0 {
 		req.Port = 22
 	}
-	target, err := req.toTarget("server")
+	target, err := req.ToTarget("server")
 	if err != nil {
 		return provision.NodeTerminalTarget{}, err
 	}
-	_, cfg, ok := g.h.resolveRESTConfig(discardResponse{}, withCluster(r))
-	if !ok {
-		return provision.NodeTerminalTarget{}, errors.New("unknown cluster")
-	}
-	clientset, err := kubernetes.NewForConfig(cfg)
+	clientset, err := h.host.SocketClientset(r)
 	if err != nil {
-		return provision.NodeTerminalTarget{}, errors.New("kubernetes client unavailable")
+		return provision.NodeTerminalTarget{}, err
 	}
-	address, err := g.h.nodeTerminalAddress(ctx, clientset, target.Host, target.Port)
+	address, err := h.nodeTerminalAddress(ctx, clientset, target.Host, target.Port)
 	if err != nil {
 		return provision.NodeTerminalTarget{}, err
 	}
@@ -295,10 +276,3 @@ func (g NodeTerminalGate) Prepare(ctx context.Context, r *http.Request, first []
 		Fingerprint: target.HostKeyFingerprint, Cols: req.Cols, Rows: req.Rows,
 	}, nil
 }
-
-// discardResponse swallows resolveRESTConfig's error answer: after the upgrade there is no HTTP response left.
-type discardResponse struct{}
-
-func (discardResponse) Header() http.Header         { return http.Header{} }
-func (discardResponse) Write(p []byte) (int, error) { return len(p), nil }
-func (discardResponse) WriteHeader(int)             {}
