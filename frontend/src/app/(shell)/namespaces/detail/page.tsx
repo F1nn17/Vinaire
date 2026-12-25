@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailRow } from "@/components/ui/DetailRow";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -147,7 +148,7 @@ function NamespaceDetailPage() {
           <div className="flex flex-col gap-4">
             <div className="rounded-[10px] border border-border bg-surface p-5">
               <div className="mb-3.5 text-[13px] font-semibold">Metadata</div>
-              <Row label="Age" value={ns.age} />
+              <DetailRow label="Age" value={ns.age} />
               <div className="mt-4 border-t border-border pt-4">
                 <div className="mb-2 text-xs text-text-muted">Labels</div>
                 <div className="flex flex-wrap gap-1.5">
@@ -328,15 +329,6 @@ function NamespaceDetailPage() {
           onCancel={() => setDeleteOpen(false)}
         />
       )}
-    </div>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between">
-      <span className="text-xs text-text-muted">{label}</span>
-      <span className="font-mono text-xs">{value}</span>
     </div>
   );
 }

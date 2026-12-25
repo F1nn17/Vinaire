@@ -58,6 +58,14 @@
   --font-mono: var(--font-mono);
 }
 
+/* The pod count of the Deployment page's ring, when it changes (used with motion-safe: only). */
+@keyframes pod-count-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.4em);
+  }
+}
+
 * {
   box-sizing: border-box;
 }

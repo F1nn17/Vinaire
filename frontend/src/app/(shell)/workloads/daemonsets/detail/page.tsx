@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailRow } from "@/components/ui/DetailRow";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -102,13 +103,13 @@ function DaemonSetDetailPage() {
           <div className="rounded-[10px] border border-border bg-surface p-5">
             <div className="mb-3.5 text-[13px] font-semibold">Metadata</div>
             <div className="flex flex-col gap-2.5">
-              <Row label="Namespace" value={ds.namespace} />
-              <Row label="Ready" value={ds.ready} />
-              <Row label="Desired" value={String(ds.desired)} />
-              <Row label="Current" value={String(ds.current)} />
-              <Row label="Update strategy" value={ds.updateStrategy} />
-              <Row label="Image" value={ds.image} />
-              <Row label="Age" value={ds.age} />
+              <DetailRow label="Namespace" value={ds.namespace} />
+              <DetailRow label="Ready" value={ds.ready} />
+              <DetailRow label="Desired" value={String(ds.desired)} />
+              <DetailRow label="Current" value={String(ds.current)} />
+              <DetailRow label="Update strategy" value={ds.updateStrategy} />
+              <DetailRow label="Image" value={ds.image} />
+              <DetailRow label="Age" value={ds.age} />
             </div>
             <div className="mt-4 border-t border-border pt-4">
               <div className="mb-2 text-xs text-text-muted">Labels</div>
@@ -138,15 +139,6 @@ function DaemonSetDetailPage() {
       {tab === "yaml" && (
         <YamlPanel yaml={ds.yaml} onApplied={() => mutate()} />
       )}
-    </div>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between">
-      <span className="text-xs text-text-muted">{label}</span>
-      <span className="font-mono text-xs">{value}</span>
     </div>
   );
 }

@@ -55,6 +55,7 @@ export function WorkloadOverview({
   pods,
   emptyLabel,
   yaml,
+  podsAside,
   children,
 }: {
   resourceType: Exclude<MetricResourceType, "nodes" | "pods">;
@@ -64,6 +65,8 @@ export function WorkloadOverview({
   emptyLabel?: string;
   // the workload's own YAML: the Secrets and ConfigMaps it uses become links
   yaml?: string;
+  // above the list of pods (the Deployment page's ring and arrows)
+  podsAside?: ReactNode;
   // the metadata card
   children: ReactNode;
 }) {
@@ -75,6 +78,7 @@ export function WorkloadOverview({
           {yaml && <ConfigRefs yaml={yaml} namespace={namespace} />}
         </div>
         <div className="min-w-0">
+          {podsAside}
           <div className="mb-2.5 text-[13px] font-semibold">
             Pods ({pods.length})
           </div>

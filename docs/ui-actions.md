@@ -56,7 +56,7 @@ this file, or when a test named here does not mention it.
 | --- | --- | --- | --- |
 | `restartDeployment` | restart a rollout | Dialog; bulk: typed number | `tests/deploymentRestart.test.tsx`, `tests/workloads.test.tsx`, `tests/deletes.test.tsx` |
 | `rollbackDeployment` | roll a Deployment back | Dialog | `tests/workloads.test.tsx` |
-| `scaleDeployment` | scale a Deployment | Dialog, then Apply | `tests/workloads.test.tsx` |
+| `scaleDeployment` | scale a Deployment | Scale button: Dialog, then Apply. Arrows by the ring of pods: no question, the clicks of one second make one call; reaching 0: Dialog; off with an autoscaler | `tests/workloads.test.tsx`, `tests/podScaler.test.tsx` |
 | `scaleStatefulSet` | scale a StatefulSet | Dialog, then Apply | `tests/workloads.test.tsx` |
 | `pauseDeploymentRollout` | pause a rollout | Button | `tests/workloads.test.tsx` |
 | `resumeDeploymentRollout` | resume a rollout | Button | `tests/workloads.test.tsx` |
@@ -117,5 +117,6 @@ this file, or when a test named here does not mention it.
 ## Without a second question today
 
 `uncordonNode`, `pauseDeploymentRollout`, `resumeDeploymentRollout`, `setGitOpsMode`, `syncGitSource` and
-`syncArgoApplication` act on one click. Whether any of them should ask first is the owner's decision; the tests only hold
+`syncArgoApplication` act on one click, and so do the arrows of a Deployment's ring of pods (`scaleDeployment`, except
+to 0; owner's decision of 2026-12-25). Whether any of them should ask first is the owner's decision; the tests only hold
 that nothing happens without the click.

@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **A ring of pods on the Deployment page** (Roadmap Phase 154): how many pods there are and how many are ready,
+  starting, failing or terminating, with up and down arrows that scale the Deployment. The clicks of one second make
+  one request (the existing scale call), reaching 0 asks first, and with a HorizontalPodAutoscaler on the Deployment the
+  arrows are off. A person who may not list autoscalers is told that they could not be checked.
+
 ### Fixed
+- A long value in a detail page's card (an image with its digest) no longer runs out of the card: it wraps, and is copied
+  as it is. The same for the names in "Uses these Secrets and ConfigMaps" and the images in a Deployment's revisions.
 - Audit log, port-forward: two people signed in with pasted tokens have no display name, so within one minute the second one to
   open the same pod port was not recorded. The one-a-minute limit is now counted by the stable identity.
 - Audit log, GitOps: the `gitops-apply` record of a **Sync now** carried only the display name (`user` for a pasted token), not
