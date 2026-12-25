@@ -183,7 +183,7 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowed
 			default:
 				gate.Refused(provision.TerminalRequest)
 			}
-			_ = out.writeText(err.Error() + "\r\n")
+			_ = out.writeText(failureWords(g, err))
 			return
 		}
 
@@ -222,7 +222,7 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowed
 				gate.Refused(provision.FailureReason(err))
 			}
 			record("node-terminal-failed", map[string]any{"reason": provision.FailureReason(err)})
-			_ = out.writeText(err.Error() + "\r\n")
+			_ = out.writeText(failureWords(g, err))
 			return
 		}
 		defer shell.Close()
@@ -258,6 +258,15 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowed
 			_ = out.writeText("\r\n[session ended]\r\n")
 		}
 	}
+}
+
+// failureWords is what a person is told when the terminal did not open. If the guard ended the attempt, err is only
+// what the cancelled step said ("context canceled"): the reason is the guard's.
+func failureWords(g *guard, err error) string {
+	if reason := g.Reason(); reason != "" {
+		return "\r\n[session closed: " + reason + "]\r\n"
+	}
+	return err.Error() + "\r\n"
 }
 
 // How long the browser has to take the last message once the session is over.

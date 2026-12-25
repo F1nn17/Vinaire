@@ -3,6 +3,7 @@ package stream
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -156,19 +157,40 @@ func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 		})
 
 		out := &wsWriter{conn: conn}
-		err = executor.StreamWithContext(ctx, remotecommand.StreamOptions{
-			Stdin:             stdin,
-			Stdout:            out,
-			Stderr:            out,
-			Tty:               true,
-			TerminalSizeQueue: sizeQueue,
+		err = untilDone(ctx, func() error {
+			return executor.StreamWithContext(ctx, remotecommand.StreamOptions{
+				Stdin:             stdin,
+				Stdout:            out,
+				Stderr:            out,
+				Tty:               true,
+				TerminalSizeQueue: sizeQueue,
+			})
 		})
 		if reason := g.Reason(); reason != "" {
-			_ = out.writeText("\r\n[session closed: " + reason + "]\r\n")
+			_ = out.writeLast("\r\n[session closed: " + reason + "]\r\n")
 		} else if err != nil && ctx.Err() == nil {
 			slog.Warn("exec: session ended", "namespace", namespace, "name", name, "container", container, "error", err)
-			_ = out.writeText("\r\n[session ended: " + err.Error() + "]\r\n")
+			_ = out.writeLast("\r\n[session ended: " + err.Error() + "]\r\n")
 		}
+	}
+}
+
+// untilDone runs stream and returns when it does, or as soon as ctx ends. client-go's SPDY upgrade does not look at
+// ctx while it waits for the API server's answer: without this a terminal whose session ended stayed open, with
+// nothing said and no end record, until the cluster answered. A stream that is left behind still has the ended ctx
+// (it closes its connection as soon as it has one, and wsStdin gives it nothing), and writeLast keeps it off the socket.
+func untilDone(ctx context.Context, stream func() error) error {
+	result := make(chan error, 1)
+	safego.Go(safego.Stream, func() {
+		err := safego.ErrPanicked // what is left when stream panics
+		defer func() { result <- err }()
+		err = stream()
+	})
+	select {
+	case err := <-result:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -246,11 +268,20 @@ func (s *wsStdin) Read(p []byte) (int, error) {
 type wsWriter struct {
 	conn *websocket.Conn
 	mu   sync.Mutex
+	done bool // writeLast has been called: nothing follows the closing words
 }
 
 func (w *wsWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	return w.write(p)
+}
+
+// write is Write for a caller that holds mu.
+func (w *wsWriter) write(p []byte) (int, error) {
+	if w.done {
+		return 0, errWriterDone
+	}
 	_ = w.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
 	if err := w.conn.WriteMessage(websocket.TextMessage, p); err != nil {
 		return 0, err
@@ -260,6 +291,17 @@ func (w *wsWriter) Write(p []byte) (int, error) {
 
 func (w *wsWriter) writeText(s string) error {
 	_, err := w.Write([]byte(s))
+	return err
+}
+
+var errWriterDone = errors.New("the terminal is closed")
+
+// writeLast writes the closing words; output that arrives afterwards is refused.
+func (w *wsWriter) writeLast(s string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_, err := w.write([]byte(s))
+	w.done = true
 	return err
 }
 
