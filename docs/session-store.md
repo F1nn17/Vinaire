@@ -56,6 +56,23 @@ Rules the chart and the binary keep:
 - The cap (`maxSessions`) and the byte budget are checked inside the write, so two logins racing for the last place cannot both
   get it.
 
+## A Redis user with ACLs
+
+Every right Vinaire needs, in one line (run in `redis-cli` as an administrator of the Redis; it replaces the user's rules and
+passwords):
+
+```
+ACL SETUSER vinaire reset on >CHANGE-ME ~vinaire:sessions* resetchannels +ping +exists +get +set +del +incr +incrby +pttl +pexpire +hget +hgetall +hset +hdel +multi +exec +watch +unwatch +eval +evalsha +wait +info +client|setinfo
+```
+
+Put your password instead of `CHANGE-ME`; `vinaire` is `sessions.redis.username`, `vinaire:sessions*` covers the keys of the
+default `keyPrefix`. With `db` other than 0 add `+select`. `+client|setinfo` is optional (the client library's name).
+
+Checked 2026-12-25 against Redis 7.4 with one replica, without TLS and without Sentinel: the session store's calls and its
+real-Redis tests run under this user, and taking away any one command makes a call fail, except `unwatch` and `client|setinfo`,
+whose refusals are ignored by the client library. The load test among them also counts fields with `HLEN`, which Vinaire itself
+does not use. Not checked: an ACL user together with Sentinel, and the running application (only its store code).
+
 ## Sentinel: a failover without a change in Vinaire
 
 Instead of `addr`, name the Sentinels and the name they know the primary by. Vinaire asks them where the primary is and follows a
@@ -89,7 +106,7 @@ and end a session that came back, or disable the person at the provider.
 `WAIT` (2 s) for every connected replica. When they do not all answer, the session is still ended on the primary, but the
 answer is *revoked, but not confirmed by a replica* instead of done (a back-channel logout answers `200` and the audit record
 says it). The same when a Redis that had a replica has none now, or does not answer `INFO replication`. Without replicas
-nothing changes. A Redis ACL user needs `WAIT`, `INFO` and `EVAL` for this, besides what is listed below.
+nothing changes. A Redis ACL user needs `WAIT`, `INFO` and `EVAL` for this; [every right Vinaire needs](#a-redis-user-with-acls).
 A back-channel logout that ends several sessions removes them all first and waits once for the group; a sign-in at the person's session limit ends the oldest session without waiting.
 
 After such an answer, treat the session as able to return after a failover. `scripts/ha-profile-drill.sh` runs this with a primary, a replica and three Sentinels: the primary is taken away, the
@@ -197,4 +214,4 @@ Each failed login is counted in `<keyPrefix>:sessions:fail:<hash>` (of the addre
 login drops the counts. The keys hold a hash, never a token; a hash of an IP address can be guessed by trying addresses, so
 treat the Redis as holding them. If the Redis cannot be asked, nothing changes: each replica counts and blocks by itself, and a
 login waits at most a second for the answer. An ACL user needs `INCR`, `PTTL`, `PEXPIRE`, `SET`, `DEL` on the key prefix
-in addition to what the sessions use.
+for this ([the whole list](#a-redis-user-with-acls)).

@@ -446,3 +446,25 @@ Back-channel logout сначала удаляет все подходящие с
 настоящем Redis; 10 сеансов при приостановленной реплике — 2,14 с.
 
 Не проверено: настоящий провайдер OIDC, присылающий back-channel logout; переключение Sentinel между удалением группы и `WAIT`.
+
+## Phase 151 — audit № 13, W-1: факты о PR #201 и заметки «перед обновлением» (только документация) ✅ done
+
+PR #201 (группа зависимостей Kubernetes 0.38, gateway-api 1.7.1) влит 2026-12-25 с красным CI. Упали: `Backend (Go)`,
+`Coverage`, `CodeQL (go)`, `Go — govulncheck, gosec, tests`, `Image — trivy…`, `Integration + e2e`, `Keycloak sign-in`,
+`Keycloak renewal with two real pods`, `Two real pods`, `Redis sessions with two real pods`, `Helm upgrade from earlier
+releases`, `Groups become rights through Keycloak`, `Groups through an API server…`, `Node terminal`. Прочитан только журнал
+`Backend (Go)`: сборка не проходит (gateway-api и Helm 3.22.2 не компилируются с новыми библиотеками). `main` починен откатом
+в #205; в `.github/dependabot.yml` минорные обновления Kubernetes берутся вручную.
+
+- Владелец говорит, что влил осознанно, рассчитывая, что обновление заработает.
+- `main` защищён набором правил `protect-main` (PR с одним одобрением и обязательные проверки); роль администратора может
+  обойти его в pull request. Владелец оставляет это как есть.
+- Еженедельная проверка, вышел ли релиз Helm с поддержкой более нового client-go, отложена, пока обновление невозможно
+  (решение владельца от 2026-12-25).
+
+Ещё в этой фазе: объединены повторные разделы `[Unreleased]` в CHANGELOG; в README (RU/EN) — «перед обновлением с 1.9.0»; в
+`docs/session-store` — одна строка `ACL SETUSER`. Проверено на Redis 7.4 в Docker (права) и на временном k3d с Helm 4.3.0
+(`--reuse-values` оставляет 512Mi; включение `audit.persistence` падает и проходит с `--server-side=false`).
+
+Не проверено: пользователь с ACL вместе с Sentinel и TLS и в работающем приложении; релиз, установленный Helm 3 и обновляемый
+Helm 4; вид кнопок в браузере (по коду и CHANGELOG). Релиз не готовился: владелец скажет когда.
