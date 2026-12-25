@@ -60,7 +60,7 @@ type Handler struct {
 	SearchUnsearched func(kind string)
 
 	// ClusterStore backs cluster management via the web UI
-	// (internal/api/clusters.go's AddCluster/RemoveCluster) — nil when this
+	// (internal/api/clusteradmin's AddCluster/RemoveCluster) — nil when this
 	// backend isn't running in-cluster, in which case those two handlers
 	// report themselves unavailable rather than failing.
 	ClusterStore clusters.Store
@@ -114,7 +114,7 @@ type Handler struct {
 	BrokerNamespace string
 	BrokerTTL       time.Duration
 	// GroupRolesEnabled (GROUP_ROLES_ENABLED, set by the chart's groupRoles.enabled; Roadmap Phase 127): the cluster has been told
-	// Vinaire may bind the reader and viewer roles, so groups can become RoleBindings (grouproles.go).
+	// Vinaire may bind the reader and viewer roles, so groups can become RoleBindings (internal/api/signin/grouproles.go).
 	GroupRolesEnabled bool
 	// RolePrefix (ROLE_PREFIX, set by the chart to its full name) is the prefix of the chart's ClusterRoles —
 	// <prefix>-viewer, -installer, -node-admin, -rbac-admin, -lifecycle-admin, -admin — so the wizard can print

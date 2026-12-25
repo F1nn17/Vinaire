@@ -18,7 +18,11 @@ Part of [AGENTS.md](../../AGENTS.md).
 │   ├── internal/api/       HTTP handlers: response shaping, status/color logic
 │   │   ├── respond/        the REST answers: JSON, errors, client-go errors as statuses
 │   │   ├── backups/        an area split off, over a narrow Host (docs/adr/split-api-by-area.md)
-│   │   └── nodes/          another: node pages and actions, SSH add/reset, the node terminal's REST half
+│   │   ├── nodes/          another: node pages and actions, SSH add/reset, the node terminal's REST half
+│   │   ├── catalog/        another: Helm catalog, releases, install jobs, installed instances
+│   │   ├── clusteradmin/   another: the cluster registry, SSH import/create
+│   │   ├── signin/         another: Keycloak sign-in, groups as rights, sessions, back-channel logout
+│   │   └── machine/        what nodes and clusteradmin share about a machine reached over SSH
 │   ├── internal/safego/    recovery of panics outside a request's goroutine
 │   └── internal/stream/    informers + WebSocket fan-out for live updates
 ├── keycloak/               Throwaway dev-only Keycloak (docker-compose) for
