@@ -52,17 +52,23 @@ func TestDrillRevokeThenFailover(t *testing.T) {
 		{fmt.Sprintf("link to the replica cut %d s before the revoke (past max-lag %d s)", maxLag+3, maxLag), "cut", (maxLag + 3) * time.Second},
 	}
 
-	type result struct{ trials, accepted, refused, lost int }
+	type result struct{ trials, accepted, refused, lost, confirmed, confirmedLost int }
 	var report strings.Builder
 	report.WriteString("## Revoke, then the Redis primary is killed at once\n\n")
-	report.WriteString("| Situation | min-replicas-to-write | Trials | Revoke accepted | Revoke refused (the admin is told) | Accepted and then lost (the session works again) |\n|---|---|---|---|---|---|\n")
+	report.WriteString("| Situation | min-replicas-to-write | Trials | Revoke accepted | Revoke refused (the admin is told) | Accepted and then lost (the session works again) | Reported as confirmed by the replica | Confirmed and then lost |\n|---|---|---|---|---|---|---|---|\n")
 	for _, sc := range scenarios {
 		for _, minReplicas := range []int{0, 1} {
 			var res result
 			for i := 0; i < trials; i++ {
 				began := time.Now()
-				accepted, lost := d.trial(t, minReplicas, maxLag, sc.fault, sc.wait)
-				t.Logf("%s / %d: accepted=%v lost=%v (%s)", sc.name, minReplicas, accepted, lost, time.Since(began).Round(time.Second))
+				accepted, confirmed, lost := d.trial(t, minReplicas, maxLag, sc.fault, sc.wait)
+				t.Logf("%s / %d: accepted=%v confirmed=%v lost=%v (%s)", sc.name, minReplicas, accepted, confirmed, lost, time.Since(began).Round(time.Second))
+				if confirmed {
+					res.confirmed++
+					if lost {
+						res.confirmedLost++
+					}
+				}
 				res.trials++
 				switch {
 				case !accepted:
@@ -74,8 +80,18 @@ func TestDrillRevokeThenFailover(t *testing.T) {
 					res.accepted++
 				}
 			}
-			fmt.Fprintf(&report, "| %s | %d | %d | %d | %d | %d |\n", sc.name, minReplicas, res.trials, res.accepted, res.refused, res.lost)
+			fmt.Fprintf(&report, "| %s | %d | %d | %d | %d | %d | %d | %d |\n", sc.name, minReplicas, res.trials, res.accepted, res.refused, res.lost, res.confirmed, res.confirmedLost)
 			t.Logf("%s, min-replicas-to-write %d: %+v", sc.name, minReplicas, res)
+			// what Vinaire promises (owner decision of 2026-12-25): a revocation it reports as done is on the replica
+			if res.confirmedLost != 0 {
+				t.Errorf("%s: %d revocations were reported as confirmed and then lost", sc.name, res.confirmedLost)
+			}
+			if sc.fault == "" && res.confirmed != res.trials {
+				t.Errorf("%s: only %d of %d revocations on a healthy link were confirmed", sc.name, res.confirmed, res.trials)
+			}
+			if sc.fault == "cut" && res.confirmed != 0 {
+				t.Errorf("%s: %d revocations were confirmed although nothing reached the replica", sc.name, res.confirmed)
+			}
 			// the one thing min-replicas-to-write promises: past max-lag no revoke is acknowledged that only the primary has
 			if minReplicas == 1 && sc.wait > maxLag*time.Second && res.accepted != 0 {
 				t.Errorf("%s: %d revokes were accepted although no replica had answered for longer than max-lag", sc.name, res.accepted)
@@ -87,12 +103,12 @@ func TestDrillRevokeThenFailover(t *testing.T) {
 	for _, minReplicas := range []int{0, 1} {
 		login, revoke := d.withoutReplica(t, minReplicas, maxLag)
 		fmt.Fprintf(&report, "| %d | %s | %s |\n", minReplicas, login, revoke)
-		want := "accepted"
+		wantLogin, wantRevoke := "accepted", "accepted, not confirmed"
 		if minReplicas == 1 {
-			want = "refused"
+			wantLogin, wantRevoke = "refused", "refused"
 		}
-		if login != want || revoke != want {
-			t.Errorf("min-replicas-to-write %d without a replica: login %s, revoke %s, expected both %s", minReplicas, login, revoke, want)
+		if login != wantLogin || revoke != wantRevoke {
+			t.Errorf("min-replicas-to-write %d without a replica: login %s, revoke %s, expected %s and %s", minReplicas, login, revoke, wantLogin, wantRevoke)
 		}
 	}
 	fmt.Fprintf(&report, "\nmin-replicas-max-lag %d s; %s; `docker kill` of the primary started right after the acknowledgement (it took %s on average).\n",
@@ -238,12 +254,24 @@ func (d *drill) login(t *testing.T, store *authn.SharedStore) (*authn.Session, e
 	return s, store.Create(s)
 }
 
+// vinaire is the store as main.go builds it (Connect, which learns whether the Redis has a replica).
+func (d *drill) vinaire(t *testing.T, container string) *authn.SharedStore {
+	t.Helper()
+	addr := strings.Split(must(t, "port", container, "6379/tcp"), "\n")[0]
+	b, err := redisstore.Connect(context.Background(), redisstore.Options{Addr: addr, AllowInsecure: true, KeyPrefix: "drill", MaxSessions: 100})
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = b.Close() })
+	return authn.NewSharedStore(b, d.sealer)
+}
+
 // trial: a session both Redis have, the fault, the revoke, SIGKILL of the primary, promotion. lost: the replica still has the session.
-func (d *drill) trial(t *testing.T, minReplicas, maxLag int, fault string, wait time.Duration) (accepted, lost bool) {
+func (d *drill) trial(t *testing.T, minReplicas, maxLag int, fault string, wait time.Duration) (accepted, confirmed, lost bool) {
 	t.Helper()
 	ctx := context.Background()
 	primary, replica := d.start(t, minReplicas, maxLag)
-	store := authn.NewSharedStore(redisstore.New(primary, "drill", 100), d.sealer)
+	store := d.vinaire(t, drillPrimary)
 	s, err := d.login(t, store)
 	if err != nil {
 		t.Fatalf("login: %v", err)
@@ -256,14 +284,15 @@ func (d *drill) trial(t *testing.T, minReplicas, maxLag int, fault string, wait 
 		time.Sleep(wait)
 	}
 	ok, err := store.Revoke(authn.Ref(s.ID))
-	if err != nil {
+	confirmed = err == nil
+	if err != nil && !errors.Is(err, authn.ErrNotReplicated) {
 		if !errors.Is(err, authn.ErrStoreUnavailable) {
 			t.Fatalf("revoke: %v", err)
 		}
 		if _, still := store.Get(s.ID); !still {
 			t.Fatal("a refused revoke ended the session")
 		}
-		return false, false
+		return false, false, false
 	}
 	if !ok {
 		t.Fatal("revoke: no such session")
@@ -282,14 +311,14 @@ func (d *drill) trial(t *testing.T, minReplicas, maxLag int, fault string, wait 
 	if err != nil || back != (n == 1) {
 		t.Fatalf("the replica holds %d sessions (%v) but the session is admitted: %v", n, err, back)
 	}
-	return true, back
+	return true, confirmed, back
 }
 
 // withoutReplica: what min-replicas-to-write costs when the replica is down.
 func (d *drill) withoutReplica(t *testing.T, minReplicas, maxLag int) (login, revoke string) {
 	t.Helper()
-	primary, _ := d.start(t, minReplicas, maxLag)
-	store := authn.NewSharedStore(redisstore.New(primary, "drill", 100), d.sealer)
+	d.start(t, minReplicas, maxLag)
+	store := d.vinaire(t, drillPrimary)
 	s, err := d.login(t, store)
 	if err != nil {
 		t.Fatalf("login: %v", err)
@@ -297,6 +326,9 @@ func (d *drill) withoutReplica(t *testing.T, minReplicas, maxLag int) (login, re
 	must(t, "rm", "-f", drillReplica)
 	time.Sleep(time.Duration(maxLag+2) * time.Second)
 	word := func(err error) string {
+		if errors.Is(err, authn.ErrNotReplicated) {
+			return "accepted, not confirmed"
+		}
 		if err != nil {
 			return "refused"
 		}

@@ -93,12 +93,18 @@ func (h *Handler) BackchannelLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	match, n, err := h.Auth.BackchannelLogout(r.Context(), r.PostForm.Get("logout_token"))
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, authn.ErrNotReplicated):
 		who := (&authn.Session{Issuer: match.Issuer, Subject: match.Subject}).OwnerKey()
 		if match.Subject == "" {
 			who = "sid-only"
 		}
-		h.auditLog(r, "oidc-backchannel-logout", "", "", "target", who, "sessions_ended", n)
+		// The specification knows no "done, but unconfirmed": the sessions are ended, so it is a 200, and the audit record says
+		// that no replica of the session store confirmed it.
+		extra := []any{"target", who, "sessions_ended", n}
+		if err != nil {
+			extra = append(extra, "replica_confirmed", false)
+		}
+		h.auditLog(r, "oidc-backchannel-logout", "", "", extra...)
 		w.WriteHeader(http.StatusOK)
 	case errors.Is(err, authn.ErrLogoutNotConfigured):
 		respondError(w, http.StatusNotFound, "not configured")

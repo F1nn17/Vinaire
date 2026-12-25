@@ -11,6 +11,7 @@ export function SessionsList() {
   const { data, error, mutate } = useSessions();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [ending, setEnding] = useState<{ ref: string; who: string } | null>(
     null,
   );
@@ -18,8 +19,10 @@ export function SessionsList() {
   async function end(ref: string) {
     setBusy(ref);
     setErr(null);
+    setUnconfirmed(false);
     try {
-      await revokeSession(ref);
+      const res = await revokeSession(ref);
+      setUnconfirmed(res?.status === "unconfirmed");
       await mutate();
     } catch (e) {
       setErr(friendlyErrorMessage(e));
@@ -81,6 +84,12 @@ export function SessionsList() {
         </table>
       )}
       {err && <div className="mt-2 text-xs text-err">{err}</div>}
+      {unconfirmed && (
+        <div role="alert" className="mt-2 text-xs text-err">
+          Revoked, but not confirmed by a replica of the session store. If the
+          store fails over, that session may work again until it expires.
+        </div>
+      )}
       <ConfirmModal
         open={ending !== null}
         title="End this session?"

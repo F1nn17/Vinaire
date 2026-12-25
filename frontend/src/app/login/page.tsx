@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import useSWR from "swr";
 import { getAuthConfig, loginWithToken, oidcLoginURL } from "@/lib/api/auth";
@@ -16,6 +16,12 @@ export default function LoginPage() {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // set by the sign-out that brought the person here (UserMenu)
+  const signOutUnconfirmed = useSyncExternalStore(
+    () => () => {},
+    () => window.location.search.includes("signout=unconfirmed"),
+    () => false,
+  );
 
   useEffect(() => {
     if (config?.mode === "disabled") {
@@ -48,6 +54,14 @@ export default function LoginPage() {
       <div className="w-full max-w-md rounded-xl border border-border bg-surface p-8">
         <div className="mb-1 font-mono text-lg font-semibold">Vinaire</div>
         <div className="mb-6 text-sm text-text-muted">Sign in to continue</div>
+
+        {signOutUnconfirmed && (
+          <div role="alert" className="mb-4 text-xs text-err">
+            You are signed out, but no replica of the session store confirmed it.
+            If the store fails over, that session may work again until it
+            expires: tell an administrator.
+          </div>
+        )}
 
         {config?.settingsStale === true && (
           <div role="alert" className="mb-4 text-xs text-err">

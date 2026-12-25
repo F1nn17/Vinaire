@@ -82,10 +82,24 @@ resolve-hostnames yes`, `sentinel announce-hostnames yes`), or give one name to 
 **What a failover can lose.** Redis replication is asynchronous: a write the old primary had accepted and not yet sent to the
 replica is gone. A lost login means signing in again. A lost **revocation or logout means that session works again** until it
 expires — after a failover that you care about, end the sessions again (Settings → Sign-in) or disable the person at the provider.
-`min-replicas-to-write 1` and `min-replicas-max-lag` on the Redis narrow the window; they do not close it (below). `scripts/ha-profile-drill.sh` runs this with a primary, a replica and three Sentinels: the primary is taken away, the
+`min-replicas-to-write 1` and `min-replicas-max-lag` on the Redis narrow the window; they do not close it (below).
+
+**Vinaire waits for the replicas when it ends a session.** A revocation, a sign-out and a back-channel logout are followed by
+`WAIT` (2 s) for every connected replica. When they do not all answer, the session is still ended on the primary, but the
+answer is *revoked, but not confirmed by a replica* instead of done (a back-channel logout answers `200` and the audit record
+says it). The same when a Redis that had a replica has none now, or does not answer `INFO replication`. Without replicas
+nothing changes. A Redis ACL user needs `WAIT`, `INFO` and `EVAL` for this, besides what is listed below.
+
+After such an answer, treat the session as able to return after a failover. `scripts/ha-profile-drill.sh` runs this with a primary, a replica and three Sentinels: the primary is taken away, the
 same session keeps working and new sign-ins work again (the time is printed by the CI job).
 
 ### How often a revocation is lost, measured
+
+Measured 2026-12-25 with the wait (the same drill, 5 trials per row, Docker Desktop on a laptop): healthy replica and a
+replica 500 ms behind, with and without the setting, every revocation was confirmed and none was lost; with the link cut,
+none was confirmed (the accepted ones were lost, as reported).
+
+The table below is the measurement of 2026-12-24, before the wait: what the failover itself does.
 
 A session is revoked and the primary is killed with SIGKILL right after the acknowledgement; the replica is promoted and asked for
 the session. 20 trials per row, two Redis 7.4 containers on a CI runner, `min-replicas-max-lag 3` (`TestDrillRevokeThenFailover`,

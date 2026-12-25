@@ -18,6 +18,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"regexp"
@@ -157,6 +158,8 @@ type Backend struct {
 	mu       sync.Mutex
 	cacheVer string
 	cache    map[string][]byte
+	// replicated: this process has seen the Redis with a replica (RemoveReplicated)
+	replicated bool
 }
 
 func (b *Backend) bytesKey() string { return b.hash + ":bytes" }
@@ -368,6 +371,10 @@ func Connect(ctx context.Context, o Options) (*Backend, error) {
 		_ = b.Close()
 		return nil, fmt.Errorf("redis: %w", scrub(err, o.Password))
 	}
+	// remembered from the start, so that a replica lost before the first revocation is noticed
+	if _, err := b.replicas(pctx); err != nil {
+		slog.Warn("redis: couldn't ask about replicas (INFO replication); revocations will be reported as unconfirmed", "error", scrub(err, o.Password))
+	}
 	return b, nil
 }
 
@@ -520,6 +527,83 @@ func (b *Backend) Put(ctx context.Context, key string, sealed []byte) error {
 func (b *Backend) Remove(ctx context.Context, key string) error {
 	if _, err := b.run(ctx, removeScript, key); err != nil {
 		return fmt.Errorf("remove session: %w", err)
+	}
+	return nil
+}
+
+// replicaWait is how long a removal waits for the replicas. It is kept under the client's read timeout.
+const replicaWait = 2 * time.Second
+
+// replicas asks how many replicas the Redis has connected now, and remembers that it had one.
+func (b *Backend) replicas(ctx context.Context) (int, error) {
+	info, err := b.c.Info(ctx, "replication").Result()
+	if err != nil {
+		return 0, err
+	}
+	for _, line := range strings.Split(info, "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "connected_slaves:"); ok {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return 0, errors.New("INFO replication: connected_slaves is not a number")
+			}
+			if n > 0 {
+				b.mu.Lock()
+				b.replicated = true
+				b.mu.Unlock()
+			}
+			return n, nil
+		}
+	}
+	return 0, errors.New("INFO replication has no connected_slaves")
+}
+
+// RemoveReplicated is authn.ReplicatedKV: Remove, then WAIT until every connected replica has the removal. An error means
+// the key was not removed; confirmed=false, that it was and no replica vouches for it (why is logged). Without a replica it
+// is Remove, confirmed. A Redis that had a replica and has none now is not confirmed — a replica cut off for longer than
+// repl-timeout is no longer counted, and it may be the one Sentinel promotes — and so is one that will not say (an ACL
+// without INFO or WAIT).
+func (b *Backend) RemoveReplicated(ctx context.Context, key string) (confirmed bool, err error) {
+	if err := b.Remove(ctx, key); err != nil {
+		return false, err
+	}
+	if err := b.confirmRemoval(ctx, key); err != nil {
+		slog.Warn("redis: a removal was not confirmed by a replica", "error", err)
+		return false, nil
+	}
+	return true, nil
+}
+
+func (b *Backend) confirmRemoval(ctx context.Context, key string) error {
+	n, err := b.replicas(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		b.mu.Lock()
+		had := b.replicated
+		b.mu.Unlock()
+		if had {
+			return errors.New("no replica is connected now")
+		}
+		return nil
+	}
+	// WAIT counts for the writes of its own connection, so it goes with a write in one pipeline. The removal is made again
+	// (it is idempotent): after a failover in between, the one answering now may not have it.
+	var got *redis.Cmd
+	if _, err := b.c.Pipelined(ctx, func(p redis.Pipeliner) error {
+		removeScript.Eval(ctx, p, b.keys(), key)
+		p.Incr(ctx, b.verKey())
+		got = p.Do(ctx, "WAIT", n, replicaWait.Milliseconds())
+		return nil
+	}); err != nil {
+		return err
+	}
+	acked, err := got.Int()
+	if err != nil {
+		return err
+	}
+	if acked < n {
+		return fmt.Errorf("%d of %d replicas answered", acked, n)
 	}
 	return nil
 }
