@@ -5,6 +5,7 @@ package gitops
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"sort"
 	"time"
@@ -45,18 +46,18 @@ func (m *Manager) run(ctx context.Context, rt *runtime) {
 			return
 		case <-timer.C:
 			if m.isLeader() {
-				m.reconcile(ctx, rt, "")
+				m.reconcile(ctx, rt, Caller{})
 			}
-		case who := <-rt.trigger:
-			m.reconcile(ctx, rt, who)
+		case by := <-rt.trigger:
+			m.reconcile(ctx, rt, by)
 		}
 		timer.Reset(interval + time.Duration(rand.IntN(5000))*time.Millisecond) // #nosec G404 -- poll jitter, not a security value
 	}
 }
 
-// reconcile is one poll: fetch, compare, and — if allowed — apply. manualBy is
-// the identity that clicked "Sync now", or "" for a scheduled poll.
-func (m *Manager) reconcile(ctx context.Context, rt *runtime, manualBy string) {
+// reconcile is one poll: fetch, compare, and — if allowed — apply. by is who
+// clicked "Sync now", or the zero Caller for a scheduled poll.
+func (m *Manager) reconcile(ctx context.Context, rt *runtime, by Caller) {
 	select {
 	case m.sem <- struct{}{}:
 		defer func() { <-m.sem }()
@@ -66,7 +67,7 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, manualBy string) {
 	ctx, cancel := context.WithTimeout(ctx, reconcileTimeout)
 	defer cancel()
 	src := rt.src
-	manual := manualBy != ""
+	manual := by.Name != ""
 	rt.update(func(s *Status) { s.Phase = PhaseSyncing })
 
 	var fail func(msg string)
@@ -84,11 +85,14 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, manualBy string) {
 		if applying && m.audit != nil {
 			who := "gitops:" + src.Name
 			if manual {
-				who = manualBy
+				who = by.Name
 			}
-			m.audit("gitops-apply", src.Name, who, map[string]any{
-				"source": src.ID, "cluster": src.Cluster, "repo": src.RepoURL, "manual": manual, "error": "interrupted by an internal error",
-			})
+			detail := map[string]any{
+				"source": src.ID, "cluster": src.Cluster, "repo": src.RepoURL, "manual": manual, "appliedAs": src.ApplyAs,
+				"error": "interrupted by an internal error",
+			}
+			maps.Copy(detail, by.Detail) // the person's stable identity, as in the record of a sync that finished
+			m.audit("gitops-apply", src.Name, who, detail)
 		}
 	}()
 
@@ -193,7 +197,7 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, manualBy string) {
 	if (applied > 0 || failed > 0) && m.audit != nil {
 		who := "gitops:" + src.Name
 		if manual {
-			who = manualBy
+			who = by.Name
 		}
 		detail := map[string]any{
 			"source": src.ID, "cluster": src.Cluster, "repo": src.RepoURL, "revision": snap.Commit,
@@ -208,6 +212,7 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, manualBy string) {
 			list = append(list, fmt.Sprintf("%s %s/%s: %s", st.Kind, st.Namespace, st.Name, st.State))
 		}
 		detail["objects"] = list
+		maps.Copy(detail, by.Detail)
 		m.audit("gitops-apply", src.Name, who, detail)
 	}
 }

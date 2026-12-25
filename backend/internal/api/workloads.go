@@ -85,7 +85,9 @@ type Handler struct {
 	// Provisions tracks Roadmap Phase 30 node-provisioning runs; nil disables
 	// the feature. ProvisionAllowInsecure lets credentials travel over plain
 	// HTTP (local development only — see requireSecureTransport).
-	Provisions             *provision.Registry
+	Provisions *provision.Registry
+	// SSHDial opens a cluster run's SSH session; nil means provision.Dial. Only tests set it.
+	SSHDial                provision.DialFunc
 	ProvisionAllowInsecure bool
 
 	// NodeTerminalEnabled: the SSH terminal on the cluster's nodes (NODE_TERMINAL_ENABLED), off by default.

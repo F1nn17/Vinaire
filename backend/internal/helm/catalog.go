@@ -81,6 +81,10 @@ func NewCatalog(cfg Config) *Catalog {
 	return newCatalog(cfg, safeClient(false))
 }
 
+// NewCatalogWithClient is NewCatalog with another HTTP client, so that a test can serve a repository from a
+// loopback httptest server. Production code calls NewCatalog, whose client is guarded.
+func NewCatalogWithClient(cfg Config, client *http.Client) *Catalog { return newCatalog(cfg, client) }
+
 func newCatalog(cfg Config, client *http.Client) *Catalog {
 	return &Catalog{
 		cfg:     cfg,

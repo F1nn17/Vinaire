@@ -163,7 +163,7 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 				}
 			}()
 			conn, err = k8s.DialPodPort(ctx, clientset, cfg, namespace, pod, port)
-			if err == nil && proxyAuditDue(sess.Username+"|"+clusterName+"|"+namespace+"/"+pod+"|"+strconv.Itoa(port)) {
+			if err == nil && proxyAuditDue(sess.OwnerKey()+"|"+clusterName+"|"+namespace+"/"+pod+"|"+strconv.Itoa(port)) {
 				h.auditLog(r, "portforward", namespace, pod, "port", port, "scheme", scheme)
 			}
 			return conn, err

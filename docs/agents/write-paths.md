@@ -264,7 +264,8 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
     to run. Audited as `gitops-mode`, `gitops-source-create` /
     `gitops-source-delete` (repo, revision, path, who it applies as — no
     tokens), `gitops-sync-now`, `gitops-argocd-sync`, and — from the background
-    worker, as `gitops:<source>` or the person who clicked Sync now —
+    worker, as `gitops:<source>` or the person who clicked Sync now (with their
+    stable identity and Kubernetes user) —
     `gitops-apply` with the commit and counts, only when something was applied
     or failed (not on every no-op poll). Creating/removing sources is, like the
     cluster registry, not gated by Kubernetes RBAC: Phase 36 should revisit it.

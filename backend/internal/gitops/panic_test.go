@@ -23,11 +23,13 @@ func TestAPanicInASyncFailsItAndStaysOnRecord(t *testing.T) {
 	h.m.newApplier = func(*rest.Config, Source) (Applier, error) { return panickingApplier{fakeApplier{h.cl}}, nil }
 	h.audit = nil
 
-	got := h.reconcile(t, v.ID, "bob")
+	rt := h.rt(t, v.ID)
+	h.m.reconcile(context.Background(), rt, Caller{Name: "bob", Detail: map[string]any{"subject": "s-1"}})
+	got := rt.view()
 	if got.Status.Phase != PhaseError || got.Status.Message != "internal error" || strings.Contains(got.Status.Message, "SECRET") {
 		t.Fatalf("%+v", got.Status)
 	}
-	if len(h.audit) != 1 || h.audit[0]["identity"] != "bob" || h.audit[0]["action"] != "gitops-apply" {
+	if len(h.audit) != 1 || h.audit[0]["identity"] != "bob" || h.audit[0]["action"] != "gitops-apply" || h.audit[0]["subject"] != "s-1" {
 		t.Fatalf("%v", h.audit)
 	}
 	if len(h.m.sem) != 0 {

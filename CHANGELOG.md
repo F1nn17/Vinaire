@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   provisioning run fails with "internal error", a stream whose session check panics is closed. The log has the place, the
   panic's type and the stack, never its value; `vinaire_panics_recovered_total{where}` counts them. A provisioning job that
   panicked used to show the panic's own text in its error; it no longer does.
+- Audit log, port-forward: two people signed in with pasted tokens have no display name, so within one minute the second one to
+  open the same pod port was not recorded. The one-a-minute limit is now counted by the stable identity.
+- Audit log, GitOps: the `gitops-apply` record of a **Sync now** carried only the display name (`user` for a pasted token), not
+  the stable identity or the Kubernetes user. It carries all three now.
 - The action buttons in tables whose last column has no header were never drawn: **Remove** and **Replace token** on Clusters,
   **Sync now** of an Argo CD application, and the actions of Instances and Helm releases.
 - A back-channel logout that ends several sessions removes them all first and waits for the Redis replicas once (audit VNR-27).
