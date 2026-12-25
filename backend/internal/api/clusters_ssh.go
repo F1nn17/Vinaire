@@ -145,7 +145,7 @@ func (h *Handler) ClusterSSHStart(mode string) http.HandlerFunc {
 		provision.StartCluster(job, provision.ClusterRequest{
 			Provider: provider.Name(), Mode: mode, Node: node,
 			Address: req.Address, ServerURL: req.ServerURL, Version: req.Version,
-			Kubeadm: kubeadmOpts,
+			Kubeadm: kubeadmOpts, Dial: h.SSHDial,
 		}, provision.ClusterHooks{
 			Register: func(ctx context.Context, kubeconfig provision.Secret, serverURL string, log provision.LogFunc) (string, error) {
 				info, err := clusters.ParseKubeconfig([]byte(kubeconfig.Reveal()), clusters.ParseOptions{ServerOverride: serverURL})

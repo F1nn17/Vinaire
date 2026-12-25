@@ -259,10 +259,17 @@ func (m *Manager) Source(id string) (SourceView, error) {
 	return rt.view(), nil
 }
 
+// Caller is who asked for a manual sync: the display name (untrusted text) and what else the audit record of what it
+// applies must carry — the audit hook's own keys, which this package doesn't need to know.
+type Caller struct {
+	Name   string
+	Detail map[string]any
+}
+
 // SyncNow asks a source's worker to sync immediately, applying whatever is out
 // of sync even when auto-sync is off. It returns at once; the status shows the
 // outcome.
-func (m *Manager) SyncNow(id, identity string) (SourceView, error) {
+func (m *Manager) SyncNow(id string, by Caller) (SourceView, error) {
 	m.mu.Lock()
 	rt, ok := m.srcs[id]
 	running := ok && rt.cancel != nil
@@ -274,7 +281,7 @@ func (m *Manager) SyncNow(id, identity string) (SourceView, error) {
 		return SourceView{}, fmt.Errorf("%w: this cluster's GitOps mode isn't native, so nothing is syncing", ErrConflict)
 	}
 	select {
-	case rt.trigger <- identity:
+	case rt.trigger <- by:
 	default: // one is already queued
 	}
 	return rt.view(), nil
