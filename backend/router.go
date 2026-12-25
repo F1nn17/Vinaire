@@ -71,7 +71,8 @@ func newRouter(d routerDeps) *chi.Mux {
 			AllowedOrigins:   cfg.CORSAllowedOrigins,
 			AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
 			AllowedHeaders:   []string{"Content-Type", "X-Cluster"},
-			AllowCredentials: true, // the session cookie (Roadmap Phase 10) needs this
+			ExposedHeaders:   []string{"X-Search-Skipped"}, // a partial search answer
+			AllowCredentials: true,                         // the session cookie (Roadmap Phase 10) needs this
 			MaxAge:           300,
 		}))
 	}

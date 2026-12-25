@@ -14,7 +14,7 @@ import (
 func TestPodCacheIsNotUsableWhileItsInformerFails(t *testing.T) {
 	now := time.Now()
 	synced := false
-	p := &informerPods{indexer: cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{}), synced: func() bool { return synced }, now: func() time.Time { return now }}
+	p := &informerCache{indexer: cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{}), synced: func() bool { return synced }, now: func() time.Time { return now }}
 	want := func(usable bool, when string) {
 		t.Helper()
 		if p.Usable() != usable {

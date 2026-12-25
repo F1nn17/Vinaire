@@ -34,7 +34,9 @@ const (
 	searchCacheMaxNames = 500_000
 	// searchFillConcurrency bounds how many lists search has in flight at once, over all people.
 	searchFillConcurrency = 16
-	searchFillTimeout     = 30 * time.Second
+	// searchFillPerPerson is how many of them one person can hold, so that the others aren't kept waiting by them.
+	searchFillPerPerson = 4
+	searchFillTimeout   = 30 * time.Second
 )
 
 type objectName struct{ namespace, name string }
@@ -50,7 +52,9 @@ type searchCache struct {
 	size    int
 	group   singleflight.Group
 	slots   chan struct{}
-	now     func() time.Time // tests
+	people  map[string]*personSlots
+	waited  func(limit string, d time.Duration) // limit is "person" or "total"; may be nil
+	now     func() time.Time                    // tests
 }
 
 func (c *searchCache) clock() time.Time {
@@ -58,6 +62,58 @@ func (c *searchCache) clock() time.Time {
 		return c.now()
 	}
 	return time.Now()
+}
+
+// personSlots are one person's share of the slots; users counts who holds or awaits one, so the entry can go.
+type personSlots struct {
+	slots chan struct{}
+	users int
+}
+
+// acquire takes one of the person's slots, then one of everybody's. In that order: someone waiting for their own
+// share holds nothing others could use.
+func (c *searchCache) acquire(ctx context.Context, who string) (func(), error) {
+	c.mu.Lock()
+	if c.slots == nil {
+		c.slots, c.people = make(chan struct{}, searchFillConcurrency), map[string]*personSlots{}
+	}
+	all, p := c.slots, c.people[who]
+	if p == nil {
+		p = &personSlots{slots: make(chan struct{}, searchFillPerPerson)}
+		c.people[who] = p
+	}
+	p.users++
+	c.mu.Unlock()
+
+	leave := func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if p.users--; p.users == 0 {
+			delete(c.people, who)
+		}
+	}
+	take := func(slots chan struct{}, limit string) error {
+		start := time.Now()
+		if c.waited != nil {
+			defer func() { c.waited(limit, time.Since(start)) }()
+		}
+		select {
+		case slots <- struct{}{}:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if err := take(p.slots, "person"); err != nil {
+		leave()
+		return nil, err
+	}
+	if err := take(all, "total"); err != nil {
+		<-p.slots
+		leave()
+		return nil, err
+	}
+	return func() { <-all; <-p.slots; leave() }, nil
 }
 
 // searchKey names one person's view of one kind in one cluster. The credential is hashed: the map never holds it.
@@ -72,30 +128,25 @@ func searchKey(entry *clusters.Entry, cfg *rest.Config, gvr schema.GroupVersionR
 }
 
 // names lists gvr's object names as cfg's identity, from the cache when that identity asked a moment ago.
-// Simultaneous requests of one identity share one list.
-func (c *searchCache) names(ctx context.Context, entry *clusters.Entry, cfg *rest.Config, gvr schema.GroupVersionResource) ([]objectName, error) {
+// Simultaneous requests of one identity share one list. who is the person, for their share of the slots.
+func (c *searchCache) names(ctx context.Context, who string, entry *clusters.Entry, cfg *rest.Config, gvr schema.GroupVersionResource) ([]objectName, error) {
 	key := searchKey(entry, cfg, gvr)
 	c.mu.Lock()
 	if e, ok := c.entries[key]; ok && c.clock().Before(e.expires) {
 		c.mu.Unlock()
 		return e.names, nil
 	}
-	if c.slots == nil {
-		c.slots = make(chan struct{}, searchFillConcurrency)
-	}
-	slots := c.slots
 	c.mu.Unlock()
 
 	done := c.group.DoChan(key, func() (any, error) {
 		// shared by everyone waiting for it, so one of them leaving must not cancel it
 		fill, cancel := context.WithTimeout(context.WithoutCancel(ctx), searchFillTimeout)
 		defer cancel()
-		select {
-		case slots <- struct{}{}:
-			defer func() { <-slots }()
-		case <-fill.Done():
-			return nil, fill.Err()
+		release, err := c.acquire(fill, who)
+		if err != nil {
+			return nil, err
 		}
+		defer release()
 		asked := c.clock() // the age of an answer counts from the question
 		client, err := metadata.NewForConfig(cfg)
 		if err != nil {

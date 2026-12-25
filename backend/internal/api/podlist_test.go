@@ -326,22 +326,22 @@ func TestPodAccessCheckErrorRefusesAndIsNotKept(t *testing.T) {
 }
 
 func TestPodsFromTheCacheStopAfterARightIsTakenAway(t *testing.T) {
-	if podAccessTTL > 10*time.Second {
-		t.Fatalf("podAccessTTL is %s: a taken-away right may show for at most 10 s", podAccessTTL)
+	if listAccessTTL > 10*time.Second {
+		t.Fatalf("listAccessTTL is %s: a taken-away right may show for at most 10 s", listAccessTTL)
 	}
 	f, entry := newPodAPI(t, "")
 	p := newPodHarness(t, entry)
 	startInformers(t, entry)
 	now := time.Now()
 	var mu sync.Mutex
-	p.h.podAccess.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	p.h.listAccess.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
 	advance := func(d time.Duration) { mu.Lock(); defer mu.Unlock(); now = now.Add(d) }
 
 	p.pods("alice", "")
 	f.mu.Lock()
 	delete(f.rights, "alice")
 	f.mu.Unlock()
-	advance(podAccessTTL - time.Second)
+	advance(listAccessTTL - time.Second)
 	if code, _ := p.pods("alice", ""); code != http.StatusOK {
 		t.Fatalf("within the TTL: %d", code)
 	}
