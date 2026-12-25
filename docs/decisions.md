@@ -221,6 +221,10 @@ ServiceAccount, never Secrets or ConfigMaps: those, PersistentVolumeClaims and I
 (`vinaire_search_queue_wait_seconds`), the kinds are searched side by side, and a search that is not done in 2.5 s answers
 with what it has and names the other kinds in the `X-Search-Skipped` header (the body stays the same array).
 
+**Added by audit 13 (W-2):** a search whose limit is filled by kinds earlier in the order answers at once, and the four kinds
+that are listed as the caller are asked for only after the cache-served ones have answered. A kind that was not needed is not
+looked at, so an error of its access review no longer refuses an answer that is already full.
+
 **Consequences.** A right taken away stops showing within 10 s. Names of the watched kinds lag by the watch delay instead of
 the search cache's 10 s. The API server's audit log shows access reviews instead of those lists.
 

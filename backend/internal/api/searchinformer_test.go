@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -46,6 +47,8 @@ type searchAPI struct {
 	reviewErr bool
 	hang      map[string]bool // resources whose metadata list never answers
 	stop      chan struct{}
+	many      map[string]int           // resources with this many objects instead of two
+	hold      map[string]chan struct{} // "resource" (its list) or "review resource": answered once closed
 }
 
 func allRights() map[string]bool {
@@ -59,6 +62,7 @@ func allRights() map[string]bool {
 func newSearchAPI(t *testing.T, prefix string) (*searchAPI, *clusters.Entry) {
 	t.Helper()
 	f := &searchAPI{prefix: prefix, asked: map[string]int{}, hang: map[string]bool{}, stop: make(chan struct{}),
+		many: map[string]int{}, hold: map[string]chan struct{}{},
 		rights: map[string]map[string]bool{vinairesOwn: allRights(), "alice": allRights(), "bob": {"pods": true, "configmaps": true}}}
 	srv := httptest.NewTLSServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
@@ -79,7 +83,11 @@ func (f *searchAPI) objects(resource string) []map[string]any {
 	}
 	var out []map[string]any
 	// "a-b/..." sorts before "a/..." in the API server's key order
-	for _, ns := range []string{"a-b", "a"} {
+	namespaces := []string{"a-b", "a"}
+	for i := range f.many[resource] - len(namespaces) {
+		namespaces = append(namespaces, fmt.Sprintf("b%03d", i))
+	}
+	for _, ns := range namespaces {
 		meta := map[string]any{"name": f.prefix + "x-" + resource + "-" + ns, "resourceVersion": "7"}
 		if k.namespaced {
 			meta["namespace"] = ns
@@ -100,7 +108,6 @@ func (f *searchAPI) serve(w http.ResponseWriter, r *http.Request) {
 
 	f.mu.Lock()
 	if resource == "selfsubjectaccessreviews" {
-		defer f.mu.Unlock()
 		var review struct {
 			Spec struct {
 				ResourceAttributes struct{ Verb, Resource, Group, Namespace string }
@@ -110,6 +117,18 @@ func (f *searchAPI) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(body, &review)
 		a := review.Spec.ResourceAttributes
 		f.asked[token+" REVIEW "+a.Resource]++
+		if held := f.hold["review "+a.Resource]; held != nil {
+			f.mu.Unlock()
+			select {
+			case <-held:
+			case <-r.Context().Done():
+				return
+			case <-f.stop:
+				return
+			}
+			f.mu.Lock()
+		}
+		defer f.mu.Unlock()
 		if f.reviewErr {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
@@ -125,7 +144,7 @@ func (f *searchAPI) serve(w http.ResponseWriter, r *http.Request) {
 		verb = "WATCH"
 	}
 	f.asked[token+" "+verb+" "+resource]++
-	may, hang := f.rights[token][resource], f.hang[resource]
+	may, hang, held := f.rights[token][resource], f.hang[resource], f.hold[resource]
 	items := f.objects(resource)
 	f.mu.Unlock()
 
@@ -162,6 +181,15 @@ func (f *searchAPI) serve(w http.ResponseWriter, r *http.Request) {
 			case <-f.stop:
 			}
 			return
+		}
+		if held != nil {
+			select {
+			case <-held:
+			case <-r.Context().Done():
+				return
+			case <-f.stop:
+				return
+			}
 		}
 		listKind, version = "PartialObjectMetadataList", "meta.k8s.io/v1"
 		for _, o := range items {

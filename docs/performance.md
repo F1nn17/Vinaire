@@ -158,6 +158,42 @@ on a new cluster; the machine was not quiet, so compare before with after and no
 One earlier 5000-pod set was thrown away: a restart loop left over from an aborted run kept restarting Deployments under it
 (`local.sh` stops that loop only when the scenario succeeds).
 
+## A full search answers at once (audit 13, W-2, 2026-12-25)
+
+AMD Ryzen 7 5700X, Windows 11 with Docker Desktop (the VM: 8 CPUs, 9.7 GiB). A new single-node k3d cluster (k3s v1.35.5) and
+the container with Vinaire and the load generator, both pinned to CPUs 0–3; other containers ran in the same VM, mostly idle,
+and were not pinned. 5000 pods, the same scripts (`seed.sh`, `local.sh` with `CHURN=1`). "Before" is `main` at 9a62b02, "after"
+this change; three runs each, taking turns. Do not compare with the sets above: another cluster, another day.
+
+All six paths of the mix together. Median, the range of the three runs in brackets.
+
+| scenario | requests/s | p50 | p95 | errors, three runs | peak RSS |
+|---|---|---|---|---|---|
+| 50 people, before | 41 (2–44) | 94 ms | 0.46 s (0.44–25.4) | 0, 0, 46 | 367–1418 MiB |
+| 50 people, after | 42 (40–43) | 80 ms | 0.44 s (0.35–0.73) | 0, 0, 0 | 287–441 MiB |
+| 200 people, before | 147 (95–163) | 144 ms | 1.13 s (0.83–2.52) | 0, 0, 0 | 320–377 MiB |
+| 200 people, after | 146 (110–165) | 121 ms | 1.32 s (0.56–2.53) | 0, 0, 0 | 344–415 MiB |
+| 200 people + 200 sockets, before | 91 (84–102) | 0.72 s | 2.54 s (2.51–2.73) | 0, 0, 0 | 404–441 MiB |
+| 200 people + 200 sockets, after | 100 (93–119) | 0.39 s | 3.17 s (2.50–3.84) | 0, 0, 0 | 448–492 MiB |
+
+The two searches apart, medians of three runs, before → after. `web-19` fills the 50 results with pods; `no-such-object`
+matches nothing.
+
+| scenario | `web-19` p50 | `web-19` p95 | `no-such-object` p50 | `no-such-object` p95 | partial searches |
+|---|---|---|---|---|---|
+| 50 people | 91 → 2 ms | 357 → 13 ms | 2 → 91 ms | 16 → 538 ms | 0, 0, 113 % → 0, 0, 0 % |
+| 200 people | 109 → 3 ms | 2.28 s → 66 ms | 4 → 99 ms | 0.43 → 2.52 s | 0, 0, 25 % → 1, 7, 20 % |
+| 200 people + 200 sockets | 2.50 s → 4 ms | 2.54 s → 136 ms | 0.93 → 2.50 s | 2.53 → 2.57 s | 23, 24, 28 % → 24, 32, 26 % |
+
+- **The search that is full is much faster.** It no longer waits for the four lists.
+- **The search that matches little pays for it.** In this mix each person sends the two searches one after the other. Before, the
+  full one asked for the four lists and the other found them in the 10 s cache; now it asks for them itself. Partial answers of
+  such searches became more frequent at 200 people. (The explanation follows from the code and the p50; it was not measured apart.)
+- **Over all paths together there is no clear difference** beyond the spread between runs.
+- The third round was disturbed: the first scenario before the change served 2 requests/s with 46 errors (partial searches are
+  "the highest count of one kind divided by the search requests", so it can pass 100 %), and the churn of the sockets run after
+  the change got 11 restarts through. The cause was not established.
+
 ## Live updates under load
 
 Roadmap Phase 140 saw only 200 events reach 200 sockets at 5000 pods. Counting at every step
