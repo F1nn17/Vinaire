@@ -118,22 +118,24 @@ func fakeAPIServer(t *testing.T, asked *atomic.Int32) *httptest.Server {
 	return srv
 }
 
+// readEvents reads events until want of them have come (at most within) and then for as long as more keep coming
+// with less than 300ms between them, so that one too many is seen. A read that times out breaks a gorilla
+// connection for good: the short deadline is set only once nothing is awaited any more.
 func readEvents(t *testing.T, c *websocket.Conn, want int, within time.Duration) []Event {
 	t.Helper()
 	var got []Event
 	deadline := time.Now().Add(within)
-	for time.Now().Before(deadline) {
-		_ = c.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	for {
+		if len(got) >= want {
+			deadline = time.Now().Add(300 * time.Millisecond)
+		}
+		_ = c.SetReadDeadline(deadline)
 		var e Event
 		if err := c.ReadJSON(&e); err != nil {
-			if len(got) >= want {
-				break
-			}
-			continue
+			return got
 		}
 		got = append(got, e)
 	}
-	return got
 }
 
 // The Definition of Done for this item: a token that may only read pods in one
@@ -182,14 +184,19 @@ func TestStreamIsScopedToWhatTheCallerMayList(t *testing.T) {
 		t.Error("an unauthenticated WebSocket was accepted")
 	}
 	scoped, admin := dial("scoped"), dial("admin")
-	time.Sleep(200 * time.Millisecond) // both subscribed
+	// the upgrade answers the browser before the handler subscribes
+	for start := time.Now(); subscribers(hub) < 2; time.Sleep(10 * time.Millisecond) {
+		if time.Since(start) > 10*time.Second {
+			t.Fatal("the two streams never subscribed")
+		}
+	}
 
 	hub.Broadcast(podEvent("team-b", "secret-pod"))
 	hub.Broadcast(Event{Type: "added", Kind: "deployments", Row: workloadRow("team-a", "dep")})
 	hub.Broadcast(Event{Type: "added", Kind: "nodes", Row: nodeRowFor("node-1")})
 	hub.Broadcast(podEvent("team-a", "visible-pod"))
 
-	got := readEvents(t, scoped, 1, 3*time.Second)
+	got := readEvents(t, scoped, 1, 10*time.Second)
 	if len(got) != 1 || got[0].Kind != "pods" {
 		t.Fatalf("the scoped user received %+v, want exactly the team-a pod", got)
 	}
@@ -197,13 +204,19 @@ func TestStreamIsScopedToWhatTheCallerMayList(t *testing.T) {
 		t.Errorf("wrong event: %s", row)
 	}
 
-	all := readEvents(t, admin, 4, 3*time.Second)
+	all := readEvents(t, admin, 4, 10*time.Second)
 	if len(all) != 4 {
 		t.Errorf("the admin should receive all 4 events, got %d", len(all))
 	}
 	if asked.Load() == 0 {
 		t.Error("the cluster was never asked")
 	}
+}
+
+func subscribers(h *Hub) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.clients)
 }
 
 func workloadRow(ns, name string) rows.WorkloadRow {

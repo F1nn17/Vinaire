@@ -492,6 +492,11 @@ func TestASilentClusterDoesNotKeepATerminalSlot(t *testing.T) {
 				}
 			}
 			tc.end(c, mgr)
+			if tc.shut != nil { // the guard ended it: the person is told why, not what the cancelled question said
+				if got := strings.Join(readAll(t, c), "\n"); got != "[session closed: "+ReasonSessionEnded+"]" {
+					t.Errorf("the person is told %q", got)
+				}
+			}
 			waitNoTerminals(t)
 			refused, closed := counts.get()
 			if !slices.Equal(refused, tc.refused) || !slices.Equal(closed, tc.shut) {
