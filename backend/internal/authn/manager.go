@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -495,6 +496,10 @@ func (m *Manager) handleTokenLogin(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, map[string]string{"status": "ok"})
 }
 
+// StatusUnconfirmed is the "status" of an answer to a sign-out or a revocation that was made but that no replica of the
+// session store confirmed: it is ended, and could come back after a failover.
+const StatusUnconfirmed = "unconfirmed"
+
 // HandleLogout handles POST /api/v1/auth/logout for every mode except
 // ModeDisabled (which has no session to log out of).
 func (m *Manager) HandleLogout(w http.ResponseWriter, r *http.Request) {
@@ -502,7 +507,13 @@ func (m *Manager) HandleLogout(w http.ResponseWriter, r *http.Request) {
 		if sd, ok := m.Sessions.(StrictDeleter); ok {
 			// shared sessions: "signed out" is said only once no replica can honour the cookie any more; the browser keeps
 			// the cookie meanwhile so the person can press Sign out again
-			if err := sd.DeleteStrict(cookie.Value); err != nil {
+			if err := sd.DeleteStrict(cookie.Value); errors.Is(err, ErrNotReplicated) {
+				// ended, so the cookie goes too; but the person is not told "done" (owner decision of 2026-12-25)
+				slog.Warn("sign-out: the session was ended, but no replica of the session store confirmed it")
+				m.clearSessionCookie(w)
+				respondJSON(w, map[string]string{"status": StatusUnconfirmed})
+				return
+			} else if err != nil {
 				respondError(w, http.StatusServiceUnavailable, "could not end the session on the server — you are still signed in; try again")
 				return
 			}

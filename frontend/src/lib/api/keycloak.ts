@@ -139,7 +139,8 @@ export function useSessions() {
   );
 }
 
-export function revokeSession(ref: string): Promise<void> {
+// status "unconfirmed": ended, but no replica of the session store confirmed it.
+export function revokeSession(ref: string): Promise<{ status: string }> {
   return apiFetch(`/api/v1/auth/sessions/${encodeURIComponent(ref)}`, {
     method: "DELETE",
   });

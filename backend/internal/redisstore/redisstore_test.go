@@ -161,6 +161,7 @@ func TestTwoReplicasShareOneRevoke(t *testing.T) {
 	mr := miniredis.RunT(t)
 	mk := func() *authn.SharedStore {
 		b := New(redis.NewClient(&redis.Options{Addr: mr.Addr()}), "t", 100)
+		b.c.AddHook(replication{}) // a Redis without replicas
 		t.Cleanup(func() { _ = b.Close() })
 		return authn.NewSharedStore(b, sealer(t))
 	}

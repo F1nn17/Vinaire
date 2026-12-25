@@ -72,6 +72,18 @@ type BudgetedKV interface {
 // ErrStoreUnavailable is returned when the shared store can't be written to.
 var ErrStoreUnavailable = errors.New("the shared session store is unavailable")
 
+// ErrNotReplicated is returned when a session was removed from the store but no replica of it confirmed the removal: the
+// session is ended now, and could come back if a replica that never got the removal is promoted. (Owner decision of
+// 2026-12-25.)
+var ErrNotReplicated = errors.New("the session was ended, but no replica of the session store confirmed it")
+
+// ReplicatedKV is implemented by a KV that may have replicas of its own (Redis). RemoveReplicated is Remove that also waits
+// for the replicas to confirm: an error means the key was not removed; confirmed is false when it was removed and the
+// replicas did not confirm it, true when they did or there are none.
+type ReplicatedKV interface {
+	RemoveReplicated(ctx context.Context, key string) (confirmed bool, err error)
+}
+
 // maxSharedSessions keeps the Secret well under Kubernetes' 1 MiB limit (an OIDC
 // ID token with its sealing overhead is a few KiB).
 const maxSharedSessions = 200
@@ -450,16 +462,38 @@ func (s *SharedStore) Delete(id string) {
 }
 
 // DeleteStrict ends a session for every replica and returns ErrStoreUnavailable if the Secret did not take the change;
-// the session then stays valid (and known here), so signing out can be tried again.
+// the session then stays valid (and known here), so signing out can be tried again. ErrNotReplicated: the session is ended,
+// but the store's replicas did not confirm it.
 func (s *SharedStore) DeleteStrict(id string) error {
-	key := storeKey(id)
-	if err := s.remove(key); err != nil {
+	err := s.end(storeKey(id))
+	if err != nil && !errors.Is(err, ErrNotReplicated) {
 		slog.Warn("shared session store: couldn't end a session at sign-out", "error", err)
 		return ErrStoreUnavailable
+	}
+	return err
+}
+
+// end removes a session somebody asked to end, waiting for the store's replicas where it has any, and forgets it here
+// unless it was not removed at all. ErrNotReplicated: removed, not confirmed.
+func (s *SharedStore) end(key string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), storeCallTimeout)
+	defer cancel()
+	confirmed := true
+	var err error
+	if r, ok := s.kv.(ReplicatedKV); ok {
+		confirmed, err = r.RemoveReplicated(ctx, key)
+	} else {
+		err = s.kv.Remove(ctx, key)
+	}
+	if err != nil {
+		return err
 	}
 	s.mu.Lock()
 	delete(s.snap, key)
 	s.mu.Unlock()
+	if !confirmed {
+		return ErrNotReplicated
+	}
 	return nil
 }
 
@@ -495,7 +529,7 @@ func (s *SharedStore) List() []SessionInfo {
 
 // Revoke ends the session for every replica. It reports success only once the deletion is saved in the shared Secret:
 // when the API refuses, the session stays (here too) and ErrStoreUnavailable is returned, so nobody is told a session
-// is gone while another replica can still honour it.
+// is gone while another replica can still honour it. (true, ErrNotReplicated): ended, not confirmed by a replica.
 func (s *SharedStore) Revoke(ref string) (bool, error) {
 	s.refresh(0)
 	s.mu.Lock()
@@ -510,13 +544,13 @@ func (s *SharedStore) Revoke(ref string) (bool, error) {
 	if key == "" {
 		return false, nil
 	}
-	if err := s.remove(key); err != nil {
+	if err := s.end(key); err != nil {
+		if errors.Is(err, ErrNotReplicated) {
+			return true, err
+		}
 		slog.Warn("shared session store: couldn't revoke a session", "error", err)
 		return false, ErrStoreUnavailable
 	}
-	s.mu.Lock()
-	delete(s.snap, key)
-	s.mu.Unlock()
 	return true, nil
 }
 
@@ -607,15 +641,16 @@ func (s *SharedStore) RevokeMatching(m LogoutMatch) (int, error) {
 	}
 	s.mu.Unlock()
 	n := 0
+	var unconfirmed error
 	for _, k := range keys {
-		if err := s.remove(k); err != nil {
-			slog.Warn("shared session store: couldn't end a session at back-channel logout", "error", err)
-			return n, ErrStoreUnavailable
+		if err := s.end(k); err != nil {
+			if !errors.Is(err, ErrNotReplicated) {
+				slog.Warn("shared session store: couldn't end a session at back-channel logout", "error", err)
+				return n, ErrStoreUnavailable
+			}
+			unconfirmed = err
 		}
-		s.mu.Lock()
-		delete(s.snap, k)
-		s.mu.Unlock()
 		n++
 	}
-	return n, nil
+	return n, unconfirmed
 }

@@ -434,7 +434,7 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
   generic YAML create and mounted read-only at `/opt/keycloak/themes/vinaire`, as the caller. `keycloak/theme/vinaire` is the source;
   `frontend/src/lib/keycloakThemeFiles.ts` is generated from it (`npm run gen:keycloak-theme`, `check:keycloak-theme` fails when stale).
 - Backups of an application installed from an image (Roadmap Phase 77b, owner's decision of 2026-10-21; `internal/backup`,
-  `internal/k8s/backup_actions.go`, `internal/api/backups.go`) — all as the caller, so the cluster's RBAC decides:
+  `internal/k8s/backup_actions.go`, `internal/api/backups/backups.go`) — all as the caller, so the cluster's RBAC decides:
   `POST /api/v1/instances/{namespace}/{name}/backups` creates a **dump** (a `Job`, or a `CronJob` with a `schedule`; one
   schedule per instance) or **VolumeSnapshots** of the instance's claims; `DELETE /api/v1/backups/{namespace}/{kind}/{name}`
   (`job`|`cronjob`|`snapshot`, body `{"confirmName": name}`) removes one backup object Vinaire made (label
@@ -452,7 +452,7 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
   schedule — never a credential) and `backup-delete`. The chart ships the rights as the separate, unbound `<fullname>-lifecycle-admin`
   role (jobs/cronjobs get/list/create/delete, PVC get/list/create, volumesnapshots get/list/create/delete, volumesnapshotclasses
   get/list).
-- Restore (Roadmap Phase 77c, `internal/backup/restore.go`, `internal/api/backups_restore.go`) — never over a running instance, as the
+- Restore (Roadmap Phase 77c, `internal/backup/restore.go`, `internal/api/backups/restore.go`) — never over a running instance, as the
   caller: `POST /api/v1/instances/{namespace}/{name}/restore` loads a dump (`source`, optional `file`; empty = the newest) **into the
   instance {name}**, which must be another image-installed instance — the body must repeat its name (`confirmName`) and the source may
   not be the target. It is a `Job` in the target's own image, mounting the claim `<source>-backups` **read-only** (refused unless

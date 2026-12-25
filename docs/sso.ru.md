@@ -48,6 +48,20 @@ Vinaire говорит на **OpenID Connect (OIDC)**. SAML и LDAP сам он 
    это claim, названный в `oidc.usernameClaim` (`OIDC_USERNAME_CLAIM`), иначе `preferred_username` (Keycloak), иначе `name` (Dex), иначе `email`.
    Задайте его, если ни одно из этих не то имя, которое вам нужно, например `upn` или claim с пространством имён вроде `https://example.com/name`.
    Значение очищается (без управляющих символов, не длиннее 128 символов), а то, что не похоже на имя claim, останавливает под при запуске.
+
+   **Свой удостоверяющий центр.** Если сертификат издателя подписан вашим CA, доверять ему должен и Vinaire — `--oidc-ca-file`
+   ниже настраивает только API-сервер. Положите CA в ConfigMap в пространстве имён Vinaire (`kubectl -n vinaire create configmap idp-ca
+   --from-file=ca.pem`) и добавьте в values:
+
+   ```yaml
+   extraVolumes:
+     - {name: idp-ca, configMap: {name: idp-ca}}
+   extraVolumeMounts:
+     - {name: idp-ca, mountPath: /etc/vinaire/idp-ca, readOnly: true}
+   extraEnv:
+     - {name: SSL_CERT_FILE, value: /etc/vinaire/idp-ca/ca.pem}
+   ```
+
 3. **Сделайте так, чтобы API-сервер Kubernetes доверял тому же issuer.** Vinaire отправляет в кластер ID-токен человека как его bearer-токен,
    значит кластер должен его принять. В кластере, которым вы управляете (kubeadm, k3s), это флаги API-сервера:
 

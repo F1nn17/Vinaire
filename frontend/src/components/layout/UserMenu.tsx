@@ -27,14 +27,15 @@ export function UserMenu() {
 
   async function handleSignOut() {
     setSignOutError(false);
+    let unconfirmed = false;
     try {
-      await logout();
+      ({ unconfirmed } = await logout());
     } catch {
       // the server could not end the session: say so instead of pretending, and let the person try again
       setSignOutError(true);
       return;
     }
-    reloadAtLogin();
+    reloadAtLogin(unconfirmed ? "unconfirmed" : undefined);
   }
 
   return (

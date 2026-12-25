@@ -156,6 +156,10 @@ func (m *Manager) BackchannelLogout(ctx context.Context, raw string) (LogoutMatc
 		return match, 0, ErrLogoutStore
 	}
 	n, err := rev.RevokeMatching(match)
+	if errors.Is(err, ErrNotReplicated) {
+		// ended: the token stays used, and the caller records that no replica confirmed it
+		return match, n, err
+	}
 	if err != nil {
 		// not ended (or not all): the provider will send the same token again, and it must be accepted then
 		m.logouts.forget(c.Jti)

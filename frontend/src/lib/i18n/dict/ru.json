@@ -1,4 +1,6 @@
 {
+  "You are signed out, but no replica of the session store confirmed it. If the store fails over, that session may work again until it expires: tell an administrator.": "Вы вышли, но ни одна реплика хранилища сеансов это не подтвердила. После переключения хранилища этот сеанс может снова заработать до истечения срока: сообщите администратору.",
+  "Revoked, but not confirmed by a replica of the session store. If the store fails over, that session may work again until it expires.": "Отозван, но не подтверждён репликой хранилища сеансов. После переключения хранилища этот сеанс может снова заработать до истечения срока.",
  " ({n} hidden — Bitnami moved its images to an archive: no security fixes)": " (скрыто: {n} — Bitnami перенёс образы в архив: исправлений безопасности нет)",
  " ({n} hidden — no longer maintained, may be unsafe)": " (скрыто: {n} — больше не поддерживаются, могут быть небезопасны)",
  " · {b} left": " · осталось {b}",

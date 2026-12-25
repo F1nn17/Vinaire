@@ -93,7 +93,7 @@ func (m *Manager) makeRoomFor(sess *Session) {
 	}
 	sort.Slice(mine, func(i, j int) bool { return mine[i].ExpiresAt.Before(mine[j].ExpiresAt) }) // oldest login first
 	for _, old := range mine[:len(mine)-limit+1] {
-		if _, err := lister.Revoke(old.Ref); err != nil {
+		if _, err := lister.Revoke(old.Ref); err != nil && !errors.Is(err, ErrNotReplicated) {
 			slog.Warn("couldn't end an old session of the same identity", "owner", owner, "error", err)
 			continue
 		}

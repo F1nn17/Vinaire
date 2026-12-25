@@ -43,13 +43,16 @@ export async function loginWithToken(token: string): Promise<void> {
   }
 }
 
-export async function logout(): Promise<void> {
+// unconfirmed: the session is ended, but no replica of the session store confirmed it.
+export async function logout(): Promise<{ unconfirmed: boolean }> {
   const res = await fetch(`${API_BASE}/api/v1/auth/logout`, {
     method: "POST",
     credentials: "include",
   });
   // shared sessions: the server says no until it has really ended the session (Roadmap Phase 109)
   if (!res.ok) throw new ApiError(res.status, "sign-out failed");
+  const body: { status?: string } = await res.json().catch(() => ({}));
+  return { unconfirmed: body.status === "unconfirmed" };
 }
 
 // The browser navigates here directly (not a fetch) — Keycloak's own login

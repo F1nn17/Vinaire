@@ -79,6 +79,7 @@ type fakeAPI struct {
 	canned  map[string]any // path -> JSON answered to a GET (tests that need real objects)
 	asked   []string       // "group/resource/verb" of every SelfSubjectAccessReview
 	deleted []string       // path of every DELETE
+	written []string       // "METHOD path" of every POST, PUT and PATCH that is not an access review
 	refuse  bool           // every call but an access review is answered 403, as RBAC would
 }
 
@@ -119,6 +120,18 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 			f.deleted = append(f.deleted, r.URL.Path)
 			_ = json.NewEncoder(w).Encode(map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Success"})
 			return
+		}
+		if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch {
+			f.written = append(f.written, r.Method+" "+r.URL.Path)
+			// what was canned for "METHOD path", else what was sent (the API answers a create with the object)
+			if v, ok := f.canned[r.Method+" "+r.URL.Path]; ok {
+				_ = json.NewEncoder(w).Encode(v)
+				return
+			}
+			if body, _ := io.ReadAll(r.Body); r.Method != http.MethodPatch && json.Valid(body) {
+				_, _ = w.Write(body)
+				return
+			}
 		}
 		if v, ok := f.canned[r.URL.Path]; ok && r.Method == http.MethodGet {
 			_ = json.NewEncoder(w).Encode(v)

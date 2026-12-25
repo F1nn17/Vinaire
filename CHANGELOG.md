@@ -19,8 +19,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now smaller or bolder than before.
 - Administrator guide: the commands for HTTPS, more replicas and a persistent audit log; with Helm 4, switching
   `audit.persistence.enabled` on in a running release needs `--server-side=false`.
+- docs/key-backup.md: the `vinaire-clusters` Secret exists only once something has been saved.
+- Signing in through your own OIDC provider with a private certificate authority: docs/sso.md now says in the steps themselves that
+  Vinaire has to trust the CA too, and how (`extraVolumes`, `SSL_CERT_FILE`); before, that was only said further down, under groups.
 
 ### Changed
+- **Ending a session and signing out wait for the Redis replicas** (owner's decision of 2026-12-25, Roadmap Phase 149). With
+  `sessions.store: redis` and a replica, the revoke is done when a replica has it too (`WAIT`, up to 2 s). When none confirms it the
+  answer is `{"status":"unconfirmed"}` instead of done, the Sessions list and the sign-in page say so in both languages, and the audit
+  record has `replica_confirmed=false`. The session is ended on the primary either way. A Redis user with ACLs needs `WAIT`, `INFO`
+  and `EVAL` allowed. Without a replica, or with the Secret store, nothing changes.
+- The backups and restore handlers are now the package `internal/api/backups`, the first step of splitting `internal/api`
+  (docs/adr/split-api-by-area.md). No behaviour change.
+- More tests: refusals, bad input and audit records of the handlers that change or reveal data; the edges of the checks in
+  `internal/stream` and `internal/provision` that mutation testing found unheld; the sign-in page, sign-out, the install questions
+  and the dashboard editor. The coverage and mutation minimums are raised to match.
 - **Search is faster on a large cluster.** Names of pods, deployments, statefulsets, daemonsets, jobs and nodes come from the
   copy the live updates keep, after an access review as you; the other kinds are listed as you, as before. One person can hold
   at most 4 of the 16 list slots. A search that isn't done in 2.5 s answers with what it has and names the kinds it didn't

@@ -311,3 +311,13 @@ time. Kept in case a change reintroduces server-side Node code on that machine.
   asynchronous replication can lose a revocation at a failover.
 - **The HA profile does not switch `sessions.staleLimit` off**: `examples/values-ha.yaml` sets 5 minutes (fail closed after a long outage); remove it to
   prefer availability. The owner decided on 2026-12-24 to keep 5 minutes: [ADR](./adr/session-stale-limit.md).
+
+## Revoking waits for the store's replicas (owner's decision of 2026-12-25, Roadmap Phase 149)
+
+- **After a revocation or a sign-out Vinaire waits with Redis `WAIT` for the replicas, when there are any, and says "ended, but
+  not confirmed by a replica" instead of "done" when they do not all answer.** Why: a failover loses what the replica never got,
+  and an administrator who reads "done" does not look again. The session is ended either way (refusing the removal would keep a
+  session somebody wants gone). Without replicas nothing changes.
+- All connected replicas are waited for, not one: which of them Sentinel promotes is not Vinaire's to know.
+- A back-channel logout answers `200` when unconfirmed: the specification has no other word, and a `503` would be retried
+  against a session that is already gone. The audit record says it.

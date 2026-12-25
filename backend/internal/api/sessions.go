@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"sort"
 	"time"
@@ -69,6 +70,11 @@ func (h *Handler) RevokeSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	found, err := lister.Revoke(ref)
+	if errors.Is(err, authn.ErrNotReplicated) {
+		h.auditLog(r, "session-revoke", "", ref, "owner", owner, "username", who, "replica_confirmed", false)
+		respondJSON(w, map[string]string{"status": authn.StatusUnconfirmed})
+		return
+	}
 	if err != nil {
 		respondError(w, http.StatusServiceUnavailable, "the session could not be ended — the shared session store did not accept the change; it is still valid, try again")
 		return
