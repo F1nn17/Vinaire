@@ -189,24 +189,49 @@ describe("a project's members", () => {
     );
   });
 
-  // no confirmation today (docs/ui-actions.md says so): the test pins "one person, only on click"
-  it("lose access only on Remove access", async () => {
+  it("lose access only after Remove access is confirmed", async () => {
     render(<ProjectDetailPage />);
+    await click(button("Remove access"));
+    expect(removeMemberGrants).not.toHaveBeenCalled();
+    await click(button("Cancel"));
     expect(removeMemberGrants).not.toHaveBeenCalled();
     await click(button("Remove access"));
+    await click(lastButton("Remove access"));
     expect(removeMemberGrants).toHaveBeenCalledOnce();
+  });
+
+  it("keep a failed removal in the dialog", async () => {
+    vi.mocked(removeMemberGrants).mockResolvedValueOnce([
+      { what: "edit in a", ok: false, error: "forbidden" },
+    ]);
+    render(<ProjectDetailPage />);
+    await click(button("Remove access"));
+    await click(lastButton("Remove access"));
+    expect(screen.getByRole("dialog").textContent).toContain("forbidden");
   });
 });
 
 describe("groups become roles", () => {
-  it("are saved only on Save rules, as shown", async () => {
+  it("are saved only after Save rules is confirmed, as shown", async () => {
     render(<GroupRoles />);
     fill("Role", "viewer");
+    await click(button("Save rules"));
+    expect(saveGroupRoles).not.toHaveBeenCalled();
+    await click(button("Cancel"));
     expect(saveGroupRoles).not.toHaveBeenCalled();
     await click(button("Save rules"));
+    await click(lastButton("Save rules"));
     expect(saveGroupRoles).toHaveBeenCalledExactlyOnceWith([
       { group: "ops", role: "viewer" },
     ]);
     expect(await screen.findByText(/Saved/)).toBeTruthy();
+  });
+
+  it("keep a failed save in the dialog", async () => {
+    vi.mocked(saveGroupRoles).mockRejectedValue(new Error("refused"));
+    render(<GroupRoles />);
+    await click(button("Save rules"));
+    await click(lastButton("Save rules"));
+    expect(screen.getByRole("dialog").textContent).toContain("refused");
   });
 });

@@ -119,17 +119,16 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 
+	// every kind is waited for, also after a refusal: an answered request leaves no question of its own behind for
+	// the next one to join
 	var skipped []string
+	var refused error
 	for i, k := range searchKinds {
 		res := <-found[i]
-		if r.Context().Err() != nil {
-			return
-		}
 		if res.refuse {
-			respondK8sError(w, res.err)
-			return
+			refused = res.err
 		}
-		if len(results) >= searchResultLimit {
+		if refused != nil || len(results) >= searchResultLimit {
 			continue
 		}
 		if res.err != nil {
@@ -147,6 +146,13 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if r.Context().Err() != nil {
+		return
+	}
+	if refused != nil {
+		respondK8sError(w, refused)
+		return
+	}
 	if len(skipped) > 0 {
 		w.Header().Set(searchSkippedHeader, strings.Join(skipped, ","))
 	}

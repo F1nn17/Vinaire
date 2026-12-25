@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ClustersPage from "@/app/(shell)/clusters/page";
 import { KeycloakSetup } from "@/app/(shell)/settings/KeycloakSetup";
@@ -85,6 +85,9 @@ vi.mock("@/lib/api/clusters", () => ({
   rotateClusterCredentials: vi.fn(),
   setClusterType: vi.fn(),
 }));
+const backupList = vi.hoisted(() => ({
+  items: [] as Record<string, unknown>[],
+}));
 vi.mock("@/lib/api/backups", () => ({
   createBackup: vi.fn(),
   deleteBackup: vi.fn(),
@@ -94,11 +97,7 @@ vi.mock("@/lib/api/backups", () => ({
     data: { snapshots: { available: true, classes: [] }, s3Targets: [] },
   }),
   useBackups: () => ({
-    data: {
-      backups: [
-        { kind: "snapshot", name: "snap1", state: "ready", claim: "data" },
-      ],
-    },
+    data: { backups: backupList.items },
     mutate: vi.fn(),
   }),
 }));
@@ -107,7 +106,15 @@ vi.mock("@/lib/api/imageTags", () => ({
   getImageTags: vi.fn(async () => ({ tags: [] })),
 }));
 
+const snapshot = {
+  kind: "snapshot",
+  name: "snap1",
+  state: "ready",
+  claim: "data",
+};
+
 beforeEach(() => {
+  backupList.items = [snapshot];
   for (const f of [
     createBackup,
     deleteBackup,
@@ -211,14 +218,32 @@ describe("Keycloak sign-in", () => {
     expect(disableKeycloak).toHaveBeenCalledOnce();
   });
 
-  // a checkbox, no confirmation (docs/ui-actions.md); the server refuses it while OIDC is off
-  it("changes token sign-in only when the box is clicked", async () => {
+  // the server refuses it while OIDC is off
+  it("changes token sign-in only after it is confirmed", async () => {
     render(<KeycloakSetup />);
+    const box = () =>
+      screen.getByLabelText(
+        "Also allow signing in with a pasted token",
+      ) as HTMLInputElement;
+    await click(box());
     expect(setKeycloakTokenLogin).not.toHaveBeenCalled();
+    await click(button("Cancel"));
+    expect(setKeycloakTokenLogin).not.toHaveBeenCalled();
+    expect(box().checked).toBe(true);
+
+    await click(box());
+    await click(button("Forbid token sign-in"));
+    expect(setKeycloakTokenLogin).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it("keeps a failed token sign-in change in the dialog", async () => {
+    vi.mocked(setKeycloakTokenLogin).mockRejectedValue(new Error("refused"));
+    render(<KeycloakSetup />);
     await click(
       screen.getByLabelText("Also allow signing in with a pasted token"),
     );
-    expect(setKeycloakTokenLogin).toHaveBeenCalledExactlyOnceWith(false);
+    await click(button("Forbid token sign-in"));
+    expect(screen.getByRole("dialog").textContent).toContain("refused");
   });
 });
 
@@ -262,16 +287,71 @@ describe("backups of an instance", () => {
     });
   });
 
-  // no confirmation: only the Job, schedule or snapshot object goes (docs/ui-actions.md)
-  it("delete one only on its button", async () => {
+  it("delete nothing on the Delete button alone", async () => {
     open();
-    expect(deleteBackup).not.toHaveBeenCalled();
     await click(button("Delete"));
+    expect(deleteBackup).not.toHaveBeenCalled();
+    await click(button("Cancel"));
+    expect(deleteBackup).not.toHaveBeenCalled();
+  });
+
+  it("delete a snapshot only after its name is typed", async () => {
+    open();
+    await click(button("Delete"));
+    expect(screen.getByRole("dialog", { name: /snapshot/i })).toBeTruthy();
+    expect(lastButton("Delete snapshot").disabled).toBe(true);
+    const type = (value: string) =>
+      fireEvent.change(
+        within(screen.getAllByRole("dialog").at(-1)!).getByLabelText(
+          /to confirm/i,
+        ),
+        { target: { value } },
+      );
+    type("snap");
+    await click(lastButton("Delete snapshot"));
+    expect(deleteBackup).not.toHaveBeenCalled();
+    type("snap1");
+    await click(lastButton("Delete snapshot"));
     expect(deleteBackup).toHaveBeenCalledExactlyOnceWith(
       "app",
       "snapshot",
       "snap1",
     );
+  });
+
+  it.each([
+    ["cronjob", undefined, "Delete schedule", /no longer be created/],
+    ["job", undefined, "Delete Job", /already written stays/],
+    ["job", "restore", "Delete Job", /partly restored/],
+  ])(
+    "delete a %s (%s) only after it is confirmed",
+    async (kind, role, confirm, says) => {
+      backupList.items = [{ kind, role, name: "b1", state: "ok" }];
+      open();
+      await click(button("Delete"));
+      expect(deleteBackup).not.toHaveBeenCalled();
+      expect(screen.getAllByRole("dialog").at(-1)!.textContent).toMatch(says);
+      await click(button(confirm));
+      expect(deleteBackup).toHaveBeenCalledExactlyOnceWith("app", kind, "b1");
+    },
+  );
+
+  it("hold the button while deleting and keep an error in the dialog", async () => {
+    backupList.items = [{ kind: "job", name: "b1", state: "ok" }];
+    let fail!: (e: Error) => void;
+    vi.mocked(deleteBackup).mockReturnValue(
+      new Promise<void>((_, reject) => (fail = reject)),
+    );
+    open();
+    await click(button("Delete"));
+    await click(button("Delete Job"));
+    expect(button("Working…").disabled).toBe(true);
+    expect(button("Cancel").disabled).toBe(true);
+    await act(async () => fail(new Error("forbidden")));
+    expect(screen.getAllByRole("dialog").at(-1)!.textContent).toContain(
+      "forbidden",
+    );
+    expect(button("Delete Job").disabled).toBe(false);
   });
 });
 
