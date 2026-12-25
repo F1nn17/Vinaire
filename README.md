@@ -495,6 +495,36 @@ defaults, and never replaces one you set. Upgrading to **1.3.0** with it failed 
 `nil pointer evaluating interface {}.create` — for that one step use `--reset-then-reuse-values` (or pass your values file
 with `-f`). Releases are checked by CI by upgrading earlier ones with `--reuse-values`.
 
+#### Before upgrading from 1.9.0
+
+For the next release; what it brings is listed under `[Unreleased]` in the [changelog](./CHANGELOG.md). Check these four before you upgrade.
+
+1. **A Redis user with ACLs needs more rights** (`sessions.store: redis`). New since 1.9.0: `DEL`, `PTTL`, `PEXPIRE`, `WAIT` and `INFO`.
+   Vinaire still starts without them, but it can't count failed logins together for all replicas, and ending a session or signing
+   out is reported as not confirmed by a replica. Run this **before** the upgrade, in `redis-cli` as an administrator of the Redis
+   (the line replaces the user's rules and passwords, so put your password instead of `CHANGE-ME`):
+
+   ```
+   ACL SETUSER vinaire reset on >CHANGE-ME ~vinaire:sessions* resetchannels +ping +exists +get +set +del +incr +incrby +pttl +pexpire +hget +hgetall +hset +hdel +multi +exec +watch +unwatch +eval +evalsha +wait +info +client|setinfo
+   ```
+
+   `vinaire` is the user in `sessions.redis.username`, and `vinaire:sessions*` covers the keys of the default
+   `sessions.redis.keyPrefix` (`vinaire`): change both to yours. With `sessions.redis.db` other than 0 add `+select`.
+   `+client|setinfo` only lets the client library report its name; without it Vinaire works and Redis logs a denial. If your
+   Redis keeps users in a file, save it (`ACL SAVE`, or edit the file). A Sentinel's own users are not covered by this line.
+2. **The default memory limit is now 1Gi** (was 512Mi), and `--reuse-values` keeps the old 512Mi. To take the new one add
+   `--set resources.limits.memory=1Gi` (or set it in your values file). Clusters near 5000 pods need more, see
+   [docs/performance.md](./docs/performance.md).
+3. **Helm 4 and `audit.persistence`:** switching `audit.persistence.enabled` on in a running release can fail with
+   `spec.strategy.rollingUpdate: Forbidden`. Run the same command with `--server-side=false` (one replica only):
+
+   ```bash
+   helm upgrade vinaire oci://ghcr.io/f1nn17/charts/vinaire --namespace vinaire --reset-then-reuse-values \
+     --set replicaCount=1 --set audit.persistence.enabled=true --server-side=false
+   ```
+4. **Buttons and fields look different.** Their colour, size and weight now follow their style: a **Delete** button is red,
+   some text is smaller or bolder, and buttons that were never drawn in some tables (for example **Remove** on Clusters) appear.
+
 **Upgrading to 1.7.0 — one thing to check if you run more than one replica** (full list in the [changelog](./CHANGELOG.md)). (1) With `replicaCount > 1` and `configMaxStaleness` unset, the limit is now `auto` (2 minutes, or four `configSyncInterval`s): a replica that cannot read or apply the saved settings for that long leaves the Service (`/readyz` 503) and refuses new sign-ins until it can; set `configMaxStaleness: "0"` to keep the old behaviour. With one replica nothing changes. (2) With the limit on, a cluster whose saved credentials were replaced elsewhere and could not be applied on a replica is dropped on that replica after the limit (that cluster only). (3) Audit records now carry `subject` and `kubernetesUser` next to the name; the audit page filters by it. (4) New, optional: `oidc.usernameClaim` and `oidc.offlineAccess` for a company's own OIDC provider (the name falls back to `name`, then `email`, when there is no `preferred_username`) — see [docs/sso.md](./docs/sso.md).
 
 **Upgrading to 1.9.0 — nothing you have to do; two things to know** (full list in the [changelog](./CHANGELOG.md)). (1) Group rights (`groupRoles.enabled`, off by default) now come with a `ValidatingAdmissionPolicy` on Kubernetes 1.30+ (`groupRoles.admissionPolicy: auto`); on an older cluster, or in a render without a cluster (`helm template`), it is skipped and Settings → Security warns — see [docs/air-gapped.md](docs/air-gapped.md#rendering-the-chart-offline). (2) With `SESSION_STORE=redis` the first start adds three small counter keys next to the sessions hash and rebuilds them by itself; nothing to do.

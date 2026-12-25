@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- The action buttons in tables whose last column has no header were never drawn: **Remove** and **Replace token** on Clusters,
+  **Sync now** of an Argo CD application, and the actions of Instances and Helm releases.
 - A back-channel logout that ends several sessions removes them all first and waits for the Redis replicas once (audit VNR-27).
   Before, it waited session by session: with a hung replica ten sessions took 20 s and the last stayed usable until then. A sign-in
   at the session limit no longer waits for a replica while it ends the oldest session.
@@ -16,8 +18,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deleting a backup asks first** (audit VNR-26): a volume snapshot needs its name typed (its data cannot be brought back), a
   schedule or a Job a confirmation that says what stays. Before, **Delete** acted at once. A project's **Remove access**,
   **Save rules** for group roles and allowing or forbidding token sign-in also ask first; an error stays in the dialog.
-- The action buttons in tables whose last column has no header were never drawn: **Remove** and **Replace token** on Clusters,
-  **Sync now** of an Argo CD application, and the actions of Instances and Helm releases.
 - Buttons and input fields take their size and weight from their style again (`font: inherit` overrode them): some text is
   now smaller or bolder than before.
 - Administrator guide: the commands for HTTPS, more replicas and a persistent audit log; with Helm 4, switching
@@ -25,6 +25,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - docs/key-backup.md: the `vinaire-clusters` Secret exists only once something has been saved.
 - Signing in through your own OIDC provider with a private certificate authority: docs/sso.md now says in the steps themselves that
   Vinaire has to trust the CA too, and how (`extraVolumes`, `SSL_CERT_FILE`); before, that was only said further down, under groups.
+- **Live updates no longer lose events silently** (Roadmap Phase 144): under a large cluster's churn a busy connection's 32-event
+  buffer overflowed and rows stayed stale until the page was reloaded. The buffer is 1024, and when something still cannot be
+  delivered (or an access check goes unanswered) the page is told to fetch its list again, at most once in 10 s.
+- **Less CPU for pod lists** (Roadmap Phase 144): ordering them built two strings per comparison.
+- A node terminal waiting for a cluster that accepts and never answers no longer keeps its slot: leaving or a revoked session
+  ends the wait, and the node list has 15 s (Roadmap Phase 142, audit VNR-25).
+- An ordinary read of the API now gives up after 60 s instead of waiting for such a cluster for ever. Live streams and
+  writes are not cut.
+- **Simultaneous sign-ins with shared sessions** (`sessions.store: secret` or `redis` in a cluster): most of 200 logins
+  arriving together got `503`. The client Vinaire writes its own Secrets with was held to 5 requests a second, and logins
+  refused each other; it now has the same limits as the rest (`KUBE_CLIENT_QPS`), and a replica writes one session at a time,
+  retrying with growing random pauses when another replica was first.
+- **Live updates with many pods**: the 10-minute informer resync no longer replays every unchanged object to every browser, which
+  filled their buffers and could drop real changes.
+- A wrong SSH password in the node terminal (and node setup) could be audited as `other` instead of `auth` (OpenSSH
+  refusing the keyboard-interactive attempt); found by the new end-to-end test.
+- **Colours and text on buttons and links** (Roadmap Phase 138): a global `color: inherit` overrode every colour class on them,
+  so a red **Delete** looked like ordinary text and the active theme and language switches had dark text in the light theme.
+- **Node terminal** (Roadmap Phase 138): the password or key no longer stays in the page's state after it has been sent.
+- **Accessibility** (Roadmap Phase 138): contrast of hints and of PASS badges, table headers, scrollable blocks, the theme switch's name.
+- **Node terminal** (audit № 10, VNR-21/22): a revoked or expired session now closes SSH at once even if the browser has stopped
+  reading; a node that accepts the connection and says nothing no longer holds a slot for ever, and leaving while it connects frees
+  the slot. Every WebSocket write has a deadline. A failed login is audited with a reason (`auth`, `host-key`, `unreachable`,
+  `timeout`, `other`).
+- **Measuring a volume claim** (VNR-23): `du` now runs under `timeout 90`, so a measurement that takes too long is stopped in the
+  pod (in an image without `timeout` it may run on, and Vinaire says so). After one that took too long the claim is held back for
+  10 minutes; one measurement per claim at a time; absurdly large figures no longer overflow.
+- **Ctrl+V pastes in the pod terminal** (Roadmap Phase 130): the terminal sent `^V` to the shell and cancelled the key, so nothing was pasted. Ctrl+V, Ctrl+Shift+V and Cmd+V now go to the browser, with any keyboard layout.
 
 ### Changed
 - **Ending a session and signing out wait for the Redis replicas** (owner's decision of 2026-12-25, Roadmap Phase 149). With
@@ -45,6 +73,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ending another person's session asks first. Dialogs keep the focus inside, close on Escape and give the focus back;
   **Ctrl+M** leaves a terminal by keyboard (Roadmap Phase 145).
 - `AGENTS.md` keeps the rules and links; long lists and examples are in `docs/agents/`.
+- **Pod lists come from the live-update cache** (Roadmap Phase 140, owner's decision): the Pods page, the pod counts on
+  Namespaces and Overview capacity no longer fetch every pod from the API server for each person. Vinaire first asks the
+  cluster whether you may list those pods; you see exactly what you saw before. A right taken away may show for up to 10 s.
+- **The chart's default memory limit is 1Gi** (was 512Mi, below the measured peak at 1000 pods). Requests are unchanged.
+  `helm upgrade --reuse-values` keeps your old value: set `resources.limits.memory` yourself. Clusters near 5000 pods need more.
+- **Faster under load** (Roadmap Phase 140): search asks for object names only and keeps them for 10 s per identity (a right taken
+  away may still show in search for that long); Overview capacity and the Nodes page make one call for all nodes instead of one per
+  node; live updates check a cluster-wide right once instead of once per namespace.
+- **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.
+- **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.
+- **Frontend quality** (Roadmap Phase 138): component tests for the actions that delete, restart, reveal or run something,
+  an accessibility check of the main screens, a bundle size budget and no lint warnings — all in CI. The three largest screens are
+  split into files; nothing about what they do changed.
+- **Overview** (Roadmap Phase 131): the Namespaces card has its own scroll bar, so a long list no longer stretches the page; Recent events takes the height of the right column.
+- **Usage bars move smoothly** (Roadmap Phase 132) instead of jumping when new figures arrive (off with the system's reduced-motion setting).
 
 ### Added
 - **Live-update counters** (Roadmap Phase 144): `vinaire_stream_events_total{stage}` and `vinaire_stream_clients` on the metrics
@@ -81,59 +124,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **SSH terminal on the nodes** (Roadmap Phase 135, `nodeTerminal.enabled`, off by default): Nodes → Node terminal. The login is typed each time and not stored; only the cluster's node addresses; needs the right to create nodes and HTTPS; opening and closing are audited. The shell has the SSH account's rights, not your cluster rights.
 - **Measure how full a volume claim is** (Roadmap Phase 133): on a claim's page, **Measure** runs `du` in a pod that mounts it, for storage the kubelet reports nothing about (local-path and the like). As you (needs `pods/exec`), audited, only on request.
 
-### Changed
-- **Pod lists come from the live-update cache** (Roadmap Phase 140, owner's decision): the Pods page, the pod counts on
-  Namespaces and Overview capacity no longer fetch every pod from the API server for each person. Vinaire first asks the
-  cluster whether you may list those pods; you see exactly what you saw before. A right taken away may show for up to 10 s.
-- **The chart's default memory limit is 1Gi** (was 512Mi, below the measured peak at 1000 pods). Requests are unchanged.
-  `helm upgrade --reuse-values` keeps your old value: set `resources.limits.memory` yourself. Clusters near 5000 pods need more.
-- **Faster under load** (Roadmap Phase 140): search asks for object names only and keeps them for 10 s per identity (a right taken
-  away may still show in search for that long); Overview capacity and the Nodes page make one call for all nodes instead of one per
-  node; live updates check a cluster-wide right once instead of once per namespace.
-- **Overview** (Roadmap Phase 134): the cluster usage history is right under the figures, so it is visible without scrolling.
-- **Scrollbars** (Roadmap Phase 134) are thin and appear when the pointer is over what scrolls; the sidebar's is hidden.
-- **Frontend quality** (Roadmap Phase 138): component tests for the actions that delete, restart, reveal or run something,
-  an accessibility check of the main screens, a bundle size budget and no lint warnings — all in CI. The three largest screens are
-  split into files; nothing about what they do changed.
-- **Overview** (Roadmap Phase 131): the Namespaces card has its own scroll bar, so a long list no longer stretches the page; Recent events takes the height of the right column.
-- **Usage bars move smoothly** (Roadmap Phase 132) instead of jumping when new figures arrive (off with the system's reduced-motion setting).
-
 ### Security
 - **Failed logins are counted by all replicas together** with `sessions.store: redis` (Roadmap Phase 139), so the limit no
   longer grows with the number of replicas. With the Secret store nothing changes. An ACL user of your Redis needs `INCR`,
   `PTTL`, `PEXPIRE`, `SET` and `DEL` on the key prefix. Every limit kept in memory, and what is shared, is listed in
   `docs/session-store.md`.
 - **`es-toolkit` 1.52.0 → 1.53.1** (GHSA-mc5p-3gj7-h877, high; a transitive dependency of the frontend).
-
-### Fixed
-- **Live updates no longer lose events silently** (Roadmap Phase 144): under a large cluster's churn a busy connection's 32-event
-  buffer overflowed and rows stayed stale until the page was reloaded. The buffer is 1024, and when something still cannot be
-  delivered (or an access check goes unanswered) the page is told to fetch its list again, at most once in 10 s.
-- **Less CPU for pod lists** (Roadmap Phase 144): ordering them built two strings per comparison.
-- A node terminal waiting for a cluster that accepts and never answers no longer keeps its slot: leaving or a revoked session
-  ends the wait, and the node list has 15 s (Roadmap Phase 142, audit VNR-25).
-- An ordinary read of the API now gives up after 60 s instead of waiting for such a cluster for ever. Live streams and
-  writes are not cut.
-- **Simultaneous sign-ins with shared sessions** (`sessions.store: secret` or `redis` in a cluster): most of 200 logins
-  arriving together got `503`. The client Vinaire writes its own Secrets with was held to 5 requests a second, and logins
-  refused each other; it now has the same limits as the rest (`KUBE_CLIENT_QPS`), and a replica writes one session at a time,
-  retrying with growing random pauses when another replica was first.
-- **Live updates with many pods**: the 10-minute informer resync no longer replays every unchanged object to every browser, which
-  filled their buffers and could drop real changes.
-- A wrong SSH password in the node terminal (and node setup) could be audited as `other` instead of `auth` (OpenSSH
-  refusing the keyboard-interactive attempt); found by the new end-to-end test.
-- **Colours and text on buttons and links** (Roadmap Phase 138): a global `color: inherit` overrode every colour class on them,
-  so a red **Delete** looked like ordinary text and the active theme and language switches had dark text in the light theme.
-- **Node terminal** (Roadmap Phase 138): the password or key no longer stays in the page's state after it has been sent.
-- **Accessibility** (Roadmap Phase 138): contrast of hints and of PASS badges, table headers, scrollable blocks, the theme switch's name.
-- **Node terminal** (audit № 10, VNR-21/22): a revoked or expired session now closes SSH at once even if the browser has stopped
-  reading; a node that accepts the connection and says nothing no longer holds a slot for ever, and leaving while it connects frees
-  the slot. Every WebSocket write has a deadline. A failed login is audited with a reason (`auth`, `host-key`, `unreachable`,
-  `timeout`, `other`).
-- **Measuring a volume claim** (VNR-23): `du` now runs under `timeout 90`, so a measurement that takes too long is stopped in the
-  pod (in an image without `timeout` it may run on, and Vinaire says so). After one that took too long the claim is held back for
-  10 minutes; one measurement per claim at a time; absurdly large figures no longer overflow.
-- **Ctrl+V pastes in the pod terminal** (Roadmap Phase 130): the terminal sent `^V` to the shell and cancelled the key, so nothing was pasted. Ctrl+V, Ctrl+Shift+V and Cmd+V now go to the browser, with any keyboard layout.
 
 ## [1.9.0] - 2026-12-17
 

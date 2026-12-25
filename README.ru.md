@@ -493,6 +493,37 @@ trustedProxies:
 `nil pointer evaluating interface {}.create` — для этого одного шага используйте `--reset-then-reuse-values` (или
 передайте файл значений через `-f`). CI проверяет релизы, обновляя прежние с `--reuse-values`.
 
+#### Перед обновлением с 1.9.0
+
+Для следующего релиза; что он приносит, перечислено в разделе `[Unreleased]` [журнала изменений](./CHANGELOG.md). Проверьте эти четыре вещи до обновления.
+
+1. **Пользователю Redis с ACL нужно больше прав** (`sessions.store: redis`). Новые по сравнению с 1.9.0: `DEL`, `PTTL`, `PEXPIRE`,
+   `WAIT` и `INFO`. Без них Vinaire запускается, но не может считать неудачные входы вместе для всех реплик, а завершение сеанса
+   и выход показываются как не подтверждённые репликой. Выполните это **до** обновления, в `redis-cli` под администратором Redis
+   (строка заменяет правила и пароли пользователя, поэтому вместо `CHANGE-ME` впишите свой пароль):
+
+   ```
+   ACL SETUSER vinaire reset on >CHANGE-ME ~vinaire:sessions* resetchannels +ping +exists +get +set +del +incr +incrby +pttl +pexpire +hget +hgetall +hset +hdel +multi +exec +watch +unwatch +eval +evalsha +wait +info +client|setinfo
+   ```
+
+   `vinaire` — пользователь из `sessions.redis.username`, а `vinaire:sessions*` покрывает ключи с `sessions.redis.keyPrefix` по
+   умолчанию (`vinaire`): замените оба на свои. Если `sessions.redis.db` не 0, добавьте `+select`. `+client|setinfo` только даёт
+   клиентской библиотеке назвать себя; без него Vinaire работает, а Redis записывает отказ в свой журнал. Если Redis хранит
+   пользователей в файле, сохраните их (`ACL SAVE` или правка файла). Пользователей самих Sentinel эта строка не касается.
+2. **Предел памяти по умолчанию теперь 1Gi** (был 512Mi), а `--reuse-values` оставляет прежние 512Mi. Чтобы взять новый,
+   добавьте `--set resources.limits.memory=1Gi` (или задайте в своём файле значений). Кластерам около 5000 pod нужно больше, см.
+   [docs/performance.ru.md](./docs/performance.ru.md).
+3. **Helm 4 и `audit.persistence`:** включение `audit.persistence.enabled` на работающем релизе может упасть с
+   `spec.strategy.rollingUpdate: Forbidden`. Выполните ту же команду с `--server-side=false` (только с одной репликой):
+
+   ```bash
+   helm upgrade vinaire oci://ghcr.io/f1nn17/charts/vinaire --namespace vinaire --reset-then-reuse-values \
+     --set replicaCount=1 --set audit.persistence.enabled=true --server-side=false
+   ```
+4. **Кнопки и поля выглядят иначе.** Их цвет, размер и начертание теперь берутся из их стиля: кнопка **Delete** красная, часть
+   текста стала мельче или жирнее, а кнопки, которые в некоторых таблицах вовсе не рисовались (например **Remove** на странице
+   Clusters), появились.
+
 **Обновление до 1.7.0 — одно, что стоит проверить при нескольких репликах** (полный список — в [журнале изменений](./CHANGELOG.md)). (1) При `replicaCount > 1` и незаданном `configMaxStaleness` предел теперь `auto` (2 минуты или четыре `configSyncInterval`): реплика, которая столько времени не может прочитать или применить сохранённые настройки, выходит из Service (`/readyz` 503) и не принимает новые входы, пока не сможет; `configMaxStaleness: "0"` возвращает прежнее поведение. С одной репликой ничего не меняется. (2) При включённом пределе кластер, чьи сохранённые учётные данные заменили в другом месте и не удалось применить на реплике, убирается с неё по истечении предела (только он). (3) Записи аудита теперь несут `subject` и `kubernetesUser` рядом с именем; страница аудита фильтрует по ним. (4) Новое, необязательное: `oidc.usernameClaim` и `oidc.offlineAccess` для собственного OIDC-провайдера компании (если нет `preferred_username`, имя берётся из `name`, затем из `email`) — см. [docs/sso.ru.md](./docs/sso.ru.md).
 
 **Обновление до 1.9.0 — делать ничего не обязательно; две вещи, о которых стоит знать** (полный список — в [журнале изменений](./CHANGELOG.md)). (1) Права по группам (`groupRoles.enabled`, по умолчанию выключено) теперь идут с `ValidatingAdmissionPolicy` на Kubernetes 1.30+ (`groupRoles.admissionPolicy: auto`); на более старом кластере или при рендере без кластера (`helm template`) она пропускается, и Настройки → Безопасность предупреждает — см. [docs/air-gapped.ru.md](docs/air-gapped.ru.md#офлайн-рендер-чарта). (2) При `SESSION_STORE=redis` первый запуск добавляет рядом с хешем сессий три маленьких ключа-счётчика и сам их перестраивает; делать ничего не нужно.

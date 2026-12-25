@@ -321,3 +321,9 @@ time. Kept in case a change reintroduces server-side Node code on that machine.
 - All connected replicas are waited for, not one: which of them Sentinel promotes is not Vinaire's to know.
 - A back-channel logout answers `200` when unconfirmed: the specification has no other word, and a `503` would be retried
   against a session that is already gone. The audit record says it.
+
+## The merge with a red CI and the Kubernetes libraries (owner, 2026-12-25)
+
+- PR #201 was merged with CI red, knowingly (the owner expected the update to work); `main` did not build until #205 put the
+  0.37 libraries back. The owner keeps the administrator's right to bypass the `protect-main` rules.
+- A weekly check for a Helm release that supports a newer client-go is deferred until the update is possible.
