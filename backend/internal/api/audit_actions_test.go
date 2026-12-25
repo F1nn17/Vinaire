@@ -437,16 +437,16 @@ func TestTheKeycloakThemeChangeIsOnRecordWithoutThePassword(t *testing.T) {
 	subject := hs.signIn(t)
 	hs.api.grant("viewer", allVinaireRights...)
 	docs := newFakeDocs(true)
-	raw, _ := json.Marshal(storedOIDC{KeycloakURL: kc.URL, Realm: "vinaire", Issuer: kc.URL + "/realms/vinaire", ClientID: "vinaire"})
-	_ = docs.SaveDoc(context.Background(), authDocName, raw)
+	raw, _ := json.Marshal(map[string]string{"keycloakUrl": kc.URL, "realm": "vinaire", "issuer": kc.URL + "/realms/vinaire", "clientId": "vinaire"})
+	_ = docs.SaveDoc(context.Background(), "auth-oidc", raw)
 	hs.h.AuthDocs, hs.h.OIDCAllowInsecure, hs.h.ProvisionAllowInsecure = docs, true, true
 	secrets := []string{"kc-admin-pass", "KC-ACCESS-TOKEN", "WRONG-ADMIN-PASS"}
 
-	if w := hs.act(hs.h.KeycloakLoginTheme, nil, `{"adminUser":"admin","adminPassword":"WRONG-ADMIN-PASS"}`); w.Code != http.StatusUnauthorized {
+	if w := hs.act(hs.h.SignIn().KeycloakLoginTheme, nil, `{"adminUser":"admin","adminPassword":"WRONG-ADMIN-PASS"}`); w.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong password: %d %s", w.Code, w.Body)
 	}
 	hs.recorded(t, subject, "keycloak-login-theme-failed", "", "vinaire", secrets...)
-	if w := hs.act(hs.h.KeycloakLoginTheme, nil, `{"adminUser":"admin","adminPassword":"kc-admin-pass"}`); w.Code != http.StatusOK {
+	if w := hs.act(hs.h.SignIn().KeycloakLoginTheme, nil, `{"adminUser":"admin","adminPassword":"kc-admin-pass"}`); w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	if e := hs.recorded(t, subject, "keycloak-login-theme", "", "vinaire", secrets...); e.Detail["result"] != "updated" {

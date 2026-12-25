@@ -118,20 +118,20 @@ func TestSignInSettingChangesAreOnRecord(t *testing.T) {
 	hs.api.grant("viewer", allVinaireRights...)
 
 	setup := map[string]any{"keycloakUrl": kc.URL, "adminUser": "admin", "adminPassword": "kc-admin-pass", "allowTokenLogin": true}
-	if w := hs.post(hs.h.KeycloakSetup, "POST", "viewer", setup); w.Code != http.StatusOK {
+	if w := hs.post(hs.h.SignIn().KeycloakSetup, "POST", "viewer", setup); w.Code != http.StatusOK {
 		t.Fatalf("setup: %d %s", w.Code, w.Body)
 	}
 	hs.assertRecorded(t, "keycloak-setup", "vinaire")
-	if w := hs.post(hs.h.KeycloakTokenLogin, "PUT", "viewer", map[string]bool{"allow": false}); w.Code != http.StatusOK {
+	if w := hs.post(hs.h.SignIn().KeycloakTokenLogin, "PUT", "viewer", map[string]bool{"allow": false}); w.Code != http.StatusOK {
 		t.Fatalf("token login: %d %s", w.Code, w.Body)
 	}
 	hs.assertRecorded(t, "keycloak-token-login", "vinaire")
 	rules := map[string]any{"rules": []oidcbroker.GroupRule{{Group: "/team/ops", Role: "reader", Namespaces: []string{"apps"}}}}
-	if w := hs.post(hs.h.GroupRolesPut, "PUT", "viewer", rules); w.Code != http.StatusOK {
+	if w := hs.post(hs.h.SignIn().GroupRolesPut, "PUT", "viewer", rules); w.Code != http.StatusOK {
 		t.Fatalf("group rules: %d %s", w.Code, w.Body)
 	}
 	hs.assertRecorded(t, "group-roles-update", "")
-	if w := hs.post(hs.h.KeycloakDisable, "DELETE", "viewer", nil); w.Code != http.StatusOK {
+	if w := hs.post(hs.h.SignIn().KeycloakDisable, "DELETE", "viewer", nil); w.Code != http.StatusOK {
 		t.Fatalf("disable: %d %s", w.Code, w.Body)
 	}
 	e := hs.assertRecorded(t, "keycloak-disable", "vinaire")

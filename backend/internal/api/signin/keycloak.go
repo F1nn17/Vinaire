@@ -1,4 +1,4 @@
-package api
+package signin
 
 import (
 	"context"
@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/keycloak"
 	"github.com/f1nn17/vinaire/backend/internal/netguard"
@@ -54,22 +54,14 @@ type storedOIDC struct {
 
 const keyedByIssuerSubject = "issuer+subject"
 
-// keycloakState is what the Keycloak endpoints share on the Handler.
-type keycloakState struct {
-	mu sync.Mutex
-	// pending: a stored configuration that couldn't be switched on yet (Keycloak was
-	// down at start); retried in the background.
-	pendingErr string
-}
-
 func (h *Handler) authDocsAvailable(w http.ResponseWriter) bool {
 	switch {
-	case h.Auth.Mode == authn.ModeDisabled:
-		respondError(w, http.StatusConflict, "sign-in is turned off for this deployment (AUTH_MODE=disabled), so there is nothing to put Keycloak in front of")
-	case h.Auth.Mode == authn.ModeOIDC:
-		respondError(w, http.StatusConflict, "this deployment already signs in through OIDC, configured by its operator (AUTH_MODE=oidc)")
-	case h.AuthDocs == nil:
-		respondError(w, http.StatusServiceUnavailable, "there is nowhere to keep the encrypted settings — run Vinaire in a cluster or set VINAIRE_DATA_DIR")
+	case h.cfg.Auth.Mode == authn.ModeDisabled:
+		respond.Error(w, http.StatusConflict, "sign-in is turned off for this deployment (AUTH_MODE=disabled), so there is nothing to put Keycloak in front of")
+	case h.cfg.Auth.Mode == authn.ModeOIDC:
+		respond.Error(w, http.StatusConflict, "this deployment already signs in through OIDC, configured by its operator (AUTH_MODE=oidc)")
+	case h.cfg.Docs == nil:
+		respond.Error(w, http.StatusServiceUnavailable, "there is nowhere to keep the encrypted settings — run Vinaire in a cluster or set VINAIRE_DATA_DIR")
 	default:
 		return true
 	}
@@ -77,14 +69,14 @@ func (h *Handler) authDocsAvailable(w http.ResponseWriter) bool {
 }
 
 func (h *Handler) oidcHTTPClient() *http.Client {
-	return netguard.Client(netguard.Options{AllowLoopback: h.OIDCAllowInsecure, AllowHTTPOnPrivate: h.OIDCAllowHTTPPrivate, Timeout: 30 * time.Second, EgressAllow: netguard.EgressAllowlist()})
+	return netguard.Client(netguard.Options{AllowLoopback: h.cfg.AllowInsecure, AllowHTTPOnPrivate: h.cfg.AllowHTTPPrivate, Timeout: 30 * time.Second, EgressAllow: netguard.EgressAllowlist()})
 }
 
 func (h *Handler) loadStoredOIDC(ctx context.Context) (*storedOIDC, error) {
-	if h.AuthDocs == nil {
+	if h.cfg.Docs == nil {
 		return nil, nil
 	}
-	raw, err := h.AuthDocs.LoadDoc(ctx, authDocName)
+	raw, err := h.cfg.Docs.LoadDoc(ctx, authDocName)
 	if err != nil || raw == nil {
 		return nil, err
 	}
@@ -108,7 +100,7 @@ func (h *Handler) publicOrigin(r *http.Request) string {
 		}
 	}
 	scheme := "http"
-	if h.TrustedProxies.IsHTTPS(r) {
+	if h.cfg.TrustedProxies.IsHTTPS(r) {
 		scheme = "https"
 	}
 	return scheme + "://" + r.Host
@@ -159,8 +151,8 @@ func clientOnPrivateNetwork(r *http.Request) bool {
 // private network (OIDC_ALLOW_HTTP_PRIVATE_NETWORK) the Keycloak administrator's password may also
 // arrive over plain http from a client on a private network.
 func (h *Handler) requireSecureTransportOrPrivate(w http.ResponseWriter, r *http.Request) bool {
-	if h.OIDCAllowHTTPPrivate && clientOnPrivateNetwork(r) {
+	if h.cfg.AllowHTTPPrivate && clientOnPrivateNetwork(r) {
 		return true
 	}
-	return h.requireSecureTransport(w, r)
+	return h.host.SecureTransport(w, r)
 }

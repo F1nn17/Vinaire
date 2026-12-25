@@ -226,14 +226,14 @@ func TestVinaireGateAllowsOnlyThoseWhoWereGranted(t *testing.T) {
 		"audit viewer":         hs.h.AuditLog,
 		"audit verify":         hs.h.AuditVerify,
 		"rotate credentials":   hs.h.RotateClusterCredentials,
-		"sessions list":        hs.h.Sessions,
-		"session revoke":       hs.h.RevokeSession,
-		"keycloak status":      hs.h.KeycloakStatus,
-		"keycloak setup":       hs.h.KeycloakSetup,
-		"keycloak theme check": hs.h.KeycloakThemeCheck,
-		"keycloak login theme": hs.h.KeycloakLoginTheme,
-		"keycloak token login": hs.h.KeycloakTokenLogin,
-		"keycloak disable":     hs.h.KeycloakDisable,
+		"sessions list":        hs.h.SignIn().Sessions,
+		"session revoke":       hs.h.SignIn().RevokeSession,
+		"keycloak status":      hs.h.SignIn().KeycloakStatus,
+		"keycloak setup":       hs.h.SignIn().KeycloakSetup,
+		"keycloak theme check": hs.h.SignIn().KeycloakThemeCheck,
+		"keycloak login theme": hs.h.SignIn().KeycloakLoginTheme,
+		"keycloak token login": hs.h.SignIn().KeycloakTokenLogin,
+		"keycloak disable":     hs.h.SignIn().KeycloakDisable,
 	}
 	for name, handler := range gated {
 		w := hs.call(handler, "POST", "viewer")

@@ -20,6 +20,9 @@ import (
 // Roadmap Phase 116: two replicas (two Handlers, each with its own Manager and cluster registry) over one saved
 // document / registry. What one changes, the other applies when it re-reads the store.
 
+// authDocName is where internal/api/signin keeps the sign-in settings.
+const authDocName = "auth-oidc"
+
 // replica builds one more Vinaire process over the shared stores.
 func replica(t *testing.T, docs clusters.DocStore, store clusters.Store) *harness {
 	t.Helper()
@@ -46,7 +49,7 @@ func TestTokenLoginAndKeycloakSwitchedOffOnOneReplicaAreOffOnTheOtherToo(t *test
 	docs := newFakeDocs(true)
 	a, b := replica(t, docs, nil), replica(t, docs, nil)
 	body := map[string]any{"keycloakUrl": kc.URL, "adminUser": "admin", "adminPassword": "kc-admin-pass", "allowTokenLogin": true}
-	if w := a.post(a.h.KeycloakSetup, "POST", "admin", body); w.Code != http.StatusOK {
+	if w := a.post(a.h.SignIn().KeycloakSetup, "POST", "admin", body); w.Code != http.StatusOK {
 		t.Fatalf("setup on a: %d %s", w.Code, w.Body)
 	}
 
@@ -63,7 +66,7 @@ func TestTokenLoginAndKeycloakSwitchedOffOnOneReplicaAreOffOnTheOtherToo(t *test
 	}
 
 	// pasting a token switched off on a: b must refuse a pasted token once it has re-read
-	if w := a.post(a.h.KeycloakTokenLogin, "PUT", "admin", map[string]bool{"allow": false}); w.Code != http.StatusOK {
+	if w := a.post(a.h.SignIn().KeycloakTokenLogin, "PUT", "admin", map[string]bool{"allow": false}); w.Code != http.StatusOK {
 		t.Fatalf("token-login off on a: %d %s", w.Code, w.Body)
 	}
 	if _, tk := a.mgr.SignInMethods(); tk {
@@ -86,7 +89,7 @@ func TestTokenLoginAndKeycloakSwitchedOffOnOneReplicaAreOffOnTheOtherToo(t *test
 	}
 
 	// Keycloak removed on a: b stops using it, and pasting a token is the way in again
-	if w := a.post(a.h.KeycloakDisable, "DELETE", "admin", nil); w.Code != http.StatusOK {
+	if w := a.post(a.h.SignIn().KeycloakDisable, "DELETE", "admin", nil); w.Code != http.StatusOK {
 		t.Fatalf("disable on a: %d %s", w.Code, w.Body)
 	}
 	if o, _ := b.mgr.SignInMethods(); !o {
@@ -120,7 +123,7 @@ func TestAnUnreadableSettingsStoreKeepsTheSignInRunning(t *testing.T) {
 	docs := &failingDocs{fakeDocs: newFakeDocs(true)}
 	a, b := replica(t, docs, nil), replica(t, docs, nil)
 	body := map[string]any{"keycloakUrl": kc.URL, "adminUser": "admin", "adminPassword": "kc-admin-pass", "allowTokenLogin": false}
-	if w := a.post(a.h.KeycloakSetup, "POST", "admin", body); w.Code != http.StatusOK {
+	if w := a.post(a.h.SignIn().KeycloakSetup, "POST", "admin", body); w.Code != http.StatusOK {
 		t.Fatalf("setup: %d %s", w.Code, w.Body)
 	}
 	b.h.ReconcileConfig(ctx)
@@ -248,7 +251,7 @@ func setUpKeycloakWithoutTokenLogin(t *testing.T, docs clusters.DocStore) (kc *h
 	kc = fakeKeycloakServer(t)
 	a = replica(t, docs, nil)
 	body := map[string]any{"keycloakUrl": kc.URL, "adminUser": "admin", "adminPassword": "kc-admin-pass", "allowTokenLogin": false}
-	if w := a.post(a.h.KeycloakSetup, "POST", "admin", body); w.Code != http.StatusOK {
+	if w := a.post(a.h.SignIn().KeycloakSetup, "POST", "admin", body); w.Code != http.StatusOK {
 		t.Fatalf("setup: %d %s", w.Code, w.Body)
 	}
 	return kc, a
@@ -296,7 +299,7 @@ func TestADisabledTokenLoginStaysOffAfterARestartWhileKeycloakIsDown(t *testing.
 	kc, _ := setUpKeycloakWithoutTokenLogin(t, docs)
 	kc.Close()
 	c := replica(t, docs, nil) // a fresh process: RestoreOIDC runs before the first reconcile pass
-	c.h.RestoreOIDC(context.Background())
+	c.h.SignIn().RestoreOIDC(context.Background())
 	if o, tk := c.mgr.SignInMethods(); o || tk {
 		t.Fatalf("after a restart: oidc=%v token=%v", o, tk)
 	}
@@ -354,7 +357,7 @@ func TestRemovingTheKeycloakSettingsLiftsThePolicyEvenWhileKeycloakIsDown(t *tes
 	if _, tk := b.mgr.SignInMethods(); tk {
 		t.Fatal("premise: token login is closed on b")
 	}
-	if w := a.post(a.h.KeycloakDisable, "DELETE", "admin", nil); w.Code != http.StatusOK {
+	if w := a.post(a.h.SignIn().KeycloakDisable, "DELETE", "admin", nil); w.Code != http.StatusOK {
 		t.Fatalf("disable: %d %s", w.Code, w.Body)
 	}
 	b.h.ReconcileConfig(ctx)
@@ -400,7 +403,7 @@ func TestAReplicaThatCannotReadTheSettingsGoesStaleRefusesNewSignInsAndRecovers(
 	a, b := replica(t, docs, nil), replica(t, docs, nil)
 	clk := withClock(b, time.Minute)
 	body := map[string]any{"keycloakUrl": kc.URL, "adminUser": "admin", "adminPassword": "kc-admin-pass", "allowTokenLogin": true}
-	if w := a.post(a.h.KeycloakSetup, "POST", "admin", body); w.Code != http.StatusOK {
+	if w := a.post(a.h.SignIn().KeycloakSetup, "POST", "admin", body); w.Code != http.StatusOK {
 		t.Fatalf("setup: %d %s", w.Code, w.Body)
 	}
 	b.h.ReconcileConfig(ctx)
@@ -408,7 +411,7 @@ func TestAReplicaThatCannotReadTheSettingsGoesStaleRefusesNewSignInsAndRecovers(
 		t.Fatal("stale right after a good pass")
 	}
 	// the policy changes on a while b cannot read
-	if w := a.post(a.h.KeycloakTokenLogin, "PUT", "admin", map[string]bool{"allow": false}); w.Code != http.StatusOK {
+	if w := a.post(a.h.SignIn().KeycloakTokenLogin, "PUT", "admin", map[string]bool{"allow": false}); w.Code != http.StatusOK {
 		t.Fatalf("token-login off on a: %d %s", w.Code, w.Body)
 	}
 	docs.fail = true

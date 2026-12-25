@@ -1,10 +1,10 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"k8s.io/client-go/kubernetes/fake"
 
@@ -28,16 +28,16 @@ const oneRule = `{"rules":[{"group":"/team/ops","role":"reader","namespaces":["a
 
 func TestGroupRulesNeedTheRightToReadAndToChangeThem(t *testing.T) {
 	hs := groupRolesHarness(t, newFakeDocs(true))
-	if w := hs.call(hs.h.GroupRolesGet, "GET", "viewer"); w.Code != http.StatusForbidden {
+	if w := hs.call(hs.h.SignIn().GroupRolesGet, "GET", "viewer"); w.Code != http.StatusForbidden {
 		t.Errorf("read without the right: %d", w.Code)
 	}
-	if w := hs.post(hs.h.GroupRolesPut, "PUT", "viewer", map[string]any{"rules": []any{}}); w.Code != http.StatusForbidden {
+	if w := hs.post(hs.h.SignIn().GroupRolesPut, "PUT", "viewer", map[string]any{"rules": []any{}}); w.Code != http.StatusForbidden {
 		t.Errorf("write without the right: %d", w.Code)
 	}
-	if w := hs.call(hs.h.GroupRolesGet, "GET", ""); w.Code != http.StatusUnauthorized {
+	if w := hs.call(hs.h.SignIn().GroupRolesGet, "GET", ""); w.Code != http.StatusUnauthorized {
 		t.Errorf("read without a session: %d", w.Code)
 	}
-	if rules, _ := hs.h.readGroupRules(t.Context()); len(rules) != 0 {
+	if rules := savedRules(hs); rules != "" {
 		t.Error("a refused caller changed the rules")
 	}
 }
@@ -45,14 +45,14 @@ func TestGroupRulesNeedTheRightToReadAndToChangeThem(t *testing.T) {
 func TestGroupRulesAreSavedSealedAndTheNextReadSeesThem(t *testing.T) {
 	docs := newFakeDocs(true)
 	hs := groupRolesHarness(t, docs)
-	w := hs.post(hs.h.GroupRolesPut, "PUT", "admin", map[string]any{"rules": []oidcbroker.GroupRule{{Group: "/team/ops", Role: "reader", Namespaces: []string{"dev", "apps"}}}})
+	w := hs.post(hs.h.SignIn().GroupRolesPut, "PUT", "admin", map[string]any{"rules": []oidcbroker.GroupRule{{Group: "/team/ops", Role: "reader", Namespaces: []string{"dev", "apps"}}}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("put: %d %s", w.Code, w.Body)
 	}
-	if string(docs.docs[groupRolesDocName]) == "" {
+	if string(docs.docs["group-roles"]) == "" {
 		t.Fatal("nothing was saved to the settings document")
 	}
-	src := hs.h.GroupRulesSource()
+	src := hs.h.SignIn().GroupRulesSource()
 	if src == nil {
 		t.Fatal("no source although the feature is available")
 	}
@@ -60,27 +60,9 @@ func TestGroupRulesAreSavedSealedAndTheNextReadSeesThem(t *testing.T) {
 	if err != nil || len(rules) != 1 || rules[0].Group != "team/ops" || rules[0].Namespaces[0] != "apps" {
 		t.Fatalf("rules read back: %+v %v", rules, err)
 	}
-	g := hs.call(hs.h.GroupRolesGet, "GET", "admin")
+	g := hs.call(hs.h.SignIn().GroupRolesGet, "GET", "admin")
 	if g.Code != http.StatusOK || !strings.Contains(g.Body.String(), `"available":true`) || !strings.Contains(g.Body.String(), "team/ops") {
 		t.Errorf("get: %d %s", g.Code, g.Body)
-	}
-}
-
-func TestAChangeMadeOnAnotherReplicaIsSeenWithinTheCacheTime(t *testing.T) {
-	docs := newFakeDocs(true)
-	a, b := groupRolesHarness(t, docs), groupRolesHarness(t, docs)
-	src := b.h.GroupRulesSource()
-	if r, _ := src(t.Context()); len(r) != 0 {
-		t.Fatal("rules before any save")
-	}
-	if w := a.post(a.h.GroupRolesPut, "PUT", "admin", map[string]any{"rules": []oidcbroker.GroupRule{{Group: "ops", Role: "viewer"}}}); w.Code != http.StatusOK {
-		t.Fatalf("%d %s", w.Code, w.Body)
-	}
-	b.h.groupRules.mu.Lock()
-	b.h.groupRules.at = time.Now().Add(-2 * groupRolesCacheTTL)
-	b.h.groupRules.mu.Unlock()
-	if r, _ := src(t.Context()); len(r) != 1 || r[0].Role != "viewer" {
-		t.Fatalf("the other replica read %+v", r)
 	}
 }
 
@@ -96,13 +78,13 @@ func TestGroupRulesRefuseWhatTheBrokerWouldNeverBind(t *testing.T) {
 		"not an object":     `[]`,
 		"control character": `{"rules":[{"group":"a\u0000b","role":"reader"}]}`,
 	} {
-		w := hs.post(hs.h.GroupRolesPut, "PUT", "admin", jsonRaw(body))
+		w := hs.post(hs.h.SignIn().GroupRolesPut, "PUT", "admin", jsonRaw(body))
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body)
 		}
 	}
-	if r, _ := hs.h.readGroupRules(t.Context()); len(r) != 0 {
-		t.Errorf("a refused body was saved: %+v", r)
+	if r := savedRules(hs); r != "" {
+		t.Errorf("a refused body was saved: %s", r)
 	}
 }
 
@@ -120,18 +102,21 @@ func TestGroupRulesSaysWhyItCannotWorkHere(t *testing.T) {
 	} {
 		hs := groupRolesHarness(t, newFakeDocs(true))
 		mod(hs.h)
-		if ok, why := hs.h.groupRolesAvailable(); ok || why == "" {
-			t.Errorf("%s: available=%v why=%q", name, ok, why)
-		}
-		if hs.h.GroupRulesSource() != nil {
+		if hs.h.SignIn().GroupRulesSource() != nil {
 			t.Errorf("%s: a rules source exists, so the broker would bind", name)
 		}
-		if w := hs.post(hs.h.GroupRolesPut, "PUT", "admin", jsonRaw(oneRule)); w.Code != http.StatusConflict {
+		if w := hs.post(hs.h.SignIn().GroupRolesPut, "PUT", "admin", jsonRaw(oneRule)); w.Code != http.StatusConflict {
 			t.Errorf("%s: put %d", name, w.Code)
 		}
-		g := hs.call(hs.h.GroupRolesGet, "GET", "admin")
-		if g.Code != http.StatusOK || !strings.Contains(g.Body.String(), `"available":false`) {
+		g := hs.call(hs.h.SignIn().GroupRolesGet, "GET", "admin")
+		if g.Code != http.StatusOK || !strings.Contains(g.Body.String(), `"available":false`) || strings.Contains(g.Body.String(), `"reason":""`) {
 			t.Errorf("%s: get %d %s", name, g.Code, g.Body)
 		}
 	}
+}
+
+// savedRules is the saved document of the rules, "" when nothing was saved.
+func savedRules(hs *harness) string {
+	raw, _ := hs.h.AuthDocs.LoadDoc(context.Background(), "group-roles")
+	return string(raw)
 }
