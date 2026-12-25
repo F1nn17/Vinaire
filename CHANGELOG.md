@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Deleting a backup asks first** (audit VNR-26): a volume snapshot needs its name typed (its data cannot be brought back), a
+  schedule or a Job a confirmation that says what stays. Before, **Delete** acted at once. A project's **Remove access**,
+  **Save rules** for group roles and allowing or forbidding token sign-in also ask first; an error stays in the dialog.
 - The action buttons in tables whose last column has no header were never drawn: **Remove** and **Replace token** on Clusters,
   **Sync now** of an Argo CD application, and the actions of Instances and Helm releases.
 - Buttons and input fields take their size and weight from their style again (`font: inherit` overrode them): some text is

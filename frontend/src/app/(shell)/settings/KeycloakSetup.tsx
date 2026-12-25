@@ -19,6 +19,7 @@ import { KeycloakLook } from "./KeycloakLook";
 import { GroupRoles } from "./GroupRoles";
 import { SessionsList } from "./SessionsList";
 import { KeycloakThemeInstall } from "./KeycloakThemeInstall";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { TypeToConfirmModal } from "@/components/ui/TypeToConfirmModal";
 
 const input =
@@ -38,14 +39,16 @@ export function KeycloakSetup() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  // the choice waiting for confirmation: forbidding can lock people, or the administrator, out
+  const [tokenAsk, setTokenAsk] = useState<boolean | null>(null);
+
   async function toggleToken(allow: boolean) {
     setBusy(true);
     setActionError(null);
     try {
-      // show the choice at once; the server's answer follows
-      if (status) await mutate({ ...status, tokenLogin: allow }, false);
       await setKeycloakTokenLogin(allow);
       await mutate();
+      setTokenAsk(null);
     } catch (err) {
       await mutate();
       setActionError(friendlyErrorMessage(err));
@@ -133,7 +136,10 @@ export function KeycloakSetup() {
                     type="checkbox"
                     checked={status.tokenLogin}
                     disabled={busy}
-                    onChange={(e) => void toggleToken(e.target.checked)}
+                    onChange={(e) => {
+                      setActionError(null);
+                      setTokenAsk(e.target.checked);
+                    }}
                   />
                   Also allow signing in with a pasted token
                 </label>
@@ -149,7 +155,7 @@ export function KeycloakSetup() {
                 </button>
               </div>
             )}
-            {actionError && (
+            {actionError && tokenAsk === null && !removing && (
               <div className="mt-2 text-xs text-err">{actionError}</div>
             )}
           </div>
@@ -183,6 +189,29 @@ export function KeycloakSetup() {
           )}
         </>
       )}
+
+      <ConfirmModal
+        open={tokenAsk !== null}
+        title={
+          tokenAsk
+            ? "Allow signing in with a pasted token?"
+            : "Forbid signing in with a pasted token?"
+        }
+        message={
+          tokenAsk
+            ? "Anyone who has a valid cluster token will be able to sign in to Vinaire with it, without Keycloak."
+            : "Only Keycloak sign-in will be left. If Keycloak is down, or your account there cannot sign in, you are locked out of Vinaire until the operator sets auth.breakGlassTokenLogin (AUTH_BREAK_GLASS_TOKEN_LOGIN)."
+        }
+        confirmLabel={tokenAsk ? "Allow token sign-in" : "Forbid token sign-in"}
+        danger={!tokenAsk}
+        busy={busy}
+        error={actionError}
+        onConfirm={() => void toggleToken(tokenAsk === true)}
+        onCancel={() => {
+          setActionError(null);
+          setTokenAsk(null);
+        }}
+      />
 
       {removing && (
         <TypeToConfirmModal
