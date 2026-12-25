@@ -10,6 +10,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/backup"
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
 )
@@ -28,16 +29,16 @@ func (h *Handler) instanceSource(w http.ResponseWriter, r *http.Request, cs *kub
 	list, err := cs.AppsV1().StatefulSets(namespace).List(r.Context(), metav1.ListOptions{
 		LabelSelector: "app.kubernetes.io/instance=" + name + ",app.kubernetes.io/managed-by=vinaire"})
 	if err != nil {
-		h.host.K8sError(w, err)
+		respond.K8sError(w, err)
 		return backup.Source{}, false
 	}
 	if len(list.Items) != 1 {
-		h.host.Error(w, http.StatusNotFound, "no instance installed from an image has this name here")
+		respond.Error(w, http.StatusNotFound, "no instance installed from an image has this name here")
 		return backup.Source{}, false
 	}
 	src, err := backup.SourceFrom(list.Items[0])
 	if err != nil {
-		h.host.Error(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 		return backup.Source{}, false
 	}
 	return src, true
@@ -54,16 +55,16 @@ func (h *Handler) Restore(w http.ResponseWriter, r *http.Request) {
 	}
 	namespace, name := chi.URLParam(r, "namespace"), chi.URLParam(r, "name")
 	if !h.host.ValidName(namespace) || !h.host.ValidName(name) {
-		h.host.Error(w, http.StatusBadRequest, "invalid namespace or name")
+		respond.Error(w, http.StatusBadRequest, "invalid namespace or name")
 		return
 	}
 	if h.host.ReservedNamespace(namespace) {
-		h.host.Error(w, http.StatusBadRequest, "namespace "+namespace+" is a system namespace")
+		respond.Error(w, http.StatusBadRequest, "namespace "+namespace+" is a system namespace")
 		return
 	}
 	var req restoreRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil || req.ConfirmName != name {
-		h.host.Error(w, http.StatusBadRequest, `request body must repeat the target instance's name in "confirmName"`)
+		respond.Error(w, http.StatusBadRequest, `request body must repeat the target instance's name in "confirmName"`)
 		return
 	}
 	into, ok := h.instanceSource(w, r, cs, namespace, name)
@@ -72,17 +73,17 @@ func (h *Handler) Restore(w http.ResponseWriter, r *http.Request) {
 	}
 	job, err := backup.RestoreJob(into, req.Source, req.File, time.Now())
 	if err != nil {
-		h.host.Error(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	// The claim the dump lives on must be one Vinaire made for that source.
 	pvc, err := cs.CoreV1().PersistentVolumeClaims(namespace).Get(r.Context(), backup.PVCName(req.Source), metav1.GetOptions{})
 	if err != nil {
-		h.host.K8sError(w, err)
+		respond.K8sError(w, err)
 		return
 	}
 	if pvc.Labels[backup.LabelManagedBy] != "vinaire" || pvc.Labels[backup.LabelBackupOf] != req.Source {
-		h.host.Error(w, http.StatusConflict, "that claim was not made by Vinaire as a backup claim of "+req.Source)
+		respond.Error(w, http.StatusConflict, "that claim was not made by Vinaire as a backup claim of "+req.Source)
 		return
 	}
 	if err := k8s.CreateBackupJob(r.Context(), cs, job); err != nil {
@@ -90,7 +91,7 @@ func (h *Handler) Restore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.host.Audit(r, "backup-restore", namespace, name, "source", req.Source, "file", req.File, "job", job.Name)
-	h.host.JSON(w, map[string]any{"status": "ok", "created": []string{job.Name}})
+	respond.JSON(w, map[string]any{"status": "ok", "created": []string{job.Name}})
 }
 
 type restoreSnapshotRequest struct {
@@ -113,26 +114,26 @@ func (h *Handler) RestoreSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	namespace, name := chi.URLParam(r, "namespace"), chi.URLParam(r, "name")
 	if !h.host.ValidName(namespace) || !h.host.ValidName(name) {
-		h.host.Error(w, http.StatusBadRequest, "invalid namespace or name")
+		respond.Error(w, http.StatusBadRequest, "invalid namespace or name")
 		return
 	}
 	if h.host.ReservedNamespace(namespace) {
-		h.host.Error(w, http.StatusBadRequest, "namespace "+namespace+" is a system namespace")
+		respond.Error(w, http.StatusBadRequest, "namespace "+namespace+" is a system namespace")
 		return
 	}
 	var req restoreSnapshotRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
-		h.host.Error(w, http.StatusBadRequest, "invalid request body")
+		respond.Error(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	snap, err := k8s.GetSnapshot(r.Context(), dyn, namespace, req.Snapshot)
 	if err != nil {
-		h.host.K8sError(w, err)
+		respond.K8sError(w, err)
 		return
 	}
 	l := snap.GetLabels()
 	if l[backup.LabelManagedBy] != "vinaire" || l[backup.LabelBackupOf] != name {
-		h.host.Error(w, http.StatusConflict, "that snapshot was not taken by Vinaire for "+name)
+		respond.Error(w, http.StatusConflict, "that snapshot was not taken by Vinaire for "+name)
 		return
 	}
 	size := req.Size
@@ -141,7 +142,7 @@ func (h *Handler) RestoreSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	pvc, err := backup.ClaimFromSnapshot(namespace, name, req.Claim, req.Snapshot, size)
 	if err != nil {
-		h.host.Error(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := k8s.CreateClaim(r.Context(), cs, pvc); err != nil {
@@ -149,5 +150,5 @@ func (h *Handler) RestoreSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.host.Audit(r, "backup-restore-snapshot", namespace, name, "snapshot", req.Snapshot, "claim", req.Claim)
-	h.host.JSON(w, map[string]any{"status": "ok", "created": []string{pvc.Name}})
+	respond.JSON(w, map[string]any{"status": "ok", "created": []string{pvc.Name}})
 }

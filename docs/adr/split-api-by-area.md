@@ -2,7 +2,7 @@
 
 [Русский](./split-api-by-area.ru.md)
 
-Status: accepted for the first area (backups); the others follow one at a time. 2026-12-25, Roadmap Phase 149.
+Status: accepted; two areas moved (backups, nodes), the others follow one at a time. 2026-12-25, Roadmap Phases 149 and 156.
 
 ## Context
 
@@ -31,14 +31,25 @@ An area becomes a package `internal/api/<area>` with its own `Handler`, which ho
 | Area | Files today | What its `Host` will also need | State |
 |---|---|---|---|
 | Backups and restore | `backups.go`, `backups_restore.go` | nothing more | moved (`internal/api/backups`) |
-| Nodes | `nodes.go`, `node_actions.go`, `provision*.go`, `node_terminal.go` | permission checks, the secure-transport rule, rate limiters | not moved |
+| Nodes | `nodes.go`, `node_actions.go`, `provision*.go`, `node_terminal.go` | the cluster as the caller, the secure-transport rule, rate limiters, the owner of a run | moved (`internal/api/nodes`) |
 | Helm | `catalog.go`, `instances.go`, `instance_upgrade.go`, `logging.go`'s plan | the caller's `rest.Config`, install jobs' owner | not moved |
 | Clusters | `clusters.go`, `clusters_ssh.go`, `configsync.go` | `requireVinaireRight`, the registry and its lock | not moved |
 | Sign-in | `keycloak*.go`, `sessions.go`, `grouproles.go`, `backchannel.go` | `requireVinaireRight`, the settings documents, the authentication manager | not moved |
 
-Before the second area, the response helpers (`respond.go`) move to a leaf package both can import, so a `Host` no longer
-carries `JSON`, `Error` and `K8sError`. It was not done with the first one, because `respond.go` was being changed on another
-branch.
+The response helpers are a leaf package, `internal/api/respond`, which an area calls itself, so a `Host` carries no
+`JSON`, `Error` or `K8sError`. `internal/api` keeps short names for them (`responses.go`).
+
+What moving the nodes showed:
+
+- **A `Host` doesn't hand out the registry entry**, which carries Vinaire's own clientsets: the nodes' `Host` answers with a
+  `Cluster` interface (the caller's clientset and metrics client, the type, the API address).
+- **The node terminal's REST half belongs to the area** (it lists Node addresses and asks for `create nodes`); the socket
+  stays in `internal/stream`. The gate the socket asks stays in `api` (`nodes_host.go`), because it names the entry a
+  stream is bound to.
+- **The secure-transport rule stays in `api`** (`transport.go`): clusters, GitOps and sign-in use it too.
+- **Adding a cluster over SSH** (`clusters_ssh.go`, the Clusters area) imports `nodes` for how a request names a machine
+  and for the `create nodes` check. When that area moves, those go to a package both import.
+- `NodeMetrics` (`resource_metrics.go`) stays with the other metrics handlers.
 
 ## Alternatives
 

@@ -16,7 +16,9 @@ Part of [AGENTS.md](../../AGENTS.md).
 │   │                       (Phase 10) — see the section above
 │   ├── internal/clusters/  per-kubeconfig-context client registry (Phase 11)
 │   ├── internal/api/       HTTP handlers: response shaping, status/color logic
-│   │   └── backups/        one area split off, over a narrow Host (docs/adr/split-api-by-area.md)
+│   │   ├── respond/        the REST answers: JSON, errors, client-go errors as statuses
+│   │   ├── backups/        an area split off, over a narrow Host (docs/adr/split-api-by-area.md)
+│   │   └── nodes/          another: node pages and actions, SSH add/reset, the node terminal's REST half
 │   ├── internal/safego/    recovery of panics: goroutines and the router's middleware
 │   └── internal/stream/    informers + WebSocket fan-out for live updates
 ├── keycloak/               Throwaway dev-only Keycloak (docker-compose) for

@@ -20,6 +20,7 @@ import (
 	gatewayclientset "sigs.k8s.io/gateway-api/pkg/client/clientset/versioned"
 
 	"github.com/f1nn17/vinaire/backend/internal/api"
+	"github.com/f1nn17/vinaire/backend/internal/api/nodes"
 	"github.com/f1nn17/vinaire/backend/internal/audit"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/backup"
@@ -369,7 +370,7 @@ func main() {
 	}
 	workloadsHandler.ProvisionAllowInsecure = os.Getenv("PROVISION_ALLOW_INSECURE") == "true"
 	workloadsHandler.NodeTerminalEnabled = os.Getenv("NODE_TERMINAL_ENABLED") == "true"
-	nodeTerminalCIDRs, err := api.ParseNodeTerminalCIDRs(os.Getenv("NODE_TERMINAL_ALLOWED_CIDRS"))
+	nodeTerminalCIDRs, err := nodes.ParseNodeTerminalCIDRs(os.Getenv("NODE_TERMINAL_ALLOWED_CIDRS"))
 	if err != nil {
 		slog.Error("invalid NODE_TERMINAL_ALLOWED_CIDRS", "error", err)
 		os.Exit(1)

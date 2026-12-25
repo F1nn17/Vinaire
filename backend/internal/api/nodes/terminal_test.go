@@ -1,4 +1,4 @@
-package api
+package nodes
 
 import (
 	"context"
@@ -12,6 +12,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+
+	"github.com/f1nn17/vinaire/backend/internal/provision"
 )
 
 func TestTheNodeTerminalOnlyReachesTheClustersNodes(t *testing.T) {
@@ -37,8 +39,10 @@ func TestTheNodeTerminalOnlyReachesTheClustersNodes(t *testing.T) {
 
 func TestTheNodeTerminalIsOffByDefault(t *testing.T) {
 	w := httptest.NewRecorder()
-	if _, _, ok := (&Handler{}).authorizeNodeTerminal(w, httptest.NewRequest("GET", "/", nil)); ok || w.Code != 503 {
-		t.Fatalf("switched off must answer 503, got %d %v", w.Code, ok)
+	var refused []string
+	h := New(nil, Config{TerminalRefused: func(reason string) { refused = append(refused, reason) }})
+	if _, ok := h.AuthorizeTerminal(w, httptest.NewRequest("GET", "/", nil)); ok || w.Code != 503 || len(refused) != 1 || refused[0] != provision.TerminalDisabled {
+		t.Fatalf("switched off must answer 503, got %d %v %v", w.Code, ok, refused)
 	}
 }
 
@@ -69,7 +73,7 @@ func TestTheNodeTerminalStaysInsideTheAllowedNetworks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{NodeTerminalCIDRs: cidrs}
+	h := &Handler{cfg: Config{TerminalCIDRs: cidrs}}
 	if address, err := h.nodeTerminalAddress(context.Background(), client, "10.0.0.5", 22); err != nil || address != "10.0.0.5:22" {
 		t.Fatalf("inside: %q %v", address, err)
 	}
@@ -113,4 +117,19 @@ func FuzzParseNodeTerminalCIDRs(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestHostKeyProbePortAllowlist(t *testing.T) {
+	t.Setenv(SSHPortsEnv, "")
+	for port, want := range map[int]bool{22: true, 2222: false, 6443: false, 80: false} {
+		if sshPortAllowed(port) != want {
+			t.Errorf("port %d allowed=%v, want %v", port, !want, want)
+		}
+	}
+	t.Setenv(SSHPortsEnv, "2222, 2200,bogus")
+	for port, want := range map[int]bool{22: true, 2222: true, 2200: true, 6443: false} {
+		if sshPortAllowed(port) != want {
+			t.Errorf("with the list: port %d allowed=%v, want %v", port, !want, want)
+		}
+	}
 }

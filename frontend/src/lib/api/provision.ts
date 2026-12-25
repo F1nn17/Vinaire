@@ -4,7 +4,7 @@ import { apiFetch } from "./http";
 import { buildStreamURL } from "./wsUrl";
 
 // Roadmap Phase 30 — adding worker nodes over SSH. The backend's rules (see
-// internal/api/provision.go): credentials go in a POST body only (never a URL),
+// internal/api/nodes/provision.go): credentials go in a POST body only (never a URL),
 // over HTTPS, and the SSH host key fingerprint must be fetched, confirmed by
 // the user and echoed back before anything is sent.
 

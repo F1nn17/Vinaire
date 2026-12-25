@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/backup"
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
 )
@@ -48,7 +49,7 @@ func (h *Handler) Config(w http.ResponseWriter, r *http.Request) {
 			snap = map[string]any{"available": true, "classes": classes}
 		}
 	}
-	h.host.JSON(w, map[string]any{"s3Targets": targets, "snapshots": snap})
+	respond.JSON(w, map[string]any{"s3Targets": targets, "snapshots": snap})
 }
 
 // BackupItem is one backup of an instance, as the list shows it.
@@ -82,12 +83,12 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	namespace, name := chi.URLParam(r, "namespace"), chi.URLParam(r, "name")
 	if !h.host.ValidName(namespace) || !h.host.ValidName(name) {
-		h.host.Error(w, http.StatusBadRequest, "invalid namespace or name")
+		respond.Error(w, http.StatusBadRequest, "invalid namespace or name")
 		return
 	}
 	jobs, crons, err := k8s.ListBackupObjects(r.Context(), cs, namespace, name)
 	if err != nil {
-		h.host.K8sError(w, err)
+		respond.K8sError(w, err)
 		return
 	}
 	items := []BackupItem{}
@@ -121,7 +122,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Created.After(items[j].Created) })
-	h.host.JSON(w, map[string]any{"backups": items})
+	respond.JSON(w, map[string]any{"backups": items})
 }
 
 type createBackupRequest struct {
@@ -141,27 +142,27 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	namespace, name := chi.URLParam(r, "namespace"), chi.URLParam(r, "name")
 	if !h.host.ValidName(namespace) || !h.host.ValidName(name) {
-		h.host.Error(w, http.StatusBadRequest, "invalid namespace or name")
+		respond.Error(w, http.StatusBadRequest, "invalid namespace or name")
 		return
 	}
 	if h.host.ReservedNamespace(namespace) {
-		h.host.Error(w, http.StatusBadRequest, "namespace "+namespace+" is a system namespace")
+		respond.Error(w, http.StatusBadRequest, "namespace "+namespace+" is a system namespace")
 		return
 	}
 	var req createBackupRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
-		h.host.Error(w, http.StatusBadRequest, "invalid request body")
+		respond.Error(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	ctx := r.Context()
 	list, err := cs.AppsV1().StatefulSets(namespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "app.kubernetes.io/instance=" + name + ",app.kubernetes.io/managed-by=vinaire"})
 	if err != nil {
-		h.host.K8sError(w, err)
+		respond.K8sError(w, err)
 		return
 	}
 	if len(list.Items) != 1 {
-		h.host.Error(w, http.StatusNotFound, "no instance installed from an image has this name here")
+		respond.Error(w, http.StatusNotFound, "no instance installed from an image has this name here")
 		return
 	}
 	now := time.Now()
@@ -174,7 +175,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		}
 		pvcs, err := cs.CoreV1().PersistentVolumeClaims(namespace).List(ctx, metav1.ListOptions{LabelSelector: "app.kubernetes.io/instance=" + name})
 		if err != nil {
-			h.host.K8sError(w, err)
+			respond.K8sError(w, err)
 			return
 		}
 		made := []string{}
@@ -184,25 +185,25 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 			}
 			snap, err := backup.Snapshot(namespace, name, c.Name, req.SnapshotClass, now)
 			if err != nil {
-				h.host.Error(w, http.StatusBadRequest, err.Error())
+				respond.Error(w, http.StatusBadRequest, err.Error())
 				return
 			}
 			if err := k8s.CreateSnapshot(ctx, dyn, snap); err != nil {
-				h.host.K8sError(w, err)
+				respond.K8sError(w, err)
 				return
 			}
 			made = append(made, snap.GetName())
 		}
 		if len(made) == 0 {
-			h.host.Error(w, http.StatusConflict, "the instance has no volume claim to snapshot")
+			respond.Error(w, http.StatusConflict, "the instance has no volume claim to snapshot")
 			return
 		}
 		h.host.Audit(r, "backup-create", namespace, name, "kind", "snapshot", "snapshots", made)
-		h.host.JSON(w, map[string]any{"status": "ok", "created": made})
+		respond.JSON(w, map[string]any{"status": "ok", "created": made})
 	case "dump":
 		src, err := backup.SourceFrom(list.Items[0])
 		if err != nil {
-			h.host.Error(w, http.StatusBadRequest, err.Error())
+			respond.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		tgt := backup.Target{UploadImage: h.cfg.Image()}
@@ -210,7 +211,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		if req.Target != "pvc" {
 			t, found := h.cfg.Target(req.Target)
 			if !found {
-				h.host.Error(w, http.StatusBadRequest, "unknown backup target")
+				respond.Error(w, http.StatusBadRequest, "unknown backup target")
 				return
 			}
 			tgt.S3, tgt.CredentialsSecret = &t, req.CredentialsSecret
@@ -223,18 +224,18 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 			}
 			claim, err := backup.ClaimFor(src, size)
 			if err != nil {
-				h.host.Error(w, http.StatusBadRequest, err.Error())
+				respond.Error(w, http.StatusBadRequest, err.Error())
 				return
 			}
 			if _, err := k8s.EnsureBackupClaim(ctx, cs, claim); err != nil {
-				h.host.K8sError(w, err)
+				respond.K8sError(w, err)
 				return
 			}
 		}
 		if req.Schedule != "" {
 			cj, err := backup.CronJob(src, tgt, req.Schedule)
 			if err != nil {
-				h.host.Error(w, http.StatusBadRequest, err.Error())
+				respond.Error(w, http.StatusBadRequest, err.Error())
 				return
 			}
 			cj.Annotations = map[string]string{targetAnnotation: annotation}
@@ -243,12 +244,12 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			h.host.Audit(r, "backup-create", namespace, name, "kind", "dump-schedule", "target", annotation, "schedule", req.Schedule)
-			h.host.JSON(w, map[string]any{"status": "ok", "created": []string{cj.Name}})
+			respond.JSON(w, map[string]any{"status": "ok", "created": []string{cj.Name}})
 			return
 		}
 		job, err := backup.Job(src, tgt, now)
 		if err != nil {
-			h.host.Error(w, http.StatusBadRequest, err.Error())
+			respond.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		job.Annotations = map[string]string{targetAnnotation: annotation}
@@ -257,18 +258,18 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.host.Audit(r, "backup-create", namespace, name, "kind", "dump", "target", annotation)
-		h.host.JSON(w, map[string]any{"status": "ok", "created": []string{job.Name}})
+		respond.JSON(w, map[string]any{"status": "ok", "created": []string{job.Name}})
 	default:
-		h.host.Error(w, http.StatusBadRequest, `kind must be "dump" or "snapshot"`)
+		respond.Error(w, http.StatusBadRequest, `kind must be "dump" or "snapshot"`)
 	}
 }
 
 func (h *Handler) creationError(w http.ResponseWriter, err error) {
 	if apierrors.IsAlreadyExists(err) {
-		h.host.Error(w, http.StatusConflict, "this backup already exists (an instance has one schedule)")
+		respond.Error(w, http.StatusConflict, "this backup already exists (an instance has one schedule)")
 		return
 	}
-	h.host.K8sError(w, err)
+	respond.K8sError(w, err)
 }
 
 type deleteBackupRequest struct {
@@ -288,31 +289,31 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	namespace, kind, name := chi.URLParam(r, "namespace"), chi.URLParam(r, "kind"), chi.URLParam(r, "name")
 	if !h.host.ValidName(namespace) || !h.host.ValidName(name) || (kind != "job" && kind != "cronjob" && kind != "snapshot") {
-		h.host.Error(w, http.StatusBadRequest, "invalid namespace, kind or name")
+		respond.Error(w, http.StatusBadRequest, "invalid namespace, kind or name")
 		return
 	}
 	if h.host.ReservedNamespace(namespace) {
-		h.host.Error(w, http.StatusBadRequest, "namespace "+namespace+" is a system namespace")
+		respond.Error(w, http.StatusBadRequest, "namespace "+namespace+" is a system namespace")
 		return
 	}
 	var req deleteBackupRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil || req.ConfirmName != name {
-		h.host.Error(w, http.StatusBadRequest, `request body must be {"confirmName": "<the backup's name>"}`)
+		respond.Error(w, http.StatusBadRequest, `request body must be {"confirmName": "<the backup's name>"}`)
 		return
 	}
 	labels, err := k8s.GetBackupLabels(r.Context(), cs, dyn, kind, namespace, name)
 	if err != nil {
-		h.host.K8sError(w, err)
+		respond.K8sError(w, err)
 		return
 	}
 	if labels[backup.LabelManagedBy] != "vinaire" || (labels[backup.LabelBackupOf] == "" && labels[backup.LabelRestoreInto] == "") {
-		h.host.Error(w, http.StatusConflict, "this object is not a backup made by Vinaire")
+		respond.Error(w, http.StatusConflict, "this object is not a backup made by Vinaire")
 		return
 	}
 	if err := k8s.DeleteBackupObject(r.Context(), cs, dyn, kind, namespace, name); err != nil {
-		h.host.K8sError(w, err)
+		respond.K8sError(w, err)
 		return
 	}
 	h.host.Audit(r, "backup-delete", namespace, name, "kind", kind, "instance", labels[backup.LabelBackupOf])
-	h.host.JSON(w, map[string]string{"status": "ok"})
+	respond.JSON(w, map[string]string{"status": "ok"})
 }

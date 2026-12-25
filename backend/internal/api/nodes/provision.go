@@ -1,4 +1,4 @@
-package api
+package nodes
 
 import (
 	"bytes"
@@ -16,24 +16,22 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"golang.org/x/time/rate"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
-	"github.com/f1nn17/vinaire/backend/internal/authn"
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
-	"github.com/f1nn17/vinaire/backend/internal/trustedproxy"
 )
 
 // Roadmap Phase 30: adding worker nodes over SSH. This is the most
 // security-sensitive feature in Vinaire: it takes SSH credentials from the
 // browser and runs an installer as root on a machine outside the cluster. The
-// rules this file enforces (see also AGENTS.md):
+// rules this file enforces, with the Host's SecureTransport (see also AGENTS.md):
 //
-//   - Credentials only travel over HTTPS (requireSecureTransport) and are
+//   - Credentials only travel over HTTPS (Host.SecureTransport) and are
 //     only ever in the request body — never a URL or query string, so they
 //     can't land in an access log.
 //   - They are held in memory for the duration of the run, wrapped in
@@ -45,71 +43,41 @@ import (
 //   - Who may do this is decided by the caller's own Kubernetes RBAC: they must
 //     be allowed to `create` `nodes`.
 
-const maxProvisionBody = 64 << 10
+// MaxProvisionBody bounds the body of a request that carries SSH credentials.
+const MaxProvisionBody = 64 << 10
 
 var fingerprintRe = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
 
-// requireSecureTransport refuses to accept credentials over plain HTTP. HTTPS
-// directly, a TLS-terminating proxy that the operator named (TRUSTED_PROXIES) and that says so
-// (X-Forwarded-Proto — believed from no one else, Roadmap Phase 96), and a
-// loopback-to-loopback request (local development) are accepted; anything else
-// is rejected unless the operator explicitly opts out.
-func (h *Handler) requireSecureTransport(w http.ResponseWriter, r *http.Request) bool {
-	if h.ProvisionAllowInsecure || h.TrustedProxies.IsHTTPS(r) {
-		return true
-	}
-	if remote, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && net.ParseIP(remote).IsLoopback() {
-		host := r.Host
-		if hh, _, err := net.SplitHostPort(r.Host); err == nil {
-			host = hh
-		}
-		if host == "localhost" || net.ParseIP(host).IsLoopback() {
-			return true
-		}
-	}
-	msg := "credentials (SSH, tokens, passwords) may only be sent over HTTPS — open Vinaire through a TLS URL (or set PROVISION_ALLOW_INSECURE=true for local development; for a Keycloak administrator on a private network see OIDC_ALLOW_HTTP_PRIVATE_NETWORK)"
-	// Behind a reverse proxy that ends TLS this is the usual refusal: the proxy has to be named. Say which address the
-	// request came from (not a secret) so the operator knows what to list.
-	if r.Header.Get("X-Forwarded-Proto") != "" {
-		msg += ". This request arrived from " + trustedproxy.Peer(r.RemoteAddr) + " and says it was HTTPS, but Vinaire believes that only from a proxy you list: if that address is your reverse proxy, set trustedProxies (TRUSTED_PROXIES) to it"
-	}
-	respondError(w, http.StatusBadRequest, msg)
-	return false
-}
-
-// requireNodeCreate checks, with the caller's own identity, that they could
+// RequireNodeCreate checks, with the caller's own identity, that they could
 // create Nodes — the real-RBAC stand-in for "may this person grow the cluster".
-func requireNodeCreate(ctx context.Context, w http.ResponseWriter, clientset *kubernetes.Clientset) bool {
+func RequireNodeCreate(ctx context.Context, w http.ResponseWriter, clientset *kubernetes.Clientset) bool {
 	review, err := clientset.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, &authorizationv1.SelfSubjectAccessReview{
 		Spec: authorizationv1.SelfSubjectAccessReviewSpec{
 			ResourceAttributes: &authorizationv1.ResourceAttributes{Verb: "create", Resource: "nodes"},
 		},
 	}, metav1.CreateOptions{})
 	if err != nil {
-		respondK8sError(w, err)
+		respond.K8sError(w, err)
 		return false
 	}
 	if !review.Status.Allowed {
-		respondError(w, http.StatusForbidden, "Not allowed — adding nodes requires permission to create nodes in this cluster")
+		respond.Error(w, http.StatusForbidden, "Not allowed — adding nodes requires permission to create nodes in this cluster")
+		return false
+	}
+	return true
+}
+
+// ProvisioningEnabled writes the refusal and returns false when this backend has no job registry.
+func ProvisioningEnabled(w http.ResponseWriter, provisions *provision.Registry) bool {
+	if provisions == nil {
+		respond.Error(w, http.StatusServiceUnavailable, "node provisioning is not enabled on this backend")
 		return false
 	}
 	return true
 }
 
 func (h *Handler) provisioningEnabled(w http.ResponseWriter) bool {
-	if h.Provisions == nil {
-		respondError(w, http.StatusServiceUnavailable, "node provisioning is not enabled on this backend")
-		return false
-	}
-	return true
-}
-
-// ownerKey identifies who started a job, so only they can watch it.
-func ownerKey(r *http.Request) string {
-	if sess, ok := authn.FromContext(r.Context()); ok {
-		return sess.OwnerKey()
-	}
-	return "anonymous"
+	return ProvisioningEnabled(w, h.cfg.Provisions)
 }
 
 // --- defaults ---
@@ -141,15 +109,15 @@ func (h *Handler) ProvisionDefaults(w http.ResponseWriter, r *http.Request) {
 	if !h.provisioningEnabled(w) {
 		return
 	}
-	entry, clientset, ok := h.resolveCluster(w, r)
+	cluster, ok := h.host.Cluster(w, r)
 	if !ok {
 		return
 	}
-	d := provisionDefaults{K3sVersion: k3sServerVersion(r.Context(), clientset)}
-	if entry.RESTConfig != nil && strings.HasPrefix(entry.RESTConfig.Host, "https://") {
-		d.ServerURL = entry.RESTConfig.Host
+	d := provisionDefaults{K3sVersion: k3sServerVersion(r.Context(), cluster.Clientset())}
+	if server := cluster.Server(); strings.HasPrefix(server, "https://") {
+		d.ServerURL = server
 	}
-	respondJSON(w, d)
+	respond.JSON(w, d)
 }
 
 // --- host key ---
@@ -174,28 +142,28 @@ func (h *Handler) ProvisionHostKey(w http.ResponseWriter, r *http.Request) {
 	}
 	// the probe is a way to make Vinaire connect to an address of the caller's choosing: it is held to the
 	// same transport rule as the rest of provisioning, and to the same right (create nodes), before anything
-	if !h.requireSecureTransport(w, r) {
+	if !h.host.SecureTransport(w, r) {
 		return
 	}
-	_, clientset, ok := h.resolveCluster(w, r)
-	if !ok || !requireNodeCreate(r.Context(), w, clientset) {
+	clientset, ok := h.clientset(w, r)
+	if !ok || !RequireNodeCreate(r.Context(), w, clientset) {
 		return
 	}
-	if !hostKeyProbeLimiter.limiterFor(ownerKey(r)).Allow() {
-		respondError(w, http.StatusTooManyRequests, "too many host-key probes — wait a little and try again")
+	if !h.host.AllowHostKeyProbe(r) {
+		respond.Error(w, http.StatusTooManyRequests, "too many host-key probes — wait a little and try again")
 		return
 	}
 
 	var req hostKeyRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, `request body must be {"host": "...", "port": 22}`)
+		respond.Error(w, http.StatusBadRequest, `request body must be {"host": "...", "port": 22}`)
 		return
 	}
 	if req.Port == 0 {
 		req.Port = 22
 	}
 	if !sshPortAllowed(req.Port) {
-		respondError(w, http.StatusBadRequest, "that port is not allowed for SSH on this installation (default: 22; the operator can list more in PROVISION_SSH_PORTS)")
+		respond.Error(w, http.StatusBadRequest, "that port is not allowed for SSH on this installation (default: 22; the operator can list more in PROVISION_SSH_PORTS)")
 		return
 	}
 	// One answer for every way the probe can fail (unresolvable, refused address, closed port, no SSH
@@ -203,7 +171,7 @@ func (h *Handler) ProvisionHostKey(w http.ResponseWriter, r *http.Request) {
 	// network Vinaire sits in. The real cause is in the log, not in the response.
 	fail := func(cause error) {
 		slog.Info("host key probe failed", "cause", cause.Error())
-		respondError(w, http.StatusBadGateway, hostKeyProbeFailed)
+		respond.Error(w, http.StatusBadGateway, hostKeyProbeFailed)
 	}
 	ip, err := provision.ValidateTarget(r.Context(), req.Host, req.Port, "")
 	if err != nil {
@@ -218,14 +186,10 @@ func (h *Handler) ProvisionHostKey(w http.ResponseWriter, r *http.Request) {
 		fail(err)
 		return
 	}
-	respondJSON(w, hostKeyResponse{Fingerprint: info.Fingerprint, KeyType: info.KeyType, Address: address})
+	respond.JSON(w, hostKeyResponse{Fingerprint: info.Fingerprint, KeyType: info.KeyType, Address: address})
 }
 
 const hostKeyProbeFailed = "couldn't read an SSH host key from that address — check the host and port"
-
-// hostKeyProbeLimiter: a few probes per person, then one every few seconds. Stricter than the general
-// write limiter, because every probe is an outbound connection of the caller's choosing.
-var hostKeyProbeLimiter = NewWriteRateLimiter(rate.Every(6*time.Second), 5)
 
 // SSHPortsEnv lists extra SSH ports (comma separated) the host-key probe may reach; 22 is always allowed.
 const SSHPortsEnv = "PROVISION_SSH_PORTS"
@@ -244,32 +208,35 @@ func sshPortAllowed(port int) bool {
 
 // --- start ---
 
-type provisionAuth struct {
+// SSHAuth is how a request logs in to a machine.
+type SSHAuth struct {
 	Type       string           `json:"type"` // "key" | "password"
 	Password   provision.Secret `json:"password"`
 	PrivateKey provision.Secret `json:"privateKey"`
 	Passphrase provision.Secret `json:"passphrase"`
 }
 
-type provisionTarget struct {
-	Host               string        `json:"host"`
-	Port               int           `json:"port"`
-	Username           string        `json:"username"`
-	Auth               provisionAuth `json:"auth"`
-	HostKeyFingerprint string        `json:"hostKeyFingerprint"`
+// SSHTarget is a machine as a request names it.
+type SSHTarget struct {
+	Host               string  `json:"host"`
+	Port               int     `json:"port"`
+	Username           string  `json:"username"`
+	Auth               SSHAuth `json:"auth"`
+	HostKeyFingerprint string  `json:"hostKeyFingerprint"`
 }
 
 type provisionRequest struct {
 	Provider     string           `json:"provider"`
-	Node         provisionTarget  `json:"node"`
-	ControlPlane *provisionTarget `json:"controlPlane"`
+	Node         SSHTarget        `json:"node"`
+	ControlPlane *SSHTarget       `json:"controlPlane"`
 	ServerURL    string           `json:"serverUrl"`
 	Token        provision.Secret `json:"token"`
 	Version      string           `json:"version"`
 	NodeName     string           `json:"nodeName"`
 }
 
-func (t provisionTarget) toTarget(label string) (provision.Target, error) {
+// ToTarget checks what the request said about one machine; label names it in the refusal.
+func (t SSHTarget) ToTarget(label string) (provision.Target, error) {
 	if t.Port == 0 {
 		t.Port = 22
 	}
@@ -300,7 +267,8 @@ func (t provisionTarget) toTarget(label string) (provision.Target, error) {
 	return provision.Target{Host: t.Host, Port: t.Port, Creds: creds, HostKeyFingerprint: t.HostKeyFingerprint}, nil
 }
 
-type provisionStarted struct {
+// Started answers a request that started a run.
+type Started struct {
 	JobID string `json:"jobId"`
 }
 
@@ -354,74 +322,78 @@ func waitForNode(clientset *kubernetes.Clientset) func(ctx context.Context, name
 // ProvisionStart handles POST /api/v1/nodes/provision.
 func (h *Handler) ProvisionStart(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !h.provisioningEnabled(w) || !h.requireSecureTransport(w, r) {
+	if !h.provisioningEnabled(w) || !h.host.SecureTransport(w, r) {
 		return
 	}
-	entry, clientset, ok := h.resolveCluster(w, r)
-	if !ok || !requireNodeCreate(r.Context(), w, clientset) {
+	cluster, ok := h.host.Cluster(w, r)
+	if !ok {
+		return
+	}
+	clientset := cluster.Clientset()
+	if !RequireNodeCreate(r.Context(), w, clientset) {
 		return
 	}
 
 	var req provisionRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxProvisionBody))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxProvisionBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, "invalid request body")
+		respond.Error(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
 	if req.Provider == "" {
-		req.Provider = providerForCluster(entry)
+		req.Provider = providerForCluster(cluster)
 	}
 	provider, err := provision.ProviderByName(req.Provider)
 	if err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	node, err := req.Node.toTarget("node")
+	node, err := req.Node.ToTarget("node")
 	if err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	var cp *provision.Target
 	if req.ControlPlane != nil {
-		t, err := req.ControlPlane.toTarget("control plane")
+		t, err := req.ControlPlane.ToTarget("control plane")
 		if err != nil {
-			respondError(w, http.StatusBadRequest, err.Error())
+			respond.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		cp = &t
 	}
 	switch {
 	case req.Token == "" && cp == nil:
-		respondError(w, http.StatusBadRequest, "provide the join token, or SSH access to the control plane to read it from")
+		respond.Error(w, http.StatusBadRequest, "provide the join token, or SSH access to the control plane to read it from")
 		return
 	case req.Token != "":
 		if err := provider.ValidateJoinToken(req.Token); err != nil {
-			respondError(w, http.StatusBadRequest, err.Error())
+			respond.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		// Where the worker will connect: from the join command (kubeadm) or the
 		// explicit server URL (k3s).
 		if _, err := provider.JoinEndpoint(req.ServerURL, req.Token); err != nil {
-			respondError(w, http.StatusBadRequest, err.Error())
+			respond.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}
 	if req.ServerURL != "" {
 		if err := provision.ValidateServerURL(req.ServerURL); err != nil {
-			respondError(w, http.StatusBadRequest, err.Error())
+			respond.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}
 	if req.Version != "" && provider.Name() == "k3s" {
 		if err := provision.ValidateVersion(req.Version); err != nil {
-			respondError(w, http.StatusBadRequest, err.Error())
+			respond.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}
 	if err := provision.ValidateNodeName(req.NodeName); err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	version := req.Version
@@ -429,13 +401,13 @@ func (h *Handler) ProvisionStart(w http.ResponseWriter, r *http.Request) {
 		version = serverVersionFor(r.Context(), provider.Name(), clientset)
 	}
 
-	job, err := h.Provisions.New(ownerKey(r), provider.Name(), req.Node.Host)
+	job, err := h.cfg.Provisions.New(h.host.Owner(r), provider.Name(), req.Node.Host)
 	if err != nil {
 		if errors.Is(err, provision.ErrTooManyJobs) {
-			respondError(w, http.StatusTooManyRequests, err.Error())
+			respond.Error(w, http.StatusTooManyRequests, err.Error())
 			return
 		}
-		respondError(w, http.StatusInternalServerError, "couldn't start the run")
+		respond.Error(w, http.StatusInternalServerError, "couldn't start the run")
 		return
 	}
 
@@ -448,7 +420,7 @@ func (h *Handler) ProvisionStart(w http.ResponseWriter, r *http.Request) {
 		"provider", provider.Name(), "host", node.Host, "port", node.Port, "username", node.Creds.Username,
 		"authType", req.Node.Auth.Type, "controlPlane", cpHost, "version", version, "job", job.ID,
 	}
-	h.auditLog(r, "provision-node", "", node.Host, auditExtra...)
+	h.host.Audit(r, "provision-node", "", node.Host, auditExtra...)
 
 	job.Step("Starting")
 	provision.Start(job, provision.Request{
@@ -471,7 +443,7 @@ func (h *Handler) ProvisionStart(w http.ResponseWriter, r *http.Request) {
 			} else {
 				extra = append(extra, "node", nodeName)
 			}
-			h.auditLog(r, "provision-node-"+result, "", node.Host, extra...)
+			h.host.Audit(r, "provision-node-"+result, "", node.Host, extra...)
 		},
 	})
 
@@ -479,7 +451,7 @@ func (h *Handler) ProvisionStart(w http.ResponseWriter, r *http.Request) {
 	// goroutine holds its own copy only until it finishes.
 	req = provisionRequest{}
 	w.WriteHeader(http.StatusAccepted)
-	respondJSON(w, provisionStarted{JobID: job.ID})
+	respond.JSON(w, Started{JobID: job.ID})
 }
 
 // ProvisionStatus handles GET /api/v1/nodes/provision/{id}: the job's progress
@@ -488,14 +460,14 @@ func (h *Handler) ProvisionStatus(w http.ResponseWriter, r *http.Request) {
 	if !h.provisioningEnabled(w) {
 		return
 	}
-	job, ok := h.Provisions.Get(chi.URLParam(r, "id"), ownerKey(r))
+	job, ok := h.cfg.Provisions.Get(chi.URLParam(r, "id"), h.host.Owner(r))
 	if !ok {
-		respondError(w, http.StatusNotFound, "no such provisioning run")
+		respond.Error(w, http.StatusNotFound, "no such provisioning run")
 		return
 	}
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(job.Snapshot()); err != nil {
-		respondError(w, http.StatusInternalServerError, "couldn't encode the run")
+		respond.Error(w, http.StatusInternalServerError, "couldn't encode the run")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

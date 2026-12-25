@@ -81,7 +81,7 @@ function extractErrorData(body: string): Record<string, unknown> | undefined {
 }
 
 // Every backend error response is `{"error": "<message>"}` (see
-// backend/internal/api/respond.go's respondError) — extract that message
+// backend/internal/api/respond's Error) — extract that message
 // instead of surfacing the raw `{"error":"..."}` JSON blob verbatim in the
 // UI. Falls back to the raw text (or a generic message) if the body isn't
 // JSON, e.g. a proxy/gateway error page.

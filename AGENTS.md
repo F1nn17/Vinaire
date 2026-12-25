@@ -249,8 +249,8 @@ changed, nothing blocks, nothing is written. A new check is a `Check` in that fi
 
 The three ways Vinaire reaches into a pod or a machine. Their rules are in
 [docs/agents/sensitive-paths.md](docs/agents/sensitive-paths.md) — **binding; read it before you touch**
-`internal/api/portforward.go`, `internal/k8s/portforward.go`, `internal/provision`, `internal/api/provision.go`,
-`internal/stream/provision.go`, `internal/stream/node_terminal.go`, `internal/api/node_terminal.go`.
+`internal/api/portforward.go`, `internal/k8s/portforward.go`, `internal/provision`, `internal/api/nodes/provision.go`,
+`internal/stream/provision.go`, `internal/stream/node_terminal.go`, `internal/api/nodes/terminal.go`.
 
 ## Authentication (Phase 10) and multi-cluster (Phase 11)
 
@@ -274,7 +274,7 @@ user's activity — by `get` on `audit.vinaire.io`. Otherwise:
 per-request Kubernetes clientset authenticated as the caller's own
 token/identity, so **the target cluster's real RBAC is what decides**
 what a request can do — an unauthorized call gets a real `403`/`401` back
-from the Kubernetes API itself (`internal/api.respondK8sError` maps that to
+from the Kubernetes API itself (`respond.K8sError` in `internal/api/respond` maps that to
 the right HTTP status), the same as `kubectl` would show. Adding an
 app-level permission check on top of that is the kind of change that
 should be raised first, same spirit as the core rule above.

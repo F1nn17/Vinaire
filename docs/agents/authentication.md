@@ -37,7 +37,7 @@ user's activity — by `get` on `audit.vinaire.io`. Otherwise:
 per-request Kubernetes clientset authenticated as the caller's own
 token/identity, so **the target cluster's real RBAC is what decides**
 what a request can do — an unauthorized call gets a real `403`/`401` back
-from the Kubernetes API itself (`internal/api.respondK8sError` maps that to
+from the Kubernetes API itself (`respond.K8sError` in `internal/api/respond` maps that to
 the right HTTP status), the same as `kubectl` would show. Adding an
 app-level permission check on top of that is the kind of change that
 should be raised first, same spirit as the core rule above.

@@ -17,7 +17,7 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
   `.../resume` (Phase 33) — patches `spec.paused`
   (`kubectl rollout pause`/`resume`'s mechanism).
 - Node lifecycle (Roadmap Phase 40, `internal/k8s/node_actions.go`,
-  `internal/api/node_actions.go`) — all as the caller, each audited:
+  `internal/api/nodes/actions.go`) — all as the caller, each audited:
   `POST /api/v1/nodes/{name}/cordon` and `/uncordon` (merge patch of
   `spec.unschedulable`); `POST /api/v1/nodes/{name}/drain` (cordon, then pods
   evicted through the **Eviction API**, so PodDisruptionBudgets are honoured —

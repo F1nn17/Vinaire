@@ -599,7 +599,7 @@ func TestAUserNameIsNeverUsedAsAKeyOrAnIdentity(t *testing.T) {
 // the message that names the address to list, and HSTS (harmless over http).
 func TestForwardedHeadersAreReadOnlyThroughTheTrustedProxyList(t *testing.T) {
 	reviewed := map[string]bool{
-		"internal/api/keycloak.go": true, "internal/api/provision.go": true, "security_headers.go": true,
+		"internal/api/keycloak.go": true, "internal/api/transport.go": true, "security_headers.go": true,
 	}
 	read := regexp.MustCompile(`Header\.(Get|Values)\(\s*"X-Forwarded-(For|Proto)"`)
 	for path, lines := range goSources(t) {
