@@ -205,9 +205,23 @@ echo "$METRICS" | grep -q '^vinaire_node_terminal_refusals_total{reason="limit-t
 
 say "3. the NetworkPolicy is enforced"
 k create namespace ingress-nginx > /dev/null 2>&1
+# The probe runs where Redis already runs: its image is there, and nothing is pulled from Docker Hub, whose anonymous limit
+# (429) failed this step.
+ON_REDIS_NODE="{\"apiVersion\":\"v1\",\"spec\":{\"nodeName\":\"$(k -n $RNS get pod redis-0 -o jsonpath='{.spec.nodeName}')\"}}"
 probe() { # probe <namespace> - "reached" or "blocked" (redis-cli gets an HTTP error from Vinaire, or cannot connect at all)
-  k -n "$1" run np-probe --rm -i --restart=Never --image="$REDIS_IMAGE" --command -- \
-    sh -c "sleep 8; timeout 8 redis-cli -h $REL.$NS.svc -p 8080 ping >/tmp/o 2>&1; grep -qiE 'http|protocol|reset|closed' /tmp/o && echo reached || echo blocked" 2>/dev/null | grep -E 'reached|blocked' | head -1
+  # Not `kubectl run --rm -i`: it gives the pod one minute to start (an image pull can take longer) and, attached, can lose
+  # the output of a short command. An empty answer prints the pod's events, so that the next failure says why.
+  k -n "$1" delete pod np-probe --ignore-not-found > /dev/null 2>&1
+  k -n "$1" run np-probe --restart=Never --image="$REDIS_IMAGE" --overrides="$ON_REDIS_NODE" --command -- \
+    sh -c "sleep 8; timeout 8 redis-cli -h $REL.$NS.svc -p 8080 ping >/tmp/o 2>&1; grep -qiE 'http|protocol|reset|closed' /tmp/o && echo reached || echo blocked" > /dev/null
+  for _ in $(seq 1 90); do
+    case "$(k -n "$1" get pod np-probe -o jsonpath='{.status.phase}')" in Succeeded|Failed) break ;; esac
+    sleep 2
+  done
+  answer=$(k -n "$1" logs np-probe 2>&1 | grep -xE 'reached|blocked' | head -1)
+  [ -n "$answer" ] || k -n "$1" describe pod np-probe 2>&1 | tail -20 >&2
+  k -n "$1" delete pod np-probe --wait=false > /dev/null 2>&1
+  echo "$answer"
 }
 check "from default (not allowed)" blocked "$(probe default)"
 check "from ingress-nginx (allowed)" reached "$(probe ingress-nginx)"
