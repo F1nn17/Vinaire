@@ -18,10 +18,11 @@ never an address, a user or the SSH server's words — and every series starts a
 
 ## Recovered panics
 
-`vinaire_panics_recovered_total{where}` counts the panics caught in a goroutine outside a request, which before would have
-ended the process (`where` is a fixed word: `search`, `gitops`, `helm-install`, …; all of them are in
+`vinaire_panics_recovered_total{where}` counts the recovered panics: of a request (`where="request"`), and of a goroutine outside a
+request, which before would have ended the process (`where` is a fixed word: `search`, `gitops`, `helm-install`, …; all of them are in
 `backend/internal/safego`). Any increase is a bug worth reporting; the log line "recovered from a panic" has the place, the
-type of the panic value and the stack, never the value. A panic in a request's own goroutine is not counted here.
+type of the panic value and the stack, never the value (except Go's own runtime errors). For a request it also has the
+request id and the matched route pattern.
 
 ## Live updates
 

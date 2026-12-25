@@ -17,7 +17,7 @@ Part of [AGENTS.md](../../AGENTS.md).
 │   ├── internal/clusters/  per-kubeconfig-context client registry (Phase 11)
 │   ├── internal/api/       HTTP handlers: response shaping, status/color logic
 │   │   └── backups/        one area split off, over a narrow Host (docs/adr/split-api-by-area.md)
-│   ├── internal/safego/    recovery of panics outside a request's goroutine
+│   ├── internal/safego/    recovery of panics: goroutines and the router's middleware
 │   └── internal/stream/    informers + WebSocket fan-out for live updates
 ├── keycloak/               Throwaway dev-only Keycloak (docker-compose) for
 │                           local OIDC login — see its README
