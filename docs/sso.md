@@ -49,6 +49,20 @@ signing in through Keycloak. Nothing about the API server needs to change.
    `oidc.usernameClaim` (`OIDC_USERNAME_CLAIM`), else `preferred_username` (Keycloak), else `name` (Dex), else `email`. Set it when none of
    those is the name you want, for example `upn` or a namespaced claim such as `https://example.com/name`. It is cleaned (no control
    characters, at most 128 characters) and a value that is not a plain claim name stops the pod at start.
+
+   **A private certificate authority.** If the issuer's certificate is signed by your own CA, Vinaire has to trust it too — `--oidc-ca-file`
+   below is only the API server's. Put the CA in a ConfigMap in Vinaire's namespace (`kubectl -n vinaire create configmap idp-ca
+   --from-file=ca.pem`) and add to the values:
+
+   ```yaml
+   extraVolumes:
+     - {name: idp-ca, configMap: {name: idp-ca}}
+   extraVolumeMounts:
+     - {name: idp-ca, mountPath: /etc/vinaire/idp-ca, readOnly: true}
+   extraEnv:
+     - {name: SSL_CERT_FILE, value: /etc/vinaire/idp-ca/ca.pem}
+   ```
+
 3. **Make the Kubernetes API server trust the same issuer.** Vinaire sends the person's ID token to the cluster as their bearer token, so the
    cluster must accept it. On a cluster you run (kubeadm, k3s) these are the API server's flags:
 

@@ -16,6 +16,7 @@ travel together to the same place.
 ## What to back up
 
 1. **The data**: `kubectl -n <ns> get secret vinaire-clusters -o yaml` (a home server: the whole data directory).
+   The Secret appears only once something has been saved (a cluster, sign-in settings, GitOps); a fresh install has only the key.
 2. **The key, somewhere else**: a secrets manager, a sealed offline copy. With Vault/OpenBao, back up the Transit key's own backup/export
    policy instead — losing it makes the wrapped key unrecoverable.
 3. Nothing else is needed for the registry. Sessions are not worth restoring (people sign in again), and the audit log is shipped to your log system

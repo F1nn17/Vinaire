@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now smaller or bolder than before.
 - Administrator guide: the commands for HTTPS, more replicas and a persistent audit log; with Helm 4, switching
   `audit.persistence.enabled` on in a running release needs `--server-side=false`.
+- docs/key-backup.md: the `vinaire-clusters` Secret exists only once something has been saved.
+- Signing in through your own OIDC provider with a private certificate authority: docs/sso.md now says in the steps themselves that
+  Vinaire has to trust the CA too, and how (`extraVolumes`, `SSL_CERT_FILE`); before, that was only said further down, under groups.
 
 ### Changed
 - **Ending a session and signing out wait for the Redis replicas** (owner's decision of 2026-12-25, Roadmap Phase 149). With
