@@ -18,6 +18,8 @@ import (
 type ResetRequest struct {
 	Provider string
 	Node     Target
+	// Dial opens the SSH session; nil means Dial (see ClusterRequest.Dial).
+	Dial DialFunc
 }
 
 // StartReset runs the reset in the background and returns immediately.
@@ -60,7 +62,7 @@ func runReset(ctx context.Context, job *Job, req ResetRequest, log LogFunc) (err
 	if err != nil {
 		return err
 	}
-	node, err := Dial(ctx, addr, req.Node.Creds, req.Node.HostKeyFingerprint)
+	node, err := dialer(req.Dial)(ctx, addr, req.Node.Creds, req.Node.HostKeyFingerprint)
 	if err != nil {
 		return err
 	}
