@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- A back-channel logout that ends several sessions removes them all first and waits for the Redis replicas once (audit VNR-27).
+  Before, it waited session by session: with a hung replica ten sessions took 20 s and the last stayed usable until then. A sign-in
+  at the session limit no longer waits for a replica while it ends the oldest session.
 - A read the cluster doesn't answer within 60 s now gives `504` with "the cluster did not answer in time" (it gave `502` with
   Go's "context deadline exceeded").
 - **Deleting a backup asks first** (audit VNR-26): a volume snapshot needs its name typed (its data cannot be brought back), a
