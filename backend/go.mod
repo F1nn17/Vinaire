@@ -32,7 +32,7 @@ require (
 	k8s.io/client-go v0.37.4
 	k8s.io/metrics v0.37.4
 	oras.land/oras-go/v2 v2.7.1
-	sigs.k8s.io/gateway-api v1.7.0
+	sigs.k8s.io/gateway-api v1.7.1
 	sigs.k8s.io/yaml v1.6.0
 )
 
