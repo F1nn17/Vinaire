@@ -342,7 +342,7 @@ func TestAClusterMadeOverSSHIsOnRecordFromStartToEnd(t *testing.T) {
 			// the kubeconfig on a server names its loopback; the address given to the run replaces it
 			kubeconfig = strings.Replace(kubeconfig, edge.srv.URL, "https://127.0.0.1:6443", 1)
 			body := fmt.Sprintf(`{"provider":"k3s","name":"edge","serverUrl":%q,"node":%s}`, edge.srv.URL, sshNode)
-			if w := hs.act(hs.h.ClusterSSHStart(mode), nil, body); w.Code != http.StatusAccepted {
+			if w := hs.act(hs.h.ClusterAdmin().ClusterSSHStart(mode), nil, body); w.Code != http.StatusAccepted {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
 			secrets := []string{"SSH-PASSWORD-VALUE", "KUBECONFIG-TOKEN-SECRET"}
@@ -366,7 +366,7 @@ func TestAnImportedKubeconfigIsOnRecord(t *testing.T) {
 	hs, subject := clusterHarness(t)
 	_, kubeconfig := secondCluster(t, hs)
 	body, _ := json.Marshal(map[string]string{"name": "edge", "kubeconfig": kubeconfig})
-	if w := hs.act(hs.h.ImportKubeconfig, nil, string(body)); w.Code != http.StatusOK {
+	if w := hs.act(hs.h.ClusterAdmin().ImportKubeconfig, nil, string(body)); w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	e := hs.recorded(t, subject, "add_cluster", "", "edge", "KUBECONFIG-TOKEN-SECRET")
@@ -392,7 +392,7 @@ func TestADiscoveredClusterIsOnRecord(t *testing.T) {
 	var found struct {
 		Candidates []struct{ ID, Server string }
 	}
-	if w := hs.act(hs.h.DiscoverClusters, nil, ""); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &found) != nil {
+	if w := hs.act(hs.h.ClusterAdmin().DiscoverClusters, nil, ""); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &found) != nil {
 		t.Fatalf("discover: %d %s", w.Code, w.Body)
 	}
 	for _, c := range found.Candidates {
@@ -400,7 +400,7 @@ func TestADiscoveredClusterIsOnRecord(t *testing.T) {
 			continue
 		}
 		body, _ := json.Marshal(map[string]string{"id": c.ID, "name": "edge"})
-		if w := hs.act(hs.h.AddDiscoveredCluster, nil, string(body)); w.Code != http.StatusOK {
+		if w := hs.act(hs.h.ClusterAdmin().AddDiscoveredCluster, nil, string(body)); w.Code != http.StatusOK {
 			t.Fatalf("add: %d %s", w.Code, w.Body)
 		}
 		e := hs.recorded(t, subject, "add_cluster", "", "edge", "KUBECONFIG-TOKEN-SECRET")

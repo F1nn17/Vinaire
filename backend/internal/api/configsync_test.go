@@ -144,7 +144,7 @@ func (hs *harness) removeCluster(token, name string) *httptest.ResponseRecorder 
 	r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx))
 	r.AddCookie(&http.Cookie{Name: "vinaire_session", Value: "sess-" + token})
 	w := httptest.NewRecorder()
-	hs.mgr.Middleware(http.HandlerFunc(hs.h.RemoveCluster)).ServeHTTP(w, r)
+	hs.mgr.Middleware(http.HandlerFunc(hs.h.ClusterAdmin().RemoveCluster)).ServeHTTP(w, r)
 	return w
 }
 
@@ -531,14 +531,14 @@ func TestASlowRegistryReadDoesNotBlockAHandlerAndANewerWriteIsNotRolledBack(t *t
 	b := replica(t, newFakeDocs(true), store)
 	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: b.api.srv.Certificate().Raw})
 	_ = store.Save(ctx, []clusters.StoredCluster{{Name: "edge", Server: b.api.srv.URL, Token: "T", CAData: string(ca)}})
-	b.h.ReconcileClusters(ctx)
+	b.h.ClusterAdmin().ReconcileClusters(ctx)
 	if _, ok := b.h.Clusters.Get("edge"); !ok {
 		t.Fatal("premise: edge is live")
 	}
 
 	done := make(chan struct{})
 	go func() {
-		b.h.ReconcileClusters(context.WithValue(ctx, gateKey{}, true)) // reads the registry WITH edge, then waits
+		b.h.ClusterAdmin().ReconcileClusters(context.WithValue(ctx, gateKey{}, true)) // reads the registry WITH edge, then waits
 		close(done)
 	}()
 	<-store.entered
@@ -558,7 +558,7 @@ func TestASlowRegistryReadDoesNotBlockAHandlerAndANewerWriteIsNotRolledBack(t *t
 	if _, ok := b.h.Clusters.Get("edge"); ok {
 		t.Fatal("a late, old read brought a removed cluster back")
 	}
-	b.h.ReconcileClusters(ctx)
+	b.h.ClusterAdmin().ReconcileClusters(ctx)
 	if _, ok := b.h.Clusters.Get("edge"); ok {
 		t.Fatal("the next read brought it back")
 	}

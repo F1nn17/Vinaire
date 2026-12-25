@@ -27,6 +27,7 @@ import (
 	metricsv1beta1 "k8s.io/metrics/pkg/apis/metrics/v1beta1"
 	metricsclientset "k8s.io/metrics/pkg/client/clientset/versioned"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/machine"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 )
 
@@ -255,7 +256,7 @@ func TestANodeActionWithABadBodyChangesNothing(t *testing.T) {
 
 const fingerprint = "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"
 
-func machine(host string) string {
+func sshMachine(host string) string {
 	return `{"host":"` + host + `","username":"root","auth":{"type":"password","password":"p"},"hostKeyFingerprint":"` + fingerprint + `"}`
 }
 
@@ -289,13 +290,13 @@ func TestEverySSHRouteRefusesBeforeItDials(t *testing.T) {
 	hst.noProbe, hst.noTerminal = false, false
 	for name, w := range map[string]*httptest.ResponseRecorder{
 		"host key, not JSON": call(h.ProvisionHostKey, nil, `{`), "host key, another port": call(h.ProvisionHostKey, nil, `{"host":"10.0.0.1","port":6379}`),
-		"add, not JSON": call(h.ProvisionStart, nil, `{`), "add, no token": call(h.ProvisionStart, nil, `{"node":`+machine("10.0.0.9")+`}`),
-		"add, loopback":            call(h.ProvisionStart, nil, `{"node":`+machine("127.0.0.1")+`}`),
+		"add, not JSON": call(h.ProvisionStart, nil, `{`), "add, no token": call(h.ProvisionStart, nil, `{"node":`+sshMachine("10.0.0.9")+`}`),
+		"add, loopback":            call(h.ProvisionStart, nil, `{"node":`+sshMachine("127.0.0.1")+`}`),
 		"add, unknown provider":    call(h.ProvisionStart, nil, `{"provider":"rke"}`),
-		"add, bad control plane":   call(h.ProvisionStart, nil, `{"node":`+machine("10.0.0.9")+`,"controlPlane":{}}`),
-		"add, bad token":           call(h.ProvisionStart, nil, `{"node":`+machine("10.0.0.9")+`,"token":"a b"}`),
+		"add, bad control plane":   call(h.ProvisionStart, nil, `{"node":`+sshMachine("10.0.0.9")+`,"controlPlane":{}}`),
+		"add, bad token":           call(h.ProvisionStart, nil, `{"node":`+sshMachine("10.0.0.9")+`,"token":"a b"}`),
 		"reset, unknown provider":  call(h.ProvisionReset, nil, `{"provider":"rke"}`),
-		"reset, not confirmed":     call(h.ProvisionReset, nil, `{"provider":"k3s","node":`+machine("10.0.0.9")+`}`),
+		"reset, not confirmed":     call(h.ProvisionReset, nil, `{"provider":"k3s","node":`+sshMachine("10.0.0.9")+`}`),
 		"terminal key, not JSON":   call(h.NodeTerminalHostKey, nil, `{`),
 		"terminal key, not a node": call(h.NodeTerminalHostKey, nil, `{"host":"10.9.9.9"}`),
 	} {
@@ -348,8 +349,8 @@ func TestWhatTheWizardIsOffered(t *testing.T) {
 func TestAStartedRunIsOnRecordAndCanBeRead(t *testing.T) {
 	// 192.0.2.0/24 is a documentation network: the run can't reach anything
 	for action, body := range map[string]string{
-		"provision-reset": `{"provider":"k3s","node":` + machine("192.0.2.10") + `,"confirmHost":"192.0.2.10"}`,
-		"provision-node":  `{"node":` + machine("192.0.2.10") + `,"token":"K10abcdef0123456789::server:abcdef0123456789","serverUrl":"https://10.0.0.1:6443"}`,
+		"provision-reset": `{"provider":"k3s","node":` + sshMachine("192.0.2.10") + `,"confirmHost":"192.0.2.10"}`,
+		"provision-node":  `{"node":` + sshMachine("192.0.2.10") + `,"token":"K10abcdef0123456789::server:abcdef0123456789","serverUrl":"https://10.0.0.1:6443"}`,
 	} {
 		h, hst, _ := setup(t, Config{Provisions: provision.NewRegistry()})
 		handler := h.ProvisionReset
@@ -357,7 +358,7 @@ func TestAStartedRunIsOnRecordAndCanBeRead(t *testing.T) {
 			handler = h.ProvisionStart
 		}
 		w := call(handler, nil, body)
-		var started Started
+		var started machine.Started
 		if err := json.Unmarshal(w.Body.Bytes(), &started); w.Code != http.StatusAccepted || err != nil || started.JobID == "" {
 			t.Fatalf("%s: %d %s", action, w.Code, w.Body)
 		}
@@ -375,11 +376,11 @@ func TestTheTerminalLoginSettlesWhatWillBeDialed(t *testing.T) {
 	h, _, _ := setup(t, Config{TerminalEnabled: true,
 		TerminalRefused: func(r string) { refused = append(refused, r) }, TerminalClosed: func(r string) { closed = append(closed, r) }})
 	r := httptest.NewRequest("GET", "/x", nil)
-	got, err := h.PrepareTerminal(context.Background(), r, []byte(machine("10.0.0.5")))
+	got, err := h.PrepareTerminal(context.Background(), r, []byte(sshMachine("10.0.0.5")))
 	if err != nil || got.Address != "10.0.0.5:22" || got.Cols != 80 || got.Rows != 24 || got.AuthType != "password" {
 		t.Fatalf("%+v %v", got, err)
 	}
-	for name, first := range map[string]string{"not JSON": "{", "no login": `{}`, "not a node": machine("10.0.0.6")} {
+	for name, first := range map[string]string{"not JSON": "{", "no login": `{}`, "not a node": sshMachine("10.0.0.6")} {
 		if _, err := h.PrepareTerminal(context.Background(), r, []byte(first)); err == nil {
 			t.Errorf("%s was accepted", name)
 		}

@@ -15,6 +15,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/clusteradmin"
 	"github.com/f1nn17/vinaire/backend/internal/api/signin"
 	"github.com/f1nn17/vinaire/backend/internal/audit"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
@@ -139,6 +140,7 @@ type Handler struct {
 	AuthDocs          clusters.DocStore
 	OIDCAllowInsecure bool
 	signin            signin.State
+	clusterState      clusteradmin.State
 	// ConfigMaxStaleness (CONFIG_MAX_STALENESS, Roadmap VAI-07): how long the applied security settings may go without a
 	// successful refresh before the replica refuses new sign-ins and reports not ready. 0: no limit (the default).
 	ConfigMaxStaleness time.Duration

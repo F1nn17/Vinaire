@@ -10,18 +10,17 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/machine"
 	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 )
@@ -43,41 +42,8 @@ import (
 //   - Who may do this is decided by the caller's own Kubernetes RBAC: they must
 //     be allowed to `create` `nodes`.
 
-// MaxProvisionBody bounds the body of a request that carries SSH credentials.
-const MaxProvisionBody = 64 << 10
-
-var fingerprintRe = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
-
-// RequireNodeCreate checks, with the caller's own identity, that they could
-// create Nodes — the real-RBAC stand-in for "may this person grow the cluster".
-func RequireNodeCreate(ctx context.Context, w http.ResponseWriter, clientset *kubernetes.Clientset) bool {
-	review, err := clientset.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, &authorizationv1.SelfSubjectAccessReview{
-		Spec: authorizationv1.SelfSubjectAccessReviewSpec{
-			ResourceAttributes: &authorizationv1.ResourceAttributes{Verb: "create", Resource: "nodes"},
-		},
-	}, metav1.CreateOptions{})
-	if err != nil {
-		respond.K8sError(w, err)
-		return false
-	}
-	if !review.Status.Allowed {
-		respond.Error(w, http.StatusForbidden, "Not allowed — adding nodes requires permission to create nodes in this cluster")
-		return false
-	}
-	return true
-}
-
-// ProvisioningEnabled writes the refusal and returns false when this backend has no job registry.
-func ProvisioningEnabled(w http.ResponseWriter, provisions *provision.Registry) bool {
-	if provisions == nil {
-		respond.Error(w, http.StatusServiceUnavailable, "node provisioning is not enabled on this backend")
-		return false
-	}
-	return true
-}
-
 func (h *Handler) provisioningEnabled(w http.ResponseWriter) bool {
-	return ProvisioningEnabled(w, h.cfg.Provisions)
+	return machine.ProvisioningEnabled(w, h.cfg.Provisions)
 }
 
 // --- defaults ---
@@ -146,7 +112,7 @@ func (h *Handler) ProvisionHostKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clientset, ok := h.clientset(w, r)
-	if !ok || !RequireNodeCreate(r.Context(), w, clientset) {
+	if !ok || !machine.RequireNodeCreate(r.Context(), w, clientset) {
 		return
 	}
 	if !h.host.AllowHostKeyProbe(r) {
@@ -208,68 +174,14 @@ func sshPortAllowed(port int) bool {
 
 // --- start ---
 
-// SSHAuth is how a request logs in to a machine.
-type SSHAuth struct {
-	Type       string           `json:"type"` // "key" | "password"
-	Password   provision.Secret `json:"password"`
-	PrivateKey provision.Secret `json:"privateKey"`
-	Passphrase provision.Secret `json:"passphrase"`
-}
-
-// SSHTarget is a machine as a request names it.
-type SSHTarget struct {
-	Host               string  `json:"host"`
-	Port               int     `json:"port"`
-	Username           string  `json:"username"`
-	Auth               SSHAuth `json:"auth"`
-	HostKeyFingerprint string  `json:"hostKeyFingerprint"`
-}
-
 type provisionRequest struct {
-	Provider     string           `json:"provider"`
-	Node         SSHTarget        `json:"node"`
-	ControlPlane *SSHTarget       `json:"controlPlane"`
-	ServerURL    string           `json:"serverUrl"`
-	Token        provision.Secret `json:"token"`
-	Version      string           `json:"version"`
-	NodeName     string           `json:"nodeName"`
-}
-
-// ToTarget checks what the request said about one machine; label names it in the refusal.
-func (t SSHTarget) ToTarget(label string) (provision.Target, error) {
-	if t.Port == 0 {
-		t.Port = 22
-	}
-	if t.Username == "" {
-		return provision.Target{}, fmt.Errorf("%s: username is required", label)
-	}
-	if !fingerprintRe.MatchString(t.HostKeyFingerprint) {
-		return provision.Target{}, fmt.Errorf("%s: confirm the host key fingerprint first", label)
-	}
-	creds := provision.Credentials{Username: t.Username}
-	switch t.Auth.Type {
-	case "key":
-		if t.Auth.PrivateKey == "" {
-			return provision.Target{}, fmt.Errorf("%s: a private key is required", label)
-		}
-		creds.PrivateKey, creds.Passphrase = t.Auth.PrivateKey, t.Auth.Passphrase
-	case "password":
-		if t.Auth.Password == "" {
-			return provision.Target{}, fmt.Errorf("%s: a password is required", label)
-		}
-		creds.Password = t.Auth.Password
-	default:
-		return provision.Target{}, fmt.Errorf(`%s: auth.type must be "key" or "password"`, label)
-	}
-	if _, err := provision.ValidateTarget(context.Background(), t.Host, t.Port, t.Username); err != nil {
-		return provision.Target{}, fmt.Errorf("%s: %w", label, err)
-	}
-	return provision.Target{Host: t.Host, Port: t.Port, Creds: creds, HostKeyFingerprint: t.HostKeyFingerprint}, nil
-}
-
-// Started answers a request that started a run.
-type Started struct {
-	JobID string `json:"jobId"`
+	Provider     string             `json:"provider"`
+	Node         machine.SSHTarget  `json:"node"`
+	ControlPlane *machine.SSHTarget `json:"controlPlane"`
+	ServerURL    string             `json:"serverUrl"`
+	Token        provision.Secret   `json:"token"`
+	Version      string             `json:"version"`
+	NodeName     string             `json:"nodeName"`
 }
 
 // waitForNode returns the hook that confirms the node in the cluster.
@@ -330,12 +242,12 @@ func (h *Handler) ProvisionStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clientset := cluster.Clientset()
-	if !RequireNodeCreate(r.Context(), w, clientset) {
+	if !machine.RequireNodeCreate(r.Context(), w, clientset) {
 		return
 	}
 
 	var req provisionRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxProvisionBody))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, machine.MaxProvisionBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
 		respond.Error(w, http.StatusBadRequest, "invalid request body")
@@ -451,7 +363,7 @@ func (h *Handler) ProvisionStart(w http.ResponseWriter, r *http.Request) {
 	// goroutine holds its own copy only until it finishes.
 	req = provisionRequest{}
 	w.WriteHeader(http.StatusAccepted)
-	respond.JSON(w, Started{JobID: job.ID})
+	respond.JSON(w, machine.Started{JobID: job.ID})
 }
 
 // ProvisionStatus handles GET /api/v1/nodes/provision/{id}: the job's progress

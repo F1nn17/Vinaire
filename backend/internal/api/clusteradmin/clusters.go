@@ -1,4 +1,4 @@
-package api
+package clusteradmin
 
 import (
 	"context"
@@ -16,6 +16,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
@@ -117,13 +118,13 @@ func clusterStatus(name string, entry *clusters.Entry) string {
 // cluster-management UI. Named ListClusters (not Clusters) because Handler
 // already has a Clusters field for the registry itself.
 func (h *Handler) ListClusters(w http.ResponseWriter, r *http.Request) {
-	names := h.Clusters.Names()
-	def := h.Clusters.Default()
+	names := h.cfg.Registry.Names()
+	def := h.cfg.Registry.Default()
 
 	rows := make([]ClusterRow, len(names))
 	var wg sync.WaitGroup
 	for i, name := range names {
-		entry, _ := h.Clusters.Get(name)
+		entry, _ := h.cfg.Registry.Get(name)
 		rows[i] = ClusterRow{
 			Name: name, Default: def != nil && def.Name == name,
 			Removable: entry != nil && entry.Removable,
@@ -148,16 +149,16 @@ func (h *Handler) ListClusters(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	wg.Wait()
-	respondJSON(w, rows)
+	respond.JSON(w, rows)
 }
 
 // ClusterManagementInfo handles GET /api/v1/clusters/management.
 func (h *Handler) ClusterManagementInfo(w http.ResponseWriter, r *http.Request) {
-	if h.ClusterStore == nil {
-		respondJSON(w, ClusterManagement{Reason: "Cluster management needs somewhere to keep the encrypted registry: run Vinaire in a cluster, or set VINAIRE_DATA_DIR."})
+	if h.cfg.Store == nil {
+		respond.JSON(w, ClusterManagement{Reason: "Cluster management needs somewhere to keep the encrypted registry: run Vinaire in a cluster, or set VINAIRE_DATA_DIR."})
 		return
 	}
-	respondJSON(w, ClusterManagement{Available: true, Store: h.ClusterStore.Kind(), Encrypted: h.ClusterStore.Encrypted()})
+	respond.JSON(w, ClusterManagement{Available: true, Store: h.cfg.Store.Kind(), Encrypted: h.cfg.Store.Encrypted()})
 }
 
 var clusterNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$`)
@@ -173,10 +174,10 @@ func (e *regError) Error() string { return e.msg }
 func respondRegError(w http.ResponseWriter, err error) {
 	var re *regError
 	if errors.As(err, &re) {
-		respondError(w, re.status, re.msg)
+		respond.Error(w, re.status, re.msg)
 		return
 	}
-	respondError(w, http.StatusInternalServerError, err.Error())
+	respond.Error(w, http.StatusInternalServerError, err.Error())
 }
 
 // explainConnectError turns the commonest "I can't connect" failure into
@@ -196,14 +197,14 @@ func explainConnectError(err error) string {
 // live, and audit it. Nothing is stored or registered until the connection has
 // actually been made.
 func (h *Handler) registerCluster(ctx context.Context, r *http.Request, sc clusters.StoredCluster, hint string) (*clusters.Entry, error) {
-	if h.ClusterStore == nil {
+	if h.cfg.Store == nil {
 		return nil, &regError{http.StatusServiceUnavailable, "cluster management is unavailable here: run Vinaire in a cluster, or set VINAIRE_DATA_DIR so there is somewhere to keep the encrypted registry"}
 	}
 	sc.Name = strings.TrimSpace(sc.Name)
 	if !clusterNameRe.MatchString(sc.Name) {
 		return nil, &regError{http.StatusBadRequest, "cluster name must be 1-63 letters, digits, '.', '_' or '-'"}
 	}
-	if _, exists := h.Clusters.Get(sc.Name); exists {
+	if _, exists := h.cfg.Registry.Get(sc.Name); exists {
 		return nil, &regError{http.StatusConflict, "a cluster named " + sc.Name + " is already configured"}
 	}
 
@@ -222,8 +223,8 @@ func (h *Handler) registerCluster(ctx context.Context, r *http.Request, sc clust
 	}
 
 	if id, ok := clusters.Identity(ctx, entry.Clientset); ok {
-		for _, name := range h.Clusters.Names() {
-			if other, ok := h.Clusters.Get(name); ok {
+		for _, name := range h.cfg.Registry.Names() {
+			if other, ok := h.cfg.Registry.Get(name); ok {
 				if oid, ok := clusters.Identity(ctx, other.Clientset); ok && oid == id {
 					return nil, &regError{http.StatusConflict, "this cluster is already registered as " + name}
 				}
@@ -239,8 +240,8 @@ func (h *Handler) registerCluster(ctx context.Context, r *http.Request, sc clust
 	// Roadmap Phase 116: the registry is changed in one version-checked read-modify-write (a concurrent add or
 	// remove, here or on another replica, is never lost), and the local registry follows under the same lock the
 	// reconcile loop takes.
-	defer h.lockClusters()()
-	if err := clusters.UpdateRegistry(ctx, h.ClusterStore, func(stored []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
+	defer h.cfg.State.lock()()
+	if err := clusters.UpdateRegistry(ctx, h.cfg.Store, func(stored []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
 		for _, o := range stored {
 			if o.Name == sc.Name {
 				return nil, &regError{http.StatusConflict, "a cluster named " + sc.Name + " is already configured"}
@@ -256,12 +257,12 @@ func (h *Handler) registerCluster(ctx context.Context, r *http.Request, sc clust
 	}
 
 	entry.Fingerprint = clusters.StoredFingerprint(sc)
-	if _, exists := h.Clusters.Get(sc.Name); exists {
-		h.Clusters.Remove(sc.Name) // never two live sets of informers for one name
+	if _, exists := h.cfg.Registry.Get(sc.Name); exists {
+		h.cfg.Registry.Remove(sc.Name) // never two live sets of informers for one name
 	}
-	h.Clusters.AddDynamic(entry)
+	h.cfg.Registry.AddDynamic(entry)
 	// Server, type and origin — never a credential.
-	h.auditLog(r, "add_cluster", "", sc.Name, "server", sc.Server, "type", sc.Type, "origin", sc.Origin)
+	h.host.Audit(r, "add_cluster", "", sc.Name, "server", sc.Server, "type", sc.Type, "origin", sc.Origin)
 	return entry, nil
 }
 
@@ -288,22 +289,22 @@ type addClusterRequest struct {
 // web UI, server + bearer token form. Validates the submitted credentials
 // against a real API call before persisting or registering anything.
 func (h *Handler) AddCluster(w http.ResponseWriter, r *http.Request) {
-	if !h.requireVinaireRight(w, r, "clusters", "create") {
+	if !h.host.RequireRight(w, r, "clusters", "create") {
 		return
 	}
-	if !h.requireSecureTransport(w, r) { // the body carries a cluster's bearer token
+	if !h.host.SecureTransport(w, r) { // the body carries a cluster's bearer token
 		return
 	}
 	var req addClusterRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, "invalid request body")
+		respond.Error(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	req.Server = strings.TrimSpace(req.Server)
 	req.Token = strings.TrimSpace(req.Token)
 	req.CAData = strings.TrimSpace(req.CAData)
 	if strings.TrimSpace(req.Name) == "" || req.Server == "" || req.Token == "" {
-		respondError(w, http.StatusBadRequest, "name, server, and token are all required")
+		respond.Error(w, http.StatusBadRequest, "name, server, and token are all required")
 		return
 	}
 	entry, err := h.registerCluster(r.Context(), r, clusters.StoredCluster{
@@ -313,7 +314,7 @@ func (h *Handler) AddCluster(w http.ResponseWriter, r *http.Request) {
 		respondRegError(w, err)
 		return
 	}
-	respondJSON(w, clusterRowFor(entry))
+	respond.JSON(w, clusterRowFor(entry))
 }
 
 // --- kubeconfig import ---
@@ -342,11 +343,11 @@ type KubeconfigPreview struct {
 func decodeKubeconfigRequest(w http.ResponseWriter, r *http.Request) (kubeconfigRequest, bool) {
 	var req kubeconfigRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxKubeconfigBytes+4096)).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, "invalid request body (a kubeconfig must be under 1 MiB)")
+		respond.Error(w, http.StatusBadRequest, "invalid request body (a kubeconfig must be under 1 MiB)")
 		return req, false
 	}
 	if strings.TrimSpace(req.Kubeconfig) == "" {
-		respondError(w, http.StatusBadRequest, "paste or upload a kubeconfig")
+		respond.Error(w, http.StatusBadRequest, "paste or upload a kubeconfig")
 		return req, false
 	}
 	return req, true
@@ -354,7 +355,7 @@ func decodeKubeconfigRequest(w http.ResponseWriter, r *http.Request) (kubeconfig
 
 // PreviewKubeconfig handles POST /api/v1/clusters/import-kubeconfig/preview.
 func (h *Handler) PreviewKubeconfig(w http.ResponseWriter, r *http.Request) {
-	if !h.requireSecureTransport(w, r) { // a kubeconfig holds a credential: never over plain http
+	if !h.host.SecureTransport(w, r) { // a kubeconfig holds a credential: never over plain http
 		return
 	}
 	req, ok := decodeKubeconfigRequest(w, r)
@@ -363,7 +364,7 @@ func (h *Handler) PreviewKubeconfig(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, err := clientcmd.Load([]byte(req.Kubeconfig))
 	if err != nil {
-		respondError(w, http.StatusBadRequest, "couldn't parse the kubeconfig: "+err.Error())
+		respond.Error(w, http.StatusBadRequest, "couldn't parse the kubeconfig: "+err.Error())
 		return
 	}
 	p := KubeconfigPreview{Current: cfg.CurrentContext, Contexts: []string{}}
@@ -376,7 +377,7 @@ func (h *Handler) PreviewKubeconfig(w http.ResponseWriter, r *http.Request) {
 	} else {
 		p.Selected, p.Server, p.CredentialKind, p.InsecureTLS = info.Context, info.Server, info.CredentialKind, info.InsecureTLS
 	}
-	respondJSON(w, p)
+	respond.JSON(w, p)
 }
 
 // ImportKubeconfig handles POST /api/v1/clusters/import-kubeconfig — add a
@@ -385,10 +386,10 @@ func (h *Handler) PreviewKubeconfig(w http.ResponseWriter, r *http.Request) {
 // accepted, and exec/auth-provider plugins are refused (they'd run commands
 // on the Vinaire host).
 func (h *Handler) ImportKubeconfig(w http.ResponseWriter, r *http.Request) {
-	if !h.requireVinaireRight(w, r, "clusters", "create") {
+	if !h.host.RequireRight(w, r, "clusters", "create") {
 		return
 	}
-	if !h.requireSecureTransport(w, r) { // a kubeconfig holds a credential: never over plain http
+	if !h.host.SecureTransport(w, r) { // a kubeconfig holds a credential: never over plain http
 		return
 	}
 	req, ok := decodeKubeconfigRequest(w, r)
@@ -397,7 +398,7 @@ func (h *Handler) ImportKubeconfig(w http.ResponseWriter, r *http.Request) {
 	}
 	info, err := clusters.ParseKubeconfig([]byte(req.Kubeconfig), clusters.ParseOptions{Context: req.Context})
 	if err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	name := strings.TrimSpace(req.Name)
@@ -411,23 +412,23 @@ func (h *Handler) ImportKubeconfig(w http.ResponseWriter, r *http.Request) {
 		respondRegError(w, err)
 		return
 	}
-	respondJSON(w, clusterRowFor(entry))
+	respond.JSON(w, clusterRowFor(entry))
 }
 
 // --- local discovery ---
 
 // DiscoverClusters handles GET /api/v1/clusters/discover.
 func (h *Handler) DiscoverClusters(w http.ResponseWriter, r *http.Request) {
-	if !h.requireVinaireRight(w, r, "clusters", "create") {
+	if !h.host.RequireRight(w, r, "clusters", "create") {
 		return
 	}
 	var registered []*clusters.Entry
-	for _, name := range h.Clusters.Names() {
-		if e, ok := h.Clusters.Get(name); ok {
+	for _, name := range h.cfg.Registry.Names() {
+		if e, ok := h.cfg.Registry.Get(name); ok {
 			registered = append(registered, e)
 		}
 	}
-	respondJSON(w, clusters.Discover(r.Context(), clusters.DiscoverOptions{ExtraPaths: h.DiscoveryPaths, Registered: registered}))
+	respond.JSON(w, clusters.Discover(r.Context(), clusters.DiscoverOptions{ExtraPaths: h.cfg.DiscoveryPaths, Registered: registered}))
 }
 
 type addDiscoveredRequest struct {
@@ -440,21 +441,21 @@ type addDiscoveredRequest struct {
 // sends only the candidate id from a discovery scan — never a file path — and
 // the server re-resolves it against the fixed list of locations it scans.
 func (h *Handler) AddDiscoveredCluster(w http.ResponseWriter, r *http.Request) {
-	if !h.requireVinaireRight(w, r, "clusters", "create") {
+	if !h.host.RequireRight(w, r, "clusters", "create") {
 		return
 	}
 	var req addDiscoveredRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil || req.ID == "" {
-		respondError(w, http.StatusBadRequest, `request body must be {"id": "<discovered cluster id>"}`)
+		respond.Error(w, http.StatusBadRequest, `request body must be {"id": "<discovered cluster id>"}`)
 		return
 	}
-	info, ctxName, err := clusters.ExtractCandidate(req.ID, h.DiscoveryPaths)
+	info, ctxName, err := clusters.ExtractCandidate(req.ID, h.cfg.DiscoveryPaths)
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, clusters.ErrNoSuchCandidate) {
 			status = http.StatusNotFound
 		}
-		respondError(w, status, err.Error())
+		respond.Error(w, status, err.Error())
 		return
 	}
 	name := strings.TrimSpace(req.Name)
@@ -468,7 +469,7 @@ func (h *Handler) AddDiscoveredCluster(w http.ResponseWriter, r *http.Request) {
 		respondRegError(w, err)
 		return
 	}
-	respondJSON(w, clusterRowFor(entry))
+	respond.JSON(w, clusterRowFor(entry))
 }
 
 // --- type override ---
@@ -481,25 +482,25 @@ type setTypeRequest struct {
 // detection. Persisted for clusters added through the UI; for an
 // env-configured cluster it lasts until the next restart.
 func (h *Handler) SetClusterType(w http.ResponseWriter, r *http.Request) {
-	if !h.requireVinaireRight(w, r, "clusters", "update") {
+	if !h.host.RequireRight(w, r, "clusters", "update") {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	entry, ok := h.Clusters.Get(name)
+	entry, ok := h.cfg.Registry.Get(name)
 	if !ok {
-		respondError(w, http.StatusNotFound, "no such cluster")
+		respond.Error(w, http.StatusNotFound, "no such cluster")
 		return
 	}
 	var req setTypeRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil || !clusters.ValidType(req.Type) {
-		respondError(w, http.StatusBadRequest, "type must be one of k3s, k3d, kind, minikube, microk8s, kubeadm, managed, unknown")
+		respond.Error(w, http.StatusBadRequest, "type must be one of k3s, k3d, kind, minikube, microk8s, kubeadm, managed, unknown")
 		return
 	}
 
 	persisted := false
-	if entry.Removable && h.ClusterStore != nil {
-		defer h.lockClusters()()
-		err := clusters.UpdateRegistry(r.Context(), h.ClusterStore, func(stored []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
+	if entry.Removable && h.cfg.Store != nil {
+		defer h.cfg.State.lock()()
+		err := clusters.UpdateRegistry(r.Context(), h.cfg.Store, func(stored []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
 			persisted = false
 			next := append([]clusters.StoredCluster(nil), stored...)
 			for i := range next {
@@ -511,13 +512,13 @@ func (h *Handler) SetClusterType(w http.ResponseWriter, r *http.Request) {
 			return next, nil
 		})
 		if err != nil {
-			respondError(w, http.StatusInternalServerError, "failed to save clusters: "+err.Error())
+			respond.Error(w, http.StatusInternalServerError, "failed to save clusters: "+err.Error())
 			return
 		}
 	}
 	entry.SetType(req.Type)
-	h.auditLog(r, "set_cluster_type", "", name, "type", req.Type)
-	respondJSON(w, map[string]any{"status": "ok", "persisted": persisted})
+	h.host.Audit(r, "set_cluster_type", "", name, "type", req.Type)
+	respond.JSON(w, map[string]any{"status": "ok", "persisted": persisted})
 }
 
 // RemoveCluster handles DELETE /api/v1/clusters/{name} — the counterpart
@@ -526,27 +527,27 @@ func (h *Handler) SetClusterType(w http.ResponseWriter, r *http.Request) {
 // dynamically, since those would just reappear on the next restart from their
 // env var anyway.
 func (h *Handler) RemoveCluster(w http.ResponseWriter, r *http.Request) {
-	if !h.requireVinaireRight(w, r, "clusters", "delete") {
+	if !h.host.RequireRight(w, r, "clusters", "delete") {
 		return
 	}
-	if h.ClusterStore == nil {
-		respondError(w, http.StatusServiceUnavailable, "cluster management is unavailable here")
+	if h.cfg.Store == nil {
+		respond.Error(w, http.StatusServiceUnavailable, "cluster management is unavailable here")
 		return
 	}
 
 	name := chi.URLParam(r, "name")
-	entry, exists := h.Clusters.Get(name)
+	entry, exists := h.cfg.Registry.Get(name)
 	if !exists {
-		respondError(w, http.StatusNotFound, "no such cluster")
+		respond.Error(w, http.StatusNotFound, "no such cluster")
 		return
 	}
 	if !entry.Removable {
-		respondError(w, http.StatusBadRequest, "this cluster is configured via an environment variable and can't be removed here")
+		respond.Error(w, http.StatusBadRequest, "this cluster is configured via an environment variable and can't be removed here")
 		return
 	}
 
-	defer h.lockClusters()()
-	if err := clusters.UpdateRegistry(r.Context(), h.ClusterStore, func(stored []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
+	defer h.cfg.State.lock()()
+	if err := clusters.UpdateRegistry(r.Context(), h.cfg.Store, func(stored []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
 		kept := make([]clusters.StoredCluster, 0, len(stored))
 		for _, sc := range stored {
 			if sc.Name != name {
@@ -555,19 +556,19 @@ func (h *Handler) RemoveCluster(w http.ResponseWriter, r *http.Request) {
 		}
 		return kept, nil
 	}); err != nil {
-		respondError(w, http.StatusInternalServerError, "failed to save clusters: "+err.Error())
+		respond.Error(w, http.StatusInternalServerError, "failed to save clusters: "+err.Error())
 		return
 	}
 
-	h.Clusters.Remove(name)
-	if h.GitOps != nil {
-		h.GitOps.ForgetCluster(r.Context(), name) // its sources apply to a cluster that's gone
+	h.cfg.Registry.Remove(name)
+	if h.cfg.ForgetCluster != nil {
+		h.cfg.ForgetCluster(r.Context(), name) // its sources apply to a cluster that's gone
 	}
 	statusMu.Lock()
 	delete(statusCache, name)
 	statusMu.Unlock()
-	h.auditLog(r, "remove_cluster", "", name)
-	respondJSON(w, map[string]string{"status": "ok"})
+	h.host.Audit(r, "remove_cluster", "", name)
+	respond.JSON(w, map[string]string{"status": "ok"})
 }
 
 type rotateRequest struct {
@@ -580,33 +581,33 @@ type rotateRequest struct {
 // cluster (compared by the kube-system namespace UID, as when adding), is verified with a
 // real call before anything is saved, and is audited without the token.
 func (h *Handler) RotateClusterCredentials(w http.ResponseWriter, r *http.Request) {
-	if !h.requireVinaireRight(w, r, "clusters", "update") {
+	if !h.host.RequireRight(w, r, "clusters", "update") {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	if !h.requireSecureTransport(w, r) {
+	if !h.host.SecureTransport(w, r) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	old, ok := h.Clusters.Get(name)
+	old, ok := h.cfg.Registry.Get(name)
 	if !ok || !old.Removable {
-		respondError(w, http.StatusNotFound, "no such cluster, or it is configured by the deployment and can't be changed here")
+		respond.Error(w, http.StatusNotFound, "no such cluster, or it is configured by the deployment and can't be changed here")
 		return
 	}
-	if h.ClusterStore == nil {
-		respondError(w, http.StatusServiceUnavailable, "cluster management is unavailable here")
+	if h.cfg.Store == nil {
+		respond.Error(w, http.StatusServiceUnavailable, "cluster management is unavailable here")
 		return
 	}
 	var req rotateRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil || strings.TrimSpace(req.Token) == "" {
-		respondError(w, http.StatusBadRequest, `request body must be {"token": "<new bearer token>"}`)
+		respond.Error(w, http.StatusBadRequest, `request body must be {"token": "<new bearer token>"}`)
 		return
 	}
 	req.Token = strings.TrimSpace(req.Token)
 
-	stored, err := h.ClusterStore.Load(r.Context())
+	stored, err := h.cfg.Store.Load(r.Context())
 	if err != nil {
-		respondError(w, http.StatusInternalServerError, "failed to load existing clusters: "+err.Error())
+		respond.Error(w, http.StatusInternalServerError, "failed to load existing clusters: "+err.Error())
 		return
 	}
 	idx := -1
@@ -616,34 +617,34 @@ func (h *Handler) RotateClusterCredentials(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	if idx < 0 {
-		respondError(w, http.StatusNotFound, "no such cluster")
+		respond.Error(w, http.StatusNotFound, "no such cluster")
 		return
 	}
 	if stored[idx].Kubeconfig != "" {
-		respondError(w, http.StatusConflict, "this cluster was added from a kubeconfig, whose credentials may be a certificate — import the new kubeconfig instead")
+		respond.Error(w, http.StatusConflict, "this cluster was added from a kubeconfig, whose credentials may be a certificate — import the new kubeconfig instead")
 		return
 	}
 	updated := stored[idx]
 	updated.Token = req.Token
 	entry, err := clusters.EntryFromStored(updated)
 	if err != nil {
-		respondError(w, http.StatusBadRequest, "failed to build a client for this cluster: "+err.Error())
+		respond.Error(w, http.StatusBadRequest, "failed to build a client for this cluster: "+err.Error())
 		return
 	}
 	if err := clusters.VerifyConnection(entry); err != nil {
-		respondError(w, http.StatusBadRequest, "the new token doesn't work: "+explainConnectError(err))
+		respond.Error(w, http.StatusBadRequest, "the new token doesn't work: "+explainConnectError(err))
 		return
 	}
 	// the same cluster: a token for some other one must not replace this one's
 	if oid, ok1 := clusters.Identity(r.Context(), old.Clientset); ok1 {
 		if nid, ok2 := clusters.Identity(r.Context(), entry.Clientset); ok2 && nid != oid {
-			respondError(w, http.StatusConflict, "the new token belongs to a different cluster")
+			respond.Error(w, http.StatusConflict, "the new token belongs to a different cluster")
 			return
 		}
 	}
 	var final clusters.StoredCluster
-	defer h.lockClusters()()
-	if err := clusters.UpdateRegistry(r.Context(), h.ClusterStore, func(now []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
+	defer h.cfg.State.lock()()
+	if err := clusters.UpdateRegistry(r.Context(), h.cfg.Store, func(now []clusters.StoredCluster) ([]clusters.StoredCluster, error) {
 		next := append([]clusters.StoredCluster(nil), now...)
 		for i := range next { // the list as it is now: only this cluster's token changes
 			if next[i].Name == name && next[i].Kubeconfig == "" {
@@ -656,21 +657,21 @@ func (h *Handler) RotateClusterCredentials(w http.ResponseWriter, r *http.Reques
 	}); err != nil {
 		var re *regError
 		if errors.As(err, &re) {
-			respondError(w, re.status, re.msg)
+			respond.Error(w, re.status, re.msg)
 			return
 		}
-		respondError(w, http.StatusInternalServerError, "failed to save clusters: "+err.Error())
+		respond.Error(w, http.StatusInternalServerError, "failed to save clusters: "+err.Error())
 		return
 	}
 	entry.Fingerprint = clusters.StoredFingerprint(final)
 	entry.SetType(old.Type())
-	h.Clusters.Remove(name)
-	h.Clusters.AddDynamic(entry)
+	h.cfg.Registry.Remove(name)
+	h.cfg.Registry.AddDynamic(entry)
 	state, exp := clusters.CredentialHealth(req.Token, time.Now())
 	expires := ""
 	if exp != nil {
 		expires = exp.UTC().Format(time.RFC3339)
 	}
-	h.auditLog(r, "rotate-cluster-credentials", "", name, "credential", state, "expires", expires)
-	respondJSON(w, clusterRowFor(entry))
+	h.host.Audit(r, "rotate-cluster-credentials", "", name, "credential", state, "expires", expires)
+	respond.JSON(w, clusterRowFor(entry))
 }
