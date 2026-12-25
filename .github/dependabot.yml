@@ -8,6 +8,11 @@ updates:
     groups:
       kubernetes:
         patterns: ["k8s.io/*", "sigs.k8s.io/*"]
+    # Helm 3 is built against one client-go minor: a newer one does not compile (PR #201 broke main).
+    # Patch releases still come; a minor is taken by hand, together with a Helm release that supports it.
+    ignore:
+      - dependency-name: "k8s.io/*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: npm
     directory: /frontend
     schedule: {interval: weekly}
