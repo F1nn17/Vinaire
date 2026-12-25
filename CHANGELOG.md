@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arrows are off. A person who may not list autoscalers is told that they could not be checked.
 
 ### Fixed
+- **A closed terminal says why, at once** (Roadmap Phase 161). When a session ended (sign-out, revoke, expiry, a cluster
+  removed or its credentials replaced) while the cluster had not yet answered the request to open a pod's terminal, nothing
+  was said and no `exec-ended` record was written until the cluster answered. Both happen at once now. A node terminal ended
+  that way while it was still connecting shows `[session closed: …]` instead of the error of the step that was cancelled.
 - A long value in a detail page's card (an image with its digest) no longer runs out of the card: it wraps, and is copied
   as it is. The same for the names in "Uses these Secrets and ConfigMaps" and the images in a Deployment's revisions.
 - **A panic in the background no longer ends the process** (audit 13 W-2). The router's recovery covered only a request's own
