@@ -23,7 +23,7 @@ Part of [AGENTS.md](../../AGENTS.md).
 │   │   ├── clusteradmin/   another: the cluster registry, SSH import/create
 │   │   ├── signin/         another: Keycloak sign-in, groups as rights, sessions, back-channel logout
 │   │   └── machine/        what nodes and clusteradmin share about a machine reached over SSH
-│   ├── internal/safego/    recovery of panics outside a request's goroutine
+│   ├── internal/safego/    recovery of panics: goroutines and the router's middleware
 │   └── internal/stream/    informers + WebSocket fan-out for live updates
 ├── keycloak/               Throwaway dev-only Keycloak (docker-compose) for
 │                           local OIDC login — see its README

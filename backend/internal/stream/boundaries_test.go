@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -26,6 +27,7 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // socketPair is a WebSocket and its other end.
@@ -150,17 +152,20 @@ func TestTheFirstContainerIsTheDefault(t *testing.T) {
 	}
 }
 
-// A terminal that is closed because its session ended says so: to the person, and in the audit record.
+// A terminal that is closed because its session ended says so: to the person, and in the audit record. The cluster
+// here has taken the upgrade request and not answered it, which client-go waits out whatever its context says: the
+// person must be told all the same, not when (or if) the cluster answers.
 func TestARevokedTerminalIsAuditedWithWhy(t *testing.T) {
 	defer setSessionCheckInterval(20 * time.Millisecond)()
+	asked, answer := make(chan struct{}), make(chan struct{})
+	var once sync.Once
 	api := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select { // the cluster takes the request and never finishes it: the terminal stays open
-		case <-r.Context().Done():
-		case <-time.After(10 * time.Second):
-		}
+		once.Do(func() { close(asked) })
+		<-answer // not before the test is over
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	t.Cleanup(api.Close)
+	t.Cleanup(func() { close(answer) }) // runs first: Close waits for the handler
 	entry, err := clusters.EntryFromRESTConfig("home", &rest.Config{Host: api.URL, TLSClientConfig: rest.TLSClientConfig{Insecure: true}}, "")
 	if err != nil {
 		t.Fatal(err)
@@ -191,7 +196,11 @@ func TestARevokedTerminalIsAuditedWithWhy(t *testing.T) {
 	if got := records.wait(t, "exec"); got[auditlog.DetailKubernetesUser] != "alice@k8s" {
 		t.Errorf("start record: %v", got)
 	}
-	time.Sleep(100 * time.Millisecond)
+	select { // the terminal is waiting for the cluster's answer
+	case <-asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the cluster was never asked")
+	}
 	mgr.Sessions.Delete("s")
 	got := strings.Join(readAll(t, c), "\n")
 	if !strings.Contains(got, "session closed: "+ReasonSessionEnded) {
@@ -199,6 +208,40 @@ func TestARevokedTerminalIsAuditedWithWhy(t *testing.T) {
 	}
 	if end := records.wait(t, "exec-ended"); end["closed_by"] != ReasonSessionEnded {
 		t.Errorf("end record: %v", end)
+	}
+}
+
+// What a stream left behind by untilDone still produces does not follow the closing words.
+func TestNothingFollowsTheClosingWordsOfATerminal(t *testing.T) {
+	wrote := make(chan error, 1)
+	ui := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		out := &wsWriter{conn: conn}
+		_ = out.writeLast("closed")
+		_, err = out.Write([]byte("late output"))
+		wrote <- err
+	}))
+	t.Cleanup(ui.Close)
+	c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(ui.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(readAll(t, c), "\n"); got != "closed" {
+		t.Errorf("the person received %q", got)
+	}
+	if err := <-wrote; !errors.Is(err, errWriterDone) {
+		t.Errorf("the late write: %v", err)
+	}
+}
+
+// The terminal's stream runs on a goroutine of its own: a panic there is recovered and reported as a failure.
+func TestAPanicInTheTerminalStreamIsAFailure(t *testing.T) {
+	if err := untilDone(context.Background(), func() error { panic("x") }); !errors.Is(err, safego.ErrPanicked) {
+		t.Errorf("got %v", err)
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/config"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // routerDeps is everything the HTTP routes need. Building the router is its own
@@ -54,7 +55,7 @@ func newRouter(d routerDeps) *chi.Mux {
 		r.Use(d.tracing)
 	}
 	r.Use(requestLogger)
-	r.Use(middleware.Recoverer)
+	r.Use(safego.Recoverer) // not chi's: that one prints the panic value
 	r.Use(securityHeaders)
 	// state-changing requests must come from this site or an allowed origin (CSRF defence in depth)
 	var originOpts []api.OriginOption

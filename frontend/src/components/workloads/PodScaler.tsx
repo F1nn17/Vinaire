@@ -4,26 +4,31 @@ import { useEffect, useId, useRef, useState } from "react";
 import { t } from "@/lib/i18n/translate";
 import { useResourceTable } from "@/lib/api/allResources";
 import { scaleDeployment } from "@/lib/api/deploymentActions";
+import { scaleStatefulSet } from "@/lib/api/statefulsetActions";
 import { friendlyErrorMessage } from "@/lib/api/errors";
 import { ApiError } from "@/lib/api/http";
 import { useCurrentCluster } from "@/lib/clusterStore";
-import type { DeploymentPodRow } from "@/lib/types";
+import type { DeploymentPodRow, ScaleDownClaims } from "@/lib/types";
 import { ChevronDownIcon } from "@/components/icons";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 
-// The Deployment page's ring of pods with the two arrows that scale it (Roadmap Phase 154). It adds no
-// write: the arrows call the same scale endpoint as the Scale button. Clicks are collected for a second,
-// so several of them make one request; reaching 0 asks first; an autoscaler turns the arrows off.
+// The ring of pods with the two arrows that scale a Deployment or a StatefulSet (Roadmap Phases 154 and
+// 160). It adds no write: the arrows call the same scale endpoint as the page's Scale button. Clicks are
+// collected for a second, so several of them make one request; reaching 0 asks first, and so does any
+// removal that would delete volume claims; an autoscaler turns the arrows off.
 
 export const SCALE_DEBOUNCE_MS = 1000;
 
 const HPA_KEY = "autoscaling/v2/horizontalpodautoscalers";
 
 type Props = {
+  kind: "Deployment" | "StatefulSet";
   namespace: string;
   name: string;
   desired: number;
-  paused: boolean;
+  paused?: boolean;
+  // a StatefulSet only: what removing pods does to its volume claims
+  claims?: ScaleDownClaims;
   pods: DeploymentPodRow[];
   refresh: () => unknown;
   onScaled: (replicas: number) => void;
@@ -34,17 +39,20 @@ type Props = {
 export function PodScaler(props: Props) {
   const cluster = useCurrentCluster();
   return (
-    <Scaler key={`${cluster}/${props.namespace}/${props.name}`} {...props} />
+    <Scaler
+      key={`${cluster}/${props.kind}/${props.namespace}/${props.name}`}
+      {...props}
+    />
   );
 }
 
-// The autoscaler that targets this Deployment, read as the signed-in user. A person who may not list
+// The autoscaler that targets this object, read as the signed-in user. A person who may not list
 // HorizontalPodAutoscalers (or a failed read) gets "unknown": the arrows stay usable and say so.
-function useAutoscaler(namespace: string, name: string) {
+function useAutoscaler(kind: Props["kind"], namespace: string, name: string) {
   const { data, error } = useResourceTable(HPA_KEY, namespace);
   if (data) {
     const ref = data.columns.findIndex((c) => c.name === "Reference");
-    const hit = data.rows.find((r) => r.cells[ref] === `Deployment/${name}`);
+    const hit = data.rows.find((r) => r.cells[ref] === `${kind}/${name}`);
     if (hit) return { state: "found" as const, hpa: hit.name };
     if (ref < 0 || data.truncated) return { state: "unknown" as const };
     return { state: "none" as const };
@@ -57,6 +65,8 @@ function useAutoscaler(namespace: string, name: string) {
 }
 
 function Scaler({
+  kind,
+  claims,
   namespace,
   name,
   desired,
@@ -65,7 +75,7 @@ function Scaler({
   refresh,
   onScaled,
 }: Props) {
-  const autoscaler = useAutoscaler(namespace, name);
+  const autoscaler = useAutoscaler(kind, namespace, name);
   // what was clicked and not yet seen in the cluster: from `base` replicas to `target`
   const [change, setChange] = useState<{
     base: number;
@@ -74,11 +84,11 @@ function Scaler({
   const [phase, setPhase] = useState<"idle" | "confirm" | "sending">("idle");
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const latest = useRef({ desired, state: autoscaler.state });
+  const latest = useRef({ desired, state: autoscaler.state, claims });
   const note = useId();
 
   useEffect(() => {
-    latest.current = { desired, state: autoscaler.state };
+    latest.current = { desired, state: autoscaler.state, claims };
   });
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -90,7 +100,9 @@ function Scaler({
   async function send(replicas: number) {
     setPhase("sending");
     try {
-      await scaleDeployment(namespace, name, replicas);
+      const scale =
+        kind === "Deployment" ? scaleDeployment : scaleStatefulSet;
+      await scale(namespace, name, replicas);
       onScaled(replicas);
     } catch (err) {
       setError(friendlyErrorMessage(err));
@@ -114,7 +126,10 @@ function Scaler({
           "The replica count was changed elsewhere meanwhile. Nothing was sent.",
         ),
       );
-    } else if (replicas === 0) {
+    } else if (
+      replicas === 0 ||
+      (latest.current.claims === "deleted" && replicas < base)
+    ) {
       setPhase("confirm");
     } else {
       void send(replicas);
@@ -214,20 +229,46 @@ function Scaler({
       </div>
       <ConfirmModal
         open={phase === "confirm"}
-        title={t("Scale to 0?")}
-        message={t(
-          "All pods of “{name}” will be stopped. The deployment stays: scale it up to start them again.",
-          { name },
-        )}
-        confirmLabel={t("Scale to 0")}
+        title={t("Scale to {n}?", { n: target })}
+        message={scaleDownMessage(kind, claims, name, target)}
+        confirmLabel={t("Scale to {n}", { n: target })}
         danger
-        onConfirm={() => void send(0)}
+        onConfirm={() => void send(target)}
         onCancel={() => {
           setChange(null);
           setPhase("idle");
         }}
       />
     </section>
+  );
+}
+
+// What the person is asked before pods are removed. A StatefulSet's volume claims stay, unless its
+// persistentVolumeClaimRetentionPolicy.whenScaled is Delete.
+function scaleDownMessage(
+  kind: Props["kind"],
+  claims: ScaleDownClaims | undefined,
+  name: string,
+  target: number,
+): string {
+  if (kind === "Deployment")
+    return t(
+      "All pods of “{name}” will be stopped. The deployment stays: scale it up to start them again.",
+      { name },
+    );
+  if (claims === "deleted")
+    return t(
+      "Pods of “{name}” will be removed, {n} will remain. The volume claims (PVC) of the removed pods will be deleted (retention policy whenScaled: Delete): their data is lost unless the volume itself is retained. Scaling up creates new, empty claims.",
+      { name, n: target },
+    );
+  if (claims === "kept")
+    return t(
+      "All pods of “{name}” will be stopped. The StatefulSet and its volume claims (PVC) stay, with their data: scale it up to start them again.",
+      { name },
+    );
+  return t(
+    "All pods of “{name}” will be stopped. The StatefulSet stays: scale it up to start them again.",
+    { name },
   );
 }
 

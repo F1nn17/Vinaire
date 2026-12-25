@@ -8,12 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **The ring of pods on the StatefulSet page** (Roadmap Phase 160), with the same arrows as on the Deployment page. The
+  confirmation before 0 says that the volume claims stay; for a StatefulSet whose
+  `persistentVolumeClaimRetentionPolicy.whenScaled` is `Delete` the arrows ask before any reduction and say that the
+  claims of the removed pods are deleted.
 - **A ring of pods on the Deployment page** (Roadmap Phase 154): how many pods there are and how many are ready,
   starting, failing or terminating, with up and down arrows that scale the Deployment. The clicks of one second make
   one request (the existing scale call), reaching 0 asks first, and with a HorizontalPodAutoscaler on the Deployment the
   arrows are off. A person who may not list autoscalers is told that they could not be checked.
 
 ### Fixed
+- **A panic in a request no longer prints its value** (Roadmap Phase 159). The router's recovery wrote it to stderr, and it
+  can quote cluster data. The log now has the panic's type, the stack, the request id and the route pattern; the value only
+  for Go's own runtime errors. The answer is `500` with `{"error":"internal error"}` (before, an empty body), and
+  `vinaire_panics_recovered_total{where="request"}` counts it.
+- **A closed terminal says why, at once** (Roadmap Phase 161). When a session ended (sign-out, revoke, expiry, a cluster
+  removed or its credentials replaced) while the cluster had not yet answered the request to open a pod's terminal, nothing
+  was said and no `exec-ended` record was written until the cluster answered. Both happen at once now. A node terminal ended
+  that way while it was still connecting shows `[session closed: …]` instead of the error of the step that was cancelled.
 - A long value in a detail page's card (an image with its digest) no longer runs out of the card: it wraps, and is copied
   as it is. The same for the names in "Uses these Secrets and ConfigMaps" and the images in a Deployment's revisions.
 - **A panic in the background no longer ends the process** (audit 13 W-2). The router's recovery covered only a request's own

@@ -21,7 +21,10 @@ type StatefulSetDetailResponse struct {
 	StatusColor string `json:"statusColor"`
 	Ready       string `json:"ready"`
 	// DesiredReplicas backs Roadmap Phase 33's Scale control.
-	DesiredReplicas int32              `json:"desiredReplicas"`
+	DesiredReplicas int32 `json:"desiredReplicas"`
+	// ScaleDownClaims is what removing pods does to the volume claims (scaleDownClaims), so that the
+	// ring's confirmation can say it.
+	ScaleDownClaims string             `json:"scaleDownClaims"`
 	ServiceName     string             `json:"serviceName"`
 	UpdateStrategy  string             `json:"updateStrategy"`
 	Image           string             `json:"image"`
@@ -91,6 +94,7 @@ func buildStatefulSetDetail(s appsv1.StatefulSet, events []corev1.Event, pods *c
 		StatusColor:     string(color),
 		Ready:           formatReady(s.Status.ReadyReplicas, desired),
 		DesiredReplicas: desired,
+		ScaleDownClaims: scaleDownClaims(s.Spec),
 		ServiceName:     s.Spec.ServiceName,
 		UpdateStrategy:  string(s.Spec.UpdateStrategy.Type),
 		Image:           image,
@@ -100,4 +104,17 @@ func buildStatefulSetDetail(s appsv1.StatefulSet, events []corev1.Event, pods *c
 		Events:          eventRows,
 		YAML:            yaml,
 	}
+}
+
+// scaleDownClaims: "none" without volumeClaimTemplates, "deleted" when the retention policy removes
+// the claims of the pods taken away, "kept" otherwise (the default, Retain).
+func scaleDownClaims(spec appsv1.StatefulSetSpec) string {
+	if len(spec.VolumeClaimTemplates) == 0 {
+		return "none"
+	}
+	policy := spec.PersistentVolumeClaimRetentionPolicy
+	if policy != nil && policy.WhenScaled == appsv1.DeletePersistentVolumeClaimRetentionPolicyType {
+		return "deleted"
+	}
+	return "kept"
 }

@@ -173,6 +173,8 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
   `AfterFunc` callback recovers: `safego.Go`, or `defer safego.Recover(place)`, or a recover of its own that calls
   `safego.Report` and still does what its waiters need (sends on the channel, closes it, fails the job, ends the stream).
   `TestEveryGoroutineRecoversAPanic` holds it. The panic value is never logged, returned or stored.
+- **A request's own panic** is recovered by `safego.Recoverer` in the router; chi's `middleware.Recoverer` prints the value
+  and is not used.
 
 ## Performance rules (Phase 140)
 
