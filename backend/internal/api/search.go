@@ -2,8 +2,11 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -59,6 +62,10 @@ func listPage(page string) func(string, string) string {
 	return func(string, string) string { return page }
 }
 
+// searchLater is the kinds no informer holds, which are always listed as the caller. They come last in searchKinds,
+// so when the kinds served from the cache already fill the answer, their lists aren't needed and aren't made.
+var searchLater = map[string]bool{"persistentvolumeclaims": true, "configmaps": true, "secrets": true, "ingresses": true}
+
 // searchBudget is how long a search waits for its kinds. What isn't there by then is named to the caller (the
 // header searchSkippedHeader) instead of making them wait; its list goes on and is in the cache for the next one.
 const searchBudget = 2500 * time.Millisecond
@@ -77,6 +84,13 @@ type kindResult struct {
 // across every already-implemented, browsable resource kind, in the order of
 // searchKinds, up to the limit. A kind the caller may not list is skipped;
 // one that couldn't be searched in time is named in searchSkippedHeader.
+//
+// Once the kinds earlier in the order fill the limit, the answer is given at
+// once. The kinds of searchLater aren't asked for until those served from the
+// cache have answered, and not at all if these fill the limit by themselves.
+// A request that stops waiting for a question doesn't cancel it: the access
+// reviews and the lists are shared (singleflight) and run on a context of
+// their own, so nobody is ever handed the error of somebody else's departure.
 //
 // The names of the watched kinds (pods, deployments, statefulsets,
 // daemonsets, jobs, nodes) come from the live stream's informers after the
@@ -112,23 +126,63 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 
 	// side by side, so that a slow kind doesn't keep the ones after it from being searched
 	found := make([]chan kindResult, len(searchKinds))
-	for i, k := range searchKinds {
+	for i := range found {
 		found[i] = make(chan kindResult, 1)
-		go func() {
-			found[i] <- h.searchKind(ctx, who, entry, cfg, cs, k.gvr, match)
-		}()
 	}
+	ask := func(i int) kindResult {
+		return h.searchKind(ctx, who, entry, cfg, cs, searchKinds[i].gvr, match)
+	}
+	// what the cache serves is waited for before the lists of searchLater are made
+	var cached sync.WaitGroup
+	var cachedMatches atomic.Int64
+	var cachedRefusal atomic.Bool
+	names := entry.NameCache()
+	for i, k := range searchKinds {
+		switch {
+		case searchLater[k.gvr.Resource]:
+		case names != nil && names.Usable(k.gvr):
+			cached.Add(1)
+			go func() {
+				defer cached.Done()
+				res := ask(i)
+				cachedMatches.Add(int64(len(res.matches)))
+				if res.refuse {
+					cachedRefusal.Store(true)
+				}
+				found[i] <- res
+			}()
+		default:
+			go func() { found[i] <- ask(i) }()
+		}
+	}
+	go func() {
+		cached.Wait()
+		// not needed: the answer is full or refused already, or has been given. Past the budget they are still asked
+		// for, so that the next search finds them
+		unneeded := cachedMatches.Load() >= searchResultLimit || cachedRefusal.Load() || errors.Is(ctx.Err(), context.Canceled)
+		for i, k := range searchKinds {
+			switch {
+			case !searchLater[k.gvr.Resource]:
+			case unneeded:
+				found[i] <- kindResult{}
+			default:
+				go func() { found[i] <- ask(i) }()
+			}
+		}
+	}()
 
-	// every kind is waited for, also after a refusal: an answered request leaves no question of its own behind for
-	// the next one to join
+	// after a refusal every kind is still waited for: a refused request leaves no question of its own behind
 	var skipped []string
 	var refused error
 	for i, k := range searchKinds {
+		if refused == nil && len(results) >= searchResultLimit {
+			break
+		}
 		res := <-found[i]
 		if res.refuse {
 			refused = res.err
 		}
-		if refused != nil || len(results) >= searchResultLimit {
+		if refused != nil {
 			continue
 		}
 		if res.err != nil {

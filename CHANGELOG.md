@@ -70,6 +70,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at most 4 of the 16 list slots. A search that isn't done in 2.5 s answers with what it has and names the kinds it didn't
   look through (header `X-Search-Skipped`, shown in the search window). New metrics: `vinaire_search_queue_wait_seconds`,
   `vinaire_search_unsearched_total`.
+- **A search that is full answers at once** (audit 13, W-2). Once the kinds earlier in the order give the 50 results, the answer
+  doesn't wait for the rest. PersistentVolumeClaims, ConfigMaps, Secrets and Ingresses are listed only after the kinds served
+  from the cache have answered, and not at all when those alone fill the result. The order of results, the rights checks and the
+  per-person limit are unchanged. A list or access review that is left behind is not cancelled: the next search shares it.
 - Ending another person's session asks first. Dialogs keep the focus inside, close on Escape and give the focus back;
   **Ctrl+M** leaves a terminal by keyboard (Roadmap Phase 145).
 - `AGENTS.md` keeps the rules and links; long lists and examples are in `docs/agents/`.
