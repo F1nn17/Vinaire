@@ -317,7 +317,7 @@ function Ring({
         >
           {total}
         </span>
-        <span className="text-[10.5px] text-text-muted">{t("pods")}</span>
+        <span className="text-[10.5px] text-text-muted">{t("Pods").toLowerCase()}</span>
       </div>
     </div>
   );
