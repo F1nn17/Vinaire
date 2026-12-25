@@ -93,12 +93,23 @@ func (m *Manager) makeRoomFor(sess *Session) {
 	}
 	sort.Slice(mine, func(i, j int) bool { return mine[i].ExpiresAt.Before(mine[j].ExpiresAt) }) // oldest login first
 	for _, old := range mine[:len(mine)-limit+1] {
-		if _, err := lister.Revoke(old.Ref); err != nil && !errors.Is(err, ErrNotReplicated) {
+		if err := evict(lister, old.Ref); err != nil {
 			slog.Warn("couldn't end an old session of the same identity", "owner", owner, "error", err)
 			continue
 		}
 		slog.Info("ended the oldest session of an identity at its limit", "owner", owner, "limit", limit)
 	}
+}
+
+// evictor is a store that can end a session without waiting for its replicas (SharedStore): a sign-in must not wait for one.
+type evictor interface{ Evict(ref string) error }
+
+func evict(lister Lister, ref string) error {
+	if e, ok := lister.(evictor); ok {
+		return e.Evict(ref)
+	}
+	_, err := lister.Revoke(ref)
+	return err
 }
 
 // create stores sess after making room for it within its identity's limit.

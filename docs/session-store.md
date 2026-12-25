@@ -81,7 +81,8 @@ resolve-hostnames yes`, `sentinel announce-hostnames yes`), or give one name to 
 
 **What a failover can lose.** Redis replication is asynchronous: a write the old primary had accepted and not yet sent to the
 replica is gone. A lost login means signing in again. A lost **revocation or logout means that session works again** until it
-expires — after a failover that you care about, end the sessions again (Settings → Sign-in) or disable the person at the provider.
+expires. The ended session is no longer in the list, so after a failover that you care about, check the list (Settings → Sign-in)
+and end a session that came back, or disable the person at the provider.
 `min-replicas-to-write 1` and `min-replicas-max-lag` on the Redis narrow the window; they do not close it (below).
 
 **Vinaire waits for the replicas when it ends a session.** A revocation, a sign-out and a back-channel logout are followed by
@@ -89,6 +90,7 @@ expires — after a failover that you care about, end the sessions again (Settin
 answer is *revoked, but not confirmed by a replica* instead of done (a back-channel logout answers `200` and the audit record
 says it). The same when a Redis that had a replica has none now, or does not answer `INFO replication`. Without replicas
 nothing changes. A Redis ACL user needs `WAIT`, `INFO` and `EVAL` for this, besides what is listed below.
+A back-channel logout that ends several sessions removes them all first and waits once for the group; a sign-in at the person's session limit ends the oldest session without waiting.
 
 After such an answer, treat the session as able to return after a failover. `scripts/ha-profile-drill.sh` runs this with a primary, a replica and three Sentinels: the primary is taken away, the
 same session keeps working and new sign-ins work again (the time is printed by the CI job).
@@ -122,7 +124,7 @@ Sentinel promotes has no replica until the old primary returns: the setting then
 to survive.
 
 **Recommendation.** With a primary and **two** replicas: `min-replicas-to-write 1`, `min-replicas-max-lag` 10 or less. With a primary
-and one replica: leave it at `0` if signing in must survive the loss of a node, and after a failover end the sessions again; set it
+and one replica: leave it at `0` if signing in must survive the loss of a node, and after a failover check the list and end a session that came back; set it
 to `1` only if a returning revoked session is worse than no sign-in until the second node is back.
 
 The same drill, on a cluster with Sentinel (`scripts/ha-profile-drill.sh`), also cuts a live primary off from the Sentinels only:

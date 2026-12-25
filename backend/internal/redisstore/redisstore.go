@@ -566,14 +566,20 @@ func (b *Backend) RemoveReplicated(ctx context.Context, key string) (confirmed b
 	if err := b.Remove(ctx, key); err != nil {
 		return false, err
 	}
-	if err := b.confirmRemoval(ctx, key); err != nil {
-		slog.Warn("redis: a removal was not confirmed by a replica", "error", err)
-		return false, nil
-	}
-	return true, nil
+	return b.ConfirmRemovals(ctx, key), nil
 }
 
-func (b *Backend) confirmRemoval(ctx context.Context, key string) error {
+// ConfirmRemovals is authn.ReplicatedKV: one WAIT for every key in keys, which Remove has already taken. false: no replica
+// vouches for them (why is logged); the same rules as RemoveReplicated.
+func (b *Backend) ConfirmRemovals(ctx context.Context, keys ...string) bool {
+	if err := b.confirmRemovals(ctx, keys); err != nil {
+		slog.Warn("redis: a removal was not confirmed by a replica", "keys", len(keys), "error", err)
+		return false
+	}
+	return true
+}
+
+func (b *Backend) confirmRemovals(ctx context.Context, keys []string) error {
 	n, err := b.replicas(ctx)
 	if err != nil {
 		return err
@@ -587,11 +593,13 @@ func (b *Backend) confirmRemoval(ctx context.Context, key string) error {
 		}
 		return nil
 	}
-	// WAIT counts for the writes of its own connection, so it goes with a write in one pipeline. The removal is made again
-	// (it is idempotent): after a failover in between, the one answering now may not have it.
+	// WAIT counts for the writes of its own connection, so it goes with a write in one pipeline. The removals are made again
+	// (they are idempotent): after a failover in between, the one answering now may not have them.
 	var got *redis.Cmd
 	if _, err := b.c.Pipelined(ctx, func(p redis.Pipeliner) error {
-		removeScript.Eval(ctx, p, b.keys(), key)
+		for _, key := range keys {
+			removeScript.Eval(ctx, p, b.keys(), key)
+		}
 		p.Incr(ctx, b.verKey())
 		got = p.Do(ctx, "WAIT", n, replicaWait.Milliseconds())
 		return nil

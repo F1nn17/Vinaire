@@ -97,3 +97,32 @@ func TestARemovalIsConfirmedOnlyByEveryReplica(t *testing.T) {
 		})
 	}
 }
+
+// A group of removals is confirmed with one WAIT (audit VNR-27).
+func TestAGroupOfRemovalsIsConfirmedByOneWait(t *testing.T) {
+	for _, acked := range []int{1, 0} {
+		b, mr := newBackend(t, 10)
+		ctx := context.Background()
+		keys := []string{"s-a", "s-b", "s-c"}
+		for _, k := range keys {
+			if err := b.Put(ctx, k, []byte("v")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		waits := 0
+		b.c.AddHook(replication{replicas: 1, acked: acked, waits: &waits})
+		// only one is removed here: the pipeline of the WAIT makes every removal again
+		if err := b.Remove(ctx, keys[0]); err != nil {
+			t.Fatal(err)
+		}
+		if confirmed := b.ConfirmRemovals(ctx, keys...); confirmed != (acked == 1) || waits != 1 {
+			t.Fatalf("acked=%d confirmed=%v waits=%d", acked, confirmed, waits)
+		}
+		for _, k := range keys {
+			if mr.HGet("t:sessions", k) != "" {
+				t.Fatalf("%s is still stored", k)
+			}
+		}
+		checkCounters(t, mr)
+	}
+}

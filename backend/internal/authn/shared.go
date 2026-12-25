@@ -79,9 +79,12 @@ var ErrNotReplicated = errors.New("the session was ended, but no replica of the 
 
 // ReplicatedKV is implemented by a KV that may have replicas of its own (Redis). RemoveReplicated is Remove that also waits
 // for the replicas to confirm: an error means the key was not removed; confirmed is false when it was removed and the
-// replicas did not confirm it, true when they did or there are none.
+// replicas did not confirm it, true when they did or there are none. ConfirmRemovals is the waiting alone, once for a group
+// of keys that Remove has already taken (audit VNR-27): waiting key by key would leave the last one usable for as long as
+// the replicas make all the others wait.
 type ReplicatedKV interface {
 	RemoveReplicated(ctx context.Context, key string) (confirmed bool, err error)
+	ConfirmRemovals(ctx context.Context, keys ...string) (confirmed bool)
 }
 
 // maxSharedSessions keeps the Secret well under Kubernetes' 1 MiB limit (an OIDC
@@ -554,6 +557,30 @@ func (s *SharedStore) Revoke(ref string) (bool, error) {
 	return true, nil
 }
 
+// Evict ends a session to make room for a new sign-in of the same person (makeRoomFor). Nobody asked for it to be ended
+// and somebody is waiting to sign in, so it is a plain removal that does not wait for the store's replicas.
+func (s *SharedStore) Evict(ref string) error {
+	s.mu.Lock()
+	var key string
+	for k := range s.snap {
+		if len(ref) >= 8 && strings.HasPrefix(k[2:], ref) {
+			key = k
+			break
+		}
+	}
+	s.mu.Unlock()
+	if key == "" {
+		return nil
+	}
+	if err := s.remove(key); err != nil {
+		return ErrStoreUnavailable
+	}
+	s.mu.Lock()
+	delete(s.snap, key)
+	s.mu.Unlock()
+	return nil
+}
+
 // StartJanitor removes expired sessions from the shared Secret every minute (any
 // replica may; removing a key twice is harmless), and any value that no longer opens
 // with the current key — it can never be used again.
@@ -628,8 +655,10 @@ func (s *SharedStore) Fresh(id string) (*Session, bool) {
 	return s.lookup(storeKey(id), id)
 }
 
-// RevokeMatching ends, for every replica, the sessions a back-channel logout names. Like Revoke it reports success only for
-// deletions the shared Secret took; the first failure is returned with the count so far, and the provider is told to retry.
+// RevokeMatching ends, for every replica, the sessions a back-channel logout names. All of them are removed first and the
+// store's replicas are waited for once, for the whole group (audit VNR-27). Like Revoke it reports success only for
+// deletions the shared store took: if some were refused, ErrStoreUnavailable is returned with the count of those removed,
+// and the provider is told to retry.
 func (s *SharedStore) RevokeMatching(m LogoutMatch) (int, error) {
 	s.refresh(0)
 	s.mu.Lock()
@@ -640,17 +669,36 @@ func (s *SharedStore) RevokeMatching(m LogoutMatch) (int, error) {
 		}
 	}
 	s.mu.Unlock()
-	n := 0
-	var unconfirmed error
+
+	// One time limit for all the removals: a store that is down costs one timeout, not one per session.
+	ctx, cancel := context.WithTimeout(context.Background(), storeCallTimeout)
+	defer cancel()
+	var removed []string
+	var failed error
 	for _, k := range keys {
-		if err := s.end(k); err != nil {
-			if !errors.Is(err, ErrNotReplicated) {
-				slog.Warn("shared session store: couldn't end a session at back-channel logout", "error", err)
-				return n, ErrStoreUnavailable
-			}
-			unconfirmed = err
+		if err := s.kv.Remove(ctx, k); err != nil {
+			failed = err
+			continue
 		}
-		n++
+		removed = append(removed, k)
+		s.mu.Lock()
+		delete(s.snap, k)
+		s.mu.Unlock()
 	}
-	return n, unconfirmed
+
+	// The removed ones are confirmed even after a partial failure: the retry no longer finds them.
+	confirmed := true
+	if r, ok := s.kv.(ReplicatedKV); ok && len(removed) > 0 {
+		wctx, wcancel := context.WithTimeout(context.Background(), storeCallTimeout)
+		defer wcancel()
+		confirmed = r.ConfirmRemovals(wctx, removed...)
+	}
+	if failed != nil {
+		slog.Warn("shared session store: couldn't end every session at back-channel logout", "ended", len(removed), "of", len(keys), "error", failed)
+		return len(removed), ErrStoreUnavailable
+	}
+	if !confirmed {
+		return len(removed), ErrNotReplicated
+	}
+	return len(removed), nil
 }
