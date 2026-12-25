@@ -81,12 +81,21 @@ type fakeAPI struct {
 	deleted []string       // path of every DELETE
 	written []string       // "METHOD path" of every POST, PUT and PATCH that is not an access review
 	refuse  bool           // every call but an access review is answered 403, as RBAC would
+	// handle, when set, answers a request itself (and says so) before anything above: a test that needs a cluster
+	// which keeps state, or a connection upgrade. It runs without the lock.
+	handle func(http.ResponseWriter, *http.Request) bool
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
 	t.Helper()
 	f := &fakeAPI{allowed: map[string]map[string]bool{}}
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		handle := f.handle
+		f.mu.Unlock()
+		if handle != nil && !strings.HasSuffix(r.URL.Path, "/selfsubjectaccessreviews") && handle(w, r) {
+			return
+		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		auth := r.Header.Get("Authorization")

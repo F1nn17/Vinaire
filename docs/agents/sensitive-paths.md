@@ -28,7 +28,8 @@ so its guard rails live in `internal/api/portforward.go` and
   work" — apps that need cookies/localStorage or root-relative asset paths
   are a known, documented limitation.
 - Each distinct (user, pod, port) reach is audited as `portforward` (deduped
-  per minute — a page load is many requests).
+  per minute — a page load is many requests). "User" is the stable identity
+  (`Session.OwnerKey`), never the display name, which may be empty or shared.
 
 ## Node provisioning over SSH (Phase 30) — the most sensitive path
 

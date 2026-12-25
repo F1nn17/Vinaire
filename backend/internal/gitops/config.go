@@ -94,7 +94,7 @@ func (m *Manager) applyLocked(cfg storedConfig, raw []byte) {
 	}
 	for _, s := range cfg.Sources {
 		if _, ok := m.srcs[s.ID]; !ok {
-			m.srcs[s.ID] = &runtime{src: fromStored(s), trigger: make(chan string, 1), status: Status{Phase: PhasePending, Objects: []ObjectStatus{}}}
+			m.srcs[s.ID] = &runtime{src: fromStored(s), trigger: make(chan Caller, 1), status: Status{Phase: PhasePending, Objects: []ObjectStatus{}}}
 		}
 	}
 	for _, rt := range m.srcs {
