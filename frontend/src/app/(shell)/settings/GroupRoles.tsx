@@ -7,6 +7,7 @@ import {
   useGroupRoles,
   type GroupRule,
 } from "@/lib/api/keycloak";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 
 const input =
   "rounded-lg border border-border bg-surface px-3 py-1.75 font-mono text-xs outline-none placeholder:text-text-faint";
@@ -45,6 +46,7 @@ export function GroupRoles() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
 
   if (error || !data) return null;
   const shown = rows ?? toRows(data.rules);
@@ -57,6 +59,7 @@ export function GroupRoles() {
     setMsg(null);
     try {
       const r = await saveGroupRoles(toRules(shown));
+      setAsking(false);
       setRows(null);
       await mutate();
       setMsg(
@@ -150,7 +153,10 @@ export function GroupRoles() {
               type="button"
               disabled={busy}
               className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg disabled:opacity-40"
-              onClick={() => void save()}
+              onClick={() => {
+                setErr(null);
+                setAsking(true);
+              }}
             >
               Save rules
             </button>
@@ -158,7 +164,20 @@ export function GroupRoles() {
         </>
       )}
       {msg && <div className="mt-2 text-xs text-text-muted">{msg}</div>}
-      {err && <div className="mt-2 text-xs text-err">{err}</div>}
+      {err && !asking && <div className="mt-2 text-xs text-err">{err}</div>}
+      <ConfirmModal
+        open={asking}
+        title="Save the group rules?"
+        message="These rules replace the saved ones. A person whose group loses its rule loses that role at their next sign-in or renewal — you too, if your rights come from a group."
+        confirmLabel="Save rules"
+        busy={busy}
+        error={err}
+        onConfirm={() => void save()}
+        onCancel={() => {
+          setErr(null);
+          setAsking(false);
+        }}
+      />
     </div>
   );
 }

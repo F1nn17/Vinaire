@@ -12,7 +12,10 @@ import {
   useBackups,
   type BackupItem,
 } from "@/lib/api/backups";
+import { t } from "@/lib/i18n/translate";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { Dialog } from "@/components/ui/Dialog";
+import { TypeToConfirmModal } from "@/components/ui/TypeToConfirmModal";
 
 const field =
   "rounded-lg border border-border bg-surface-2 px-3 py-1.75 font-mono text-xs outline-none";
@@ -42,6 +45,9 @@ export function BackupsModal({
   const [from, setFrom] = useState("");
   const [file, setFile] = useState("");
   const [typed, setTyped] = useState("");
+  const [removing, setRemoving] = useState<BackupItem | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   const canSnapshot = cfg?.snapshots.available ?? false;
   const imageOnly = instance.origin === "image";
@@ -107,13 +113,23 @@ export function BackupsModal({
     }
   }
 
-  async function remove(b: BackupItem) {
-    setError(null);
+  function askRemove(b: BackupItem) {
+    setRemoveError(null);
+    setRemoving(b);
+  }
+
+  async function remove() {
+    if (!removing) return;
+    setRemoveBusy(true);
+    setRemoveError(null);
     try {
-      await deleteBackup(instance.namespace, b.kind, b.name);
+      await deleteBackup(instance.namespace, removing.kind, removing.name);
+      setRemoving(null);
       void mutate();
     } catch (e) {
-      setError(friendlyErrorMessage(e));
+      setRemoveError(friendlyErrorMessage(e));
+    } finally {
+      setRemoveBusy(false);
     }
   }
 
@@ -325,7 +341,7 @@ export function BackupsModal({
               )}
               <button
                 type="button"
-                onClick={() => void remove(b)}
+                onClick={() => askRemove(b)}
                 className="text-err"
               >
                 Delete
@@ -348,6 +364,42 @@ export function BackupsModal({
           </button>
         </div>
       </div>
+
+      {removing?.kind === "snapshot" && (
+        <TypeToConfirmModal
+          title={t("Delete the snapshot {name}?", { name: removing.name })}
+          message="The data of this snapshot cannot be brought back. Volume claims already created from it are not touched."
+          expected={removing.name}
+          confirmLabel="Delete snapshot"
+          busy={removeBusy}
+          error={removeError}
+          onConfirm={() => void remove()}
+          onCancel={() => setRemoving(null)}
+        />
+      )}
+      <ConfirmModal
+        open={removing !== null && removing.kind !== "snapshot"}
+        title={
+          removing?.kind === "cronjob"
+            ? t("Delete the schedule {name}?", { name: removing.name })
+            : t("Delete the Job {name}?", { name: removing?.name ?? "" })
+        }
+        message={
+          removing?.kind === "cronjob"
+            ? "New backups will no longer be created. The Jobs of earlier runs are removed with the schedule, and a run in progress is stopped. Dump files already written stay on the claim or in the bucket."
+            : removing?.role === "restore"
+              ? "The Job and its pod are removed. If it is still loading, it is stopped and the instance is left partly restored. The dump file is not touched."
+              : "The Job and its pod are removed. A dump file it has already written stays on the claim or in the bucket. If it is still running, it is stopped and the dump is not finished (an unfinished .part file may stay on the claim)."
+        }
+        confirmLabel={
+          removing?.kind === "cronjob" ? "Delete schedule" : "Delete Job"
+        }
+        danger
+        busy={removeBusy}
+        error={removeError}
+        onConfirm={() => void remove()}
+        onCancel={() => setRemoving(null)}
+      />
     </Dialog>
   );
 }
