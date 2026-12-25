@@ -103,15 +103,15 @@ export function ConfigRefs({
           <Link
             key={`${r.kind}/${r.name}`}
             href={`/${r.kind === "secret" ? "secrets" : "configmaps"}?namespace=${encodeURIComponent(namespace)}&name=${encodeURIComponent(r.name)}`}
-            className="flex items-center gap-2 rounded-md border border-border bg-surface-2 px-2.5 py-1.5 text-xs hover:border-accent"
+            className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border border-border bg-surface-2 px-2.5 py-1.5 text-xs hover:border-accent"
           >
             {r.kind === "secret" ? (
               <SecretIcon size={13} className="shrink-0 text-text-muted" />
             ) : (
               <ConfigMapIcon size={13} className="shrink-0 text-text-muted" />
             )}
-            <span className="font-mono">{r.name}</span>
-            <span className="ml-auto text-text-faint">
+            <span className="min-w-0 font-mono wrap-anywhere">{r.name}</span>
+            <span className="ml-auto min-w-0 text-right text-text-faint wrap-anywhere">
               {r.kind === "secret" ? "Secret" : "ConfigMap"} · {r.via}
             </span>
           </Link>

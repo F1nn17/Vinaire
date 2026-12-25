@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailRow } from "@/components/ui/DetailRow";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -99,12 +100,12 @@ function PVCDetailPage() {
           <div className="rounded-[10px] border border-border bg-surface p-5">
             <div className="mb-3.5 text-[13px] font-semibold">Metadata</div>
             <div className="flex flex-col gap-2.5">
-              <Row label="Namespace" value={pvc.namespace} />
-              <Row label="Capacity" value={pvc.capacity} />
-              <Row label="Access modes" value={pvc.accessModes} />
-              <Row label="Storage class" value={pvc.storageClass} />
-              <Row label="Volume" value={pvc.volumeName} />
-              <Row label="Age" value={pvc.age} />
+              <DetailRow label="Namespace" value={pvc.namespace} />
+              <DetailRow label="Capacity" value={pvc.capacity} />
+              <DetailRow label="Access modes" value={pvc.accessModes} />
+              <DetailRow label="Storage class" value={pvc.storageClass} />
+              <DetailRow label="Volume" value={pvc.volumeName} />
+              <DetailRow label="Age" value={pvc.age} />
             </div>
             <MeasureUsage
               key={`${pvc.namespace}/${pvc.name}`}
@@ -168,15 +169,6 @@ function PVCDetailPage() {
           onDeleted={() => router.push("/storage")}
         />
       )}
-    </div>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between">
-      <span className="text-xs text-text-muted">{label}</span>
-      <span className="font-mono text-xs">{value}</span>
     </div>
   );
 }

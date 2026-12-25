@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailRow } from "@/components/ui/DetailRow";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -92,9 +93,9 @@ function CustomResourceDetailPage() {
         <div className="rounded-[10px] border border-border bg-surface p-5">
           <div className="mb-3.5 text-[13px] font-semibold">Metadata</div>
           <div className="flex flex-col gap-2.5">
-            <Row label="Namespace" value={instance.namespace || "—"} />
-            <Row label="Kind" value={instance.kind} />
-            <Row label="Age" value={instance.age} />
+            <DetailRow label="Namespace" value={instance.namespace || "—"} />
+            <DetailRow label="Kind" value={instance.kind} />
+            <DetailRow label="Age" value={instance.age} />
           </div>
           <div className="mt-4 border-t border-border pt-4">
             <div className="mb-2 text-xs text-text-muted">Labels</div>
@@ -115,15 +116,6 @@ function CustomResourceDetailPage() {
       {tab === "yaml" && (
         <YamlPanel yaml={instance.yaml} onApplied={() => mutate()} />
       )}
-    </div>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between">
-      <span className="text-xs text-text-muted">{label}</span>
-      <span className="font-mono text-xs">{value}</span>
     </div>
   );
 }

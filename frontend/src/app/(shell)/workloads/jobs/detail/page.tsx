@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailRow } from "@/components/ui/DetailRow";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -98,14 +99,17 @@ function JobDetailPage() {
           <div className="rounded-[10px] border border-border bg-surface p-5">
             <div className="mb-3.5 text-[13px] font-semibold">Metadata</div>
             <div className="flex flex-col gap-2.5">
-              <Row label="Namespace" value={job.namespace} />
-              <Row label="Completions" value={job.completions} />
-              <Row label="Active" value={String(job.active)} />
-              <Row label="Failed" value={String(job.failed)} />
-              <Row label="Start time" value={job.startTime || "—"} />
-              <Row label="Completion time" value={job.completionTime || "—"} />
-              <Row label="Image" value={job.image} />
-              <Row label="Age" value={job.age} />
+              <DetailRow label="Namespace" value={job.namespace} />
+              <DetailRow label="Completions" value={job.completions} />
+              <DetailRow label="Active" value={String(job.active)} />
+              <DetailRow label="Failed" value={String(job.failed)} />
+              <DetailRow label="Start time" value={job.startTime || "—"} />
+              <DetailRow
+                label="Completion time"
+                value={job.completionTime || "—"}
+              />
+              <DetailRow label="Image" value={job.image} />
+              <DetailRow label="Age" value={job.age} />
             </div>
             <div className="mt-4 border-t border-border pt-4">
               <div className="mb-2 text-xs text-text-muted">Labels</div>
@@ -135,15 +139,6 @@ function JobDetailPage() {
       {tab === "yaml" && (
         <YamlPanel yaml={job.yaml} onApplied={() => mutate()} />
       )}
-    </div>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between">
-      <span className="text-xs text-text-muted">{label}</span>
-      <span className="font-mono text-xs">{value}</span>
     </div>
   );
 }

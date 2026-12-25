@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailRow } from "@/components/ui/DetailRow";
 import { t } from "@/lib/i18n/translate";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -148,12 +149,12 @@ function StatefulSetDetailPage() {
           <div className="rounded-[10px] border border-border bg-surface p-5">
             <div className="mb-3.5 text-[13px] font-semibold">Metadata</div>
             <div className="flex flex-col gap-2.5">
-              <Row label="Namespace" value={sts.namespace} />
-              <Row label="Ready" value={sts.ready} />
-              <Row label="Service name" value={sts.serviceName} />
-              <Row label="Update strategy" value={sts.updateStrategy} />
-              <Row label="Image" value={sts.image} />
-              <Row label="Age" value={sts.age} />
+              <DetailRow label="Namespace" value={sts.namespace} />
+              <DetailRow label="Ready" value={sts.ready} />
+              <DetailRow label="Service name" value={sts.serviceName} />
+              <DetailRow label="Update strategy" value={sts.updateStrategy} />
+              <DetailRow label="Image" value={sts.image} />
+              <DetailRow label="Age" value={sts.age} />
             </div>
             <div className="mt-4 border-t border-border pt-4">
               <div className="mb-2 text-xs text-text-muted">Labels</div>
@@ -195,15 +196,6 @@ function StatefulSetDetailPage() {
         />
       )}
       <Toast toast={toast} onDismiss={() => setToast(null)} />
-    </div>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between">
-      <span className="text-xs text-text-muted">{label}</span>
-      <span className="font-mono text-xs">{value}</span>
     </div>
   );
 }

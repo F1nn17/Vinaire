@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailRow } from "@/components/ui/DetailRow";
 import { t } from "@/lib/i18n/translate";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -15,6 +16,7 @@ import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { Toast, type ToastState } from "@/components/ui/Toast";
 import { ActionBar, ActionButton } from "@/components/ui/ActionBar";
 import { ScaleModal } from "@/components/ui/ScaleModal";
+import { PodScaler } from "@/components/workloads/PodScaler";
 import {
   HistoryIcon,
   PauseIcon,
@@ -87,17 +89,21 @@ function DeploymentDetailPage() {
     setScaleOpen(true);
   }
 
+  function reportScaled(replicas: number) {
+    setToast({
+      type: "success",
+      message:
+        replicas === 1
+          ? t("Scaled to 1 replica.")
+          : t("Scaled to {n} replicas.", { n: replicas }),
+    });
+  }
+
   async function handleScale(replicas: number) {
     setScaleBusy(true);
     try {
       await scaleDeployment(deploymentNamespace, deploymentName, replicas);
-      setToast({
-        type: "success",
-        message:
-          replicas === 1
-            ? t("Scaled to 1 replica.")
-            : t("Scaled to {n} replicas.", { n: replicas }),
-      });
+      reportScaled(replicas);
       setScaleOpen(false);
       await mutate();
     } catch (err) {
@@ -249,16 +255,27 @@ function DeploymentDetailPage() {
           namespace={deploymentNamespace}
           name={deploymentName}
           pods={deployment.pods}
+          podsAside={
+            <PodScaler
+              namespace={deploymentNamespace}
+              name={deploymentName}
+              desired={deployment.desiredReplicas}
+              paused={deployment.paused}
+              pods={deployment.pods}
+              refresh={() => mutate()}
+              onScaled={reportScaled}
+            />
+          }
         >
           <div className="rounded-[10px] border border-border bg-surface p-5">
             <div className="mb-3.5 text-[13px] font-semibold">Metadata</div>
             <div className="flex flex-col gap-2.5">
-              <Row label="Namespace" value={deployment.namespace} />
-              <Row label="Replicas" value={deployment.replicas} />
-              <Row label="Strategy" value={deployment.strategy} />
-              <Row label="Image" value={deployment.image} />
-              <Row label="Managed by" value={deployment.managedBy} />
-              <Row label="Age" value={deployment.age} />
+              <DetailRow label="Namespace" value={deployment.namespace} />
+              <DetailRow label="Replicas" value={deployment.replicas} />
+              <DetailRow label="Strategy" value={deployment.strategy} />
+              <DetailRow label="Image" value={deployment.image} />
+              <DetailRow label="Managed by" value={deployment.managedBy} />
+              <DetailRow label="Age" value={deployment.age} />
             </div>
           </div>
         </WorkloadOverview>
@@ -276,7 +293,7 @@ function DeploymentDetailPage() {
                   background: "var(--surface)",
                 }}
               >
-                <div>
+                <div className="min-w-0">
                   <div className="text-[13px] font-semibold">
                     Revision {rev.revision}{" "}
                     {rev.current && (
@@ -285,7 +302,7 @@ function DeploymentDetailPage() {
                       </span>
                     )}
                   </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-text-faint">
+                  <div className="mt-0.5 font-mono text-[11px] text-text-faint wrap-anywhere">
                     {rev.image} · {rev.age}
                   </div>
                 </div>
@@ -350,13 +367,4 @@ function confirmMessage(pending: PendingAction | null, name: string): string {
     return `This permanently deletes "${name}" and all its pods. This cannot be undone.`;
   }
   return `This will roll "${name}" back to revision ${pending.revision}, replacing its current pod template.`;
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between">
-      <span className="text-xs text-text-muted">{label}</span>
-      <span className="font-mono text-xs">{value}</span>
-    </div>
-  );
 }

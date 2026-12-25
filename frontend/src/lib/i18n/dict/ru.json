@@ -2248,5 +2248,22 @@
  "Anyone who has a valid cluster token will be able to sign in to Vinaire with it, without Keycloak.": "Любой, у кого есть действующий токен кластера, сможет войти с ним в Vinaire без Keycloak.",
  "Only Keycloak sign-in will be left. If Keycloak is down, or your account there cannot sign in, you are locked out of Vinaire until the operator sets auth.breakGlassTokenLogin (AUTH_BREAK_GLASS_TOKEN_LOGIN).": "Останется только вход через Keycloak. Если Keycloak недоступен или ваша учётная запись там не может войти, вы не попадёте в Vinaire, пока оператор не задаст auth.breakGlassTokenLogin (AUTH_BREAK_GLASS_TOKEN_LOGIN).",
  "Allow token sign-in": "Разрешить вход по токену",
- "Forbid token sign-in": "Запретить вход по токену"
+ "Forbid token sign-in": "Запретить вход по токену",
+ "Add a pod": "Добавить под",
+ "Remove a pod": "Убрать под",
+ "Pod count": "Количество подов",
+ "The replica count was changed elsewhere meanwhile. Nothing was sent.": "Тем временем число реплик изменили в другом месте. Ничего не отправлено.",
+ "Pods: {total}. Ready: {ready}, starting: {starting}, failing: {failing}, terminating: {terminating}.": "Подов: {total}. Готовы: {ready}, запускаются: {starting}, с ошибкой: {failing}, завершаются: {terminating}.",
+ "Scaling to {n}…": "Масштабирование до {n}…",
+ "Will scale to {n}": "Будет масштабировано до {n}",
+ "Desired replicas: {n}": "Нужно реплик: {n}",
+ "Starting": "Запускаются",
+ "Failing": "С ошибкой",
+ "Terminating": "Завершаются",
+ "The autoscaler {hpa} (HorizontalPodAutoscaler) sets the number of pods here. Change its limits instead.": "Числом подов здесь управляет автоскейлер {hpa} (HorizontalPodAutoscaler). Меняйте его пределы.",
+ "Couldn't check for an autoscaler (HorizontalPodAutoscaler). If there is one, it will set the number back.": "Не удалось проверить, есть ли автоскейлер (HorizontalPodAutoscaler). Если он есть, он вернёт число назад.",
+ "The rollout is paused. Scaling still applies.": "Rollout приостановлен. Масштабирование всё равно применяется.",
+ "Scale to 0?": "Масштабировать до 0?",
+ "All pods of “{name}” will be stopped. The deployment stays: scale it up to start them again.": "Все поды «{name}» будут остановлены. Deployment останется: увеличьте число реплик, чтобы запустить их снова.",
+ "Scale to 0": "Масштабировать до 0"
 }

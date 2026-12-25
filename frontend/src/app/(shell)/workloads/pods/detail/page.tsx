@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailRow } from "@/components/ui/DetailRow";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -142,13 +143,13 @@ function PodDetailPage() {
             <div className="rounded-[10px] border border-border bg-surface p-5">
               <div className="mb-3.5 text-[13px] font-semibold">Metadata</div>
               <div className="flex flex-col gap-2.5">
-                <Row label="Namespace" value={pod.namespace} />
-                <Row label="Node" value={pod.node} />
-                <Row label="Pod IP" value={pod.podIp} />
-                <Row label="QoS class" value={pod.qosClass} />
-                <Row label="Restarts" value={String(pod.restarts)} />
-                <Row label="Image" value={pod.image} />
-                <Row label="Age" value={pod.age} />
+                <DetailRow label="Namespace" value={pod.namespace} />
+                <DetailRow label="Node" value={pod.node} />
+                <DetailRow label="Pod IP" value={pod.podIp} />
+                <DetailRow label="QoS class" value={pod.qosClass} />
+                <DetailRow label="Restarts" value={String(pod.restarts)} />
+                <DetailRow label="Image" value={pod.image} />
+                <DetailRow label="Age" value={pod.age} />
               </div>
               <div className="mt-4 border-t border-border pt-4">
                 <div className="mb-2 text-xs text-text-muted">Labels</div>
@@ -276,15 +277,6 @@ function PodDetailPage() {
         onCancel={() => setConfirmOpen(false)}
       />
       <Toast toast={toast} onDismiss={() => setToast(null)} />
-    </div>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between">
-      <span className="text-xs text-text-muted">{label}</span>
-      <span className="font-mono text-xs">{value}</span>
     </div>
   );
 }
