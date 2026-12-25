@@ -206,9 +206,28 @@ the cluster by the watch delay; a connection that is silently cut is noticed by 
 (tens of seconds) the old pods are served. The API server's audit log no longer has one `list pods` per request — it has
 the access reviews, at most one per person, namespace and 10 s. Not done for other kinds: a new decision each.
 
+### Search names from the shared informers (owner's decision of 2026-12-25)
+
+**Context.** At 5000 pods the search that matched nothing had a p95 of 13.7 s: it listed the metadata of ten kinds for every
+person, sixteen lists at a time over everybody.
+
+**Decision.** Yes, but **only for the search** and **only for the kinds already watched**: pods, deployments, statefulsets,
+daemonsets, jobs and nodes. The rules are those of the pod lists above: a `SelfSubjectAccessReview` as the caller for `list`
+of that resource (cluster-wide), kept at most 10 s; an error refuses; "no" means the caller's own list; only the informer of
+the resolved entry, only while synced and healthy. Only names leave the informer. No new informer, no new right for Vinaire's
+ServiceAccount, never Secrets or ConfigMaps: those, PersistentVolumeClaims and Ingresses are still listed as the caller.
+
+**With it, without a decision of the owner being needed:** one person can hold at most 4 of the 16 list slots
+(`vinaire_search_queue_wait_seconds`), the kinds are searched side by side, and a search that is not done in 2.5 s answers
+with what it has and names the other kinds in the `X-Search-Skipped` header (the body stays the same array).
+
+**Consequences.** A right taken away stops showing within 10 s. Names of the watched kinds lag by the watch delay instead of
+the search cache's 10 s. The API server's audit log shows access reviews instead of those lists.
+
 ### Node and namespace lists from the shared informers (draft ADR, Roadmap Phase 144)
 
-**Status: proposed, not decided. Nothing is changed in the product.** The owner asked for measurements first (2026-12-24).
+**Status: not accepted. Nothing is changed in the product.** The owner asked for measurements first (2026-12-24) and decided on
+2026-12-25 that the node list in `/capacity` is **not** to be moved into the cache. The measurements stay for the record.
 
 **Context.** `/nodes`, `/namespaces` and `/capacity` read the node and namespace lists from the API server for every person, every time.
 The pod lists no longer do (the decision above). The node informer already runs for the live updates; a namespace informer would be new.

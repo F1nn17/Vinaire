@@ -34,8 +34,8 @@ The rules a change must keep are the checklist in [AGENTS.md](../AGENTS.md).
 
 1. Browser ⇄ Vinaire: cookie session, CSP, `OriginGuard`, rate limits.
 2. Vinaire ⇄ browsed cluster: **always the caller's own `rest.Config`** (`resolveRESTConfig`); Vinaire's own
-   identity only for the documented informers and its own namespace (and pod lists answered from the pod informer
-   after an access review as the caller).
+   identity only for the documented informers and its own namespace (and pod lists and searched names answered from the
+   informers after an access review as the caller).
 3. Vinaire ⇄ outside world (Helm repositories, OCI, git, registries, icons, S3 endpoints, Keycloak): one guarded
    HTTP client (`internal/netguard`); targets come from operator configuration, never from a request.
 4. Vinaire ⇄ nodes over SSH: host key pinned, credentials in memory only.
@@ -46,7 +46,7 @@ The rules a change must keep are the checklist in [AGENTS.md](../AGENTS.md).
 | Threat | Control | Where | Kept true by |
 |---|---|---|---|
 | Use Vinaire to do more than the user's RBAC allows | Every call uses the caller's identity; no app-level permission layer to bypass | `resolveRESTConfig`, `callerConfig` | codebase rule tests; integration suite |
-| A person sees pods out of the informer (read with Vinaire's identity) that they may not list, or keeps seeing them after losing the right | An access review as the caller before the cache is touched, for the same scope; error refuses; 10 s at most per credential, entry and namespace; only the resolved entry's cache, only while healthy | `internal/api/podlist.go`, `internal/stream/podcache.go` | `security.md` #60; `TestPodCacheHasOneReader` |
+| A person sees pods out of the informer (read with Vinaire's identity) that they may not list, or keeps seeing them after losing the right | An access review as the caller before the cache is touched, for the same scope; error refuses; 10 s at most per credential, entry and namespace; only the resolved entry's cache, only while healthy | `internal/api/podlist.go`, `internal/api/search.go` (names only), `internal/stream/podcache.go` | `security.md` #60; `TestPodCacheHasOneReader`, `TestNameCacheHasOneReader` |
 | Stolen / guessed session | 256-bit random id, `HttpOnly` `Secure` `SameSite=Strict`, new id at login, expiry, revocation list | `internal/authn` | `security.md` #6, #21 |
 | CSRF, cross-origin WebSocket | Cross-origin or `null` `Origin` refused on state-changing routes; every upgrader checks origin | `origin.go`, `originChecker` | `TestEveryStateChangingRouteIsRateLimited`, codebase rule tests |
 | Brute force / write flood | Login throttle; per-identity write limiter on every state-changing route | `ratelimit.go`, `router.go` | `router_test.go` |

@@ -45,8 +45,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { data: results, error, isLoading } = useSearch(query);
-  const rows: SearchResult[] = results ?? [];
+  const { data, error, isLoading } = useSearch(query);
+  const rows: SearchResult[] = data?.results ?? [];
+  const skipped = data?.skipped ?? [];
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -124,7 +125,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
             <div className="p-4 text-center text-xs text-text-muted">
               Searching…
             </div>
-          ) : rows.length === 0 ? (
+          ) : rows.length === 0 && skipped.length === 0 ? (
             <div className="p-4 text-center text-xs text-text-faint">
               No matches for &ldquo;{query}&rdquo;.
             </div>
@@ -153,6 +154,12 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
                 </span>
               </button>
             ))
+          )}
+          {query.trim() && !error && !isLoading && skipped.length > 0 && (
+            <div role="status" className="p-3 text-center text-xs text-warn">
+              Not searched in time: {skipped.join(", ")}. Try again in a few
+              seconds.
+            </div>
           )}
         </div>
       </div>

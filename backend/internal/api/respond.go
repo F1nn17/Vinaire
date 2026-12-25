@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -24,6 +25,9 @@ func respondError(w http.ResponseWriter, status int, message string) {
 	}
 }
 
+// clusterDidNotAnswer has its Russian text in the frontend's dictionary, keyed by these very words.
+const clusterDidNotAnswer = "the cluster did not answer in time"
+
 // respondK8sError maps a client-go error to the HTTP status it actually
 // means, instead of flattening everything to 502. Since Roadmap Phase 10,
 // every Kubernetes API call runs as the caller's own logged-in identity
@@ -36,6 +40,10 @@ func respondK8sError(w http.ResponseWriter, err error) {
 	message := err.Error()
 
 	switch {
+	// Vinaire's own limit ran out (readtimeout.go): the cluster accepted the request and didn't answer
+	case errors.Is(err, context.DeadlineExceeded):
+		status = http.StatusGatewayTimeout
+		message = clusterDidNotAnswer
 	case apierrors.IsForbidden(err):
 		status = http.StatusForbidden
 		message = forbiddenMessage(err)

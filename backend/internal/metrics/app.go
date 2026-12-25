@@ -87,6 +87,27 @@ func (a *App) ObserveTerminalClosed(reason string) {
 	a.terminalClosed.Inc(reason)
 }
 
+// AddSearch exports the search's queue and what it gave up on (audit 11, U-2): limit is "person" or "total", kinds is
+// the only values the kind label can have. It returns the two observers.
+func (a *App) AddSearch(kinds []string) (waited func(limit string, d time.Duration), unsearched func(kind string)) {
+	wait := a.Reg.NewHistogramVec("vinaire_search_queue_wait_seconds", "Time a search list waited for a slot, by which limit it waited on.", DefBuckets, "limit")
+	missed := a.Reg.NewCounterVec("vinaire_search_unsearched_total", "Kinds a search did not look through in time, by kind.", "kind")
+	known := map[string]bool{}
+	for _, k := range kinds {
+		known[k] = true
+		missed.Add(0, k)
+	}
+	return func(limit string, d time.Duration) {
+			if limit == "person" || limit == "total" {
+				wait.Observe(d.Seconds(), limit)
+			}
+		}, func(kind string) {
+			if known[kind] {
+				missed.Inc(kind)
+			}
+		}
+}
+
 // AddLiveUpdates exports what happened to the live-update events at each step (Roadmap Phase 144). fn gives the totals
 // since the start; stage is a fixed list, so no label comes from a request.
 func (a *App) AddLiveUpdates(fn func() (stages map[string]uint64, clients int64)) {

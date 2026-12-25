@@ -47,6 +47,8 @@ type Entry struct {
 	// pods is this entry's informer cache (see PodCache); it belongs to the entry, so a replaced or re-added
 	// cluster never serves an older one's objects.
 	pods atomic.Pointer[PodCache]
+	// names is the same for the names the search reads (see NameCache).
+	names atomic.Pointer[NameCache]
 }
 
 // Type returns the cluster's type (TypeUnknown until detected).

@@ -88,7 +88,10 @@ records what was verified and how.
   in the one namespace (kept at most 10 s per credential, entry and namespace; an error refuses and isn't kept; "no"
   falls back to the caller's own list, so the 403 is the API server's); only the informer of the very entry resolved,
   and only while synced and its list/watch calls succeed; no new informer, no new right for Vinaire's ServiceAccount,
-  never Secrets or ConfigMaps; the cached objects are read only. Another kind or another handler is a new decision.
+  never Secrets or ConfigMaps; the cached objects are read only.
+  **The second one (decision of 2026-12-25): the search** (`internal/api/search.go`, the only reader of `Entry.NameCache()`)
+  takes **names only** of the kinds already watched (pods, deployments, statefulsets, daemonsets, jobs, nodes), after the
+  same review for `list` of that resource and under the same rules. Another kind or another handler is a new decision.
 - **Validate any input that ends up in a path, a URL, a command or a query**, with a strict pattern; build
   paths with a containment check; fetch only through `internal/netguard` (or `rest.Config.Dial` for
   clusters); take repositories and registries from operator configuration, never from a request.
@@ -167,10 +170,12 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 ## Performance rules (Phase 140)
 
 - **A cache of cluster data is keyed by the credential it was read with and expires** (`internal/api/searchcache.go`, 10 s); it is never
-  filled with Vinaire's own identity and never keeps an error. A new cache, or serving anything beyond the pod lists of the exception
+  filled with Vinaire's own identity and never keeps an error. A new cache, or serving anything beyond the two exceptions
   above from the shared informers to a caller, is a decision to raise first.
 - **A live update is never dropped silently** (Phase 144, `internal/stream/pump.go`): a loss marks the connection, which is sent
   one `resync` (at most per 10 s) so the page fetches its list again. A new consumer of the stream handles `resync`.
+- **One person holds at most `searchFillPerPerson` of the search's list slots**, and a search that is out of time
+  names the kinds it didn't look through (`X-Search-Skipped`) instead of passing a part for the whole.
 - **No question per node, namespace or object** where one list answers it (`capacity` and `nodes` each made one call per node).
 - A load-test figure is quoted with its hardware. "Not slower" is judged against `scripts/perf/baseline-ref` built and run on the same
   runner; move that file only in a reviewed change.

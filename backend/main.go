@@ -435,6 +435,7 @@ func main() {
 			f := stream.Stats()
 			return map[string]uint64{"broadcast": f.Broadcast, "queued": f.Queued, "dropped": f.Dropped, "discarded": f.Discarded, "resync": f.Resyncs, "refused": f.Refused, "sent": f.Sent, "send_failed": f.SendFailed}, f.Clients
 		})
+		workloadsHandler.SetSearchObservers(metricsApp.AddSearch(api.SearchKindNames()))
 		metricsApp.AddNodeTerminal(stream.NodeTerminalSlots, provision.TerminalRefusalReasons, stream.GuardReasons)
 		workloadsHandler.NodeTerminalRefused, workloadsHandler.NodeTerminalClosed = metricsApp.ObserveTerminalRefusal, metricsApp.ObserveTerminalClosed
 		auth.Hooks = authn.Hooks{Login: metricsApp.ObserveLogin, Renewal: metricsApp.ObserveRenewal}

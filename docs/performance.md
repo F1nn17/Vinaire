@@ -114,6 +114,50 @@ Vinaire as a single process, 1000 pods, CI run [51586493490](https://github.com/
   whole sign-in had a p95 of 0.51–0.65 s, most of it in Keycloak (p95 0.35–0.65 s); Vinaire's callback was 53–100 ms and its
   redirect under 2 ms. Reading `/auth/me` afterwards: p95 9–25 ms.
 
+## Search from the informers (audit 11, U-2, 2026-12-25)
+
+**Another machine than the figures above: do not compare the two sets.** AMD Ryzen 7 5700X, Windows 11 with Docker Desktop (the
+VM: 8 CPUs, 9.7 GiB). The k3s node and the container with Vinaire and the load generator were both pinned to CPUs 0–3; other,
+unrelated containers ran in the same VM and were not pinned. The same data and scripts as above (`seed.sh`, `local.sh`,
+`CHURN=1` for the sockets). "Before" is `main` at 54774f5, "after" this change; three runs each, taking turns. Median, the range
+of p95 in brackets.
+
+### 5000 pods
+
+| scenario | requests/s | p50 | p95 | errors, three runs | peak RSS | partial searches |
+|---|---|---|---|---|---|---|
+| 50 people, before | 35 | 95 ms | 1.50 s (1.18–4.48) | 0, 0, 0 | 489–775 MiB | — |
+| 50 people, after | 42 | 23 ms | 0.58 s (0.51–0.65) | 0, 0, 0 | 338–371 MiB | none |
+| 200 people, before | 38 | 0.52 s | 21.9 s (16.3–21.9) | 0, 1, 0 | 781–865 MiB | — |
+| 200 people, after | 142 | 99 ms | **1.55 s (0.81–2.19)** | 0, 0, 0 | 327–451 MiB | 0–2 % |
+| 200 people + 200 sockets, before | 24 | 0.73 s | 16.7 s (14.8–25.2) | 172, 199, 48 | 838–951 MiB | — |
+| 200 people + 200 sockets, after | 86 | 0.89 s | **2.61 s (2.51–2.91)** | 0, 0, 0 | 423–432 MiB | 20–36 % |
+
+**The target (5000 pods, 200 people, p95 at most 3 s, no errors) was met in all three runs, with and without sockets. With
+sockets and constant restarts it is met partly by giving less:** a fifth to a third of the searches answered at the 2.5 s budget
+without PersistentVolumeClaims, ConfigMaps, Secrets or Ingresses, and said so. "Partial searches" is the highest
+`vinaire_search_unsearched_total` of one kind divided by the search requests.
+
+What holds it back: those four kinds are still listed as each person, at most 16 lists at once over everybody, so under load they
+queue. Serving them from a cache is excluded (Secrets and ConfigMaps) or not decided; more slots trade the API server's time for
+Vinaire's users.
+
+### 1000 pods
+
+| scenario | requests/s, before → after | p95 before | p95 after | errors before | errors after |
+|---|---|---|---|---|---|
+| 50 people | 39 → 42 | 1.07 s (0.95–1.16) | 0.54 s (0.50–2.70) | 0, 0, 0 | 0, 0, 41 |
+| 200 people | 89 → 132 | 8.2 s (4.6–9.0) | 2.50 s (2.50–3.21) | 0, 0, 0 | 0, 0, 0 |
+| 200 people + 200 sockets | 58 → 95 | 10.9 s (6.2–17.9) | 3.79 s (3.42–5.37) | 0, 0, 140 | 0, 0, 200 |
+
+**The third round was disturbed on both sides** (after: the API server stopped answering, no restart was accepted during the
+sockets run and the errors are on the other paths too; the cause was not established). Partial searches here: 0–6 % at 50 and
+4–23 % at 200 (the disturbed round: more). These runs were slower than the 5000-pod ones on some paths, which were measured later
+on a new cluster; the machine was not quiet, so compare before with after and not one size with the other.
+
+One earlier 5000-pod set was thrown away: a restart loop left over from an aborted run kept restarting Deployments under it
+(`local.sh` stops that loop only when the scenario succeeds).
+
 ## Live updates under load
 
 Roadmap Phase 140 saw only 200 events reach 200 sockets at 5000 pods. Counting at every step
@@ -197,7 +241,8 @@ For **one replica** on hardware like the above (rounded from what was measured, 
 | 5000 | 50 people | ≤ 0.2 s | ≤ 2 s | 0 |
 | 5000 | 200 people | ≤ 1 s | ≤ 20 s | 0 |
 
-There is **no target** for 5000 pods with 200 open sockets and constant changes: searches time out there. These are figures to
+There is **no target** for 5000 pods with 200 open sockets and constant changes: on the runner above searches timed out there
+before the search used the informers (not measured again on that runner). These are figures to
 judge a change by; no automatic check enforces them (the nightly check below compares with a baseline commit).
 
 ## The nightly check

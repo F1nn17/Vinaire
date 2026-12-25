@@ -18,6 +18,10 @@ never an address, a user or the SSH server's words — and every series starts a
 
 ## Live updates
 
+`vinaire_search_queue_wait_seconds{limit}` is how long a list of the search waited for a slot (`person`: the person's own four,
+`total`: the sixteen of everybody), and `vinaire_search_unsearched_total{kind}` counts the kinds an answer did not include
+because it was out of time.
+
 `vinaire_stream_clients` is the number of live-update sockets on the replica; `vinaire_stream_events_total{stage}` says what happened to the events, so
 that "the page did not change" has an answer: `broadcast` (events from the cluster's informers), `queued` (copies put into a socket's buffer), `dropped`
 (a socket was too slow and its buffer was full), `discarded` (queued copies thrown away because the page was told to reload instead), `resync` (those
