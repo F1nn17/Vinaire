@@ -87,10 +87,10 @@ func (a *App) ObserveTerminalClosed(reason string) {
 	a.terminalClosed.Inc(reason)
 }
 
-// AddPanics counts the panics recovered outside a request's own goroutine (audit 13, W-2); places is the only values
-// the label can have. It returns the observer.
+// AddPanics counts the recovered panics, of requests and of background goroutines (audit 13, W-2); places is the only
+// values the label can have. It returns the observer.
 func (a *App) AddPanics(places []string) func(where string) {
-	c := a.Reg.NewCounterVec("vinaire_panics_recovered_total", "Panics recovered in a goroutine that would have ended the process, by place.", "where")
+	c := a.Reg.NewCounterVec("vinaire_panics_recovered_total", "Recovered panics, by place.", "where")
 	known := map[string]bool{}
 	for _, p := range places {
 		known[p] = true

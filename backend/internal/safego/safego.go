@@ -1,6 +1,6 @@
-// Package safego keeps a panic in a goroutine from ending the process (audit 13, W-2). The router's recover
-// middleware covers only the goroutine of the request itself: a panic anywhere else takes every session, stream and
-// job of the replica with it. Every goroutine Vinaire starts either defers Recover (or a recover of its own that
+// Package safego keeps a panic in a goroutine from ending the process (audit 13, W-2) and keeps its value out of the
+// log. The router's middleware (Recoverer, http.go) covers only the goroutine of the request itself: a panic anywhere
+// else takes every session, stream and job of the replica with it. Every goroutine Vinaire starts either defers Recover (or a recover of its own that
 // calls Report) or is listed, with the reason, in backend/goroutine_rules_test.go.
 //
 // What is logged: the place (a fixed word), the panic value's TYPE and the stack. Never the value itself — it may
@@ -41,13 +41,14 @@ const (
 	SessionStore  = "session-store"
 	Readiness     = "readiness"
 	Informers     = "informers"
+	Request       = "request"
 )
 
 // Places lists every place.
 func Places() []string {
 	return []string{Search, SearchList, AccessReview, ClusterStatus, ClusterType, Discovery, ConfigSync, MetricsQuery,
 		GitOps, HelmInstall, HelmRollback, HelmIndex, Provision, PortForward, Stream, SessionGuard, NodeTerminal,
-		SessionStore, Readiness, Informers}
+		SessionStore, Readiness, Informers, Request}
 }
 
 // ErrPanicked is what the caller of a recovered goroutine gets. It says nothing about the panic.
@@ -73,8 +74,11 @@ func Recover(where string) {
 
 // Report logs and counts a value a deferred function recovered, and returns ErrPanicked. Call it from that deferred
 // function, so that the stack still shows where the panic was.
-func Report(where string, v any) error {
-	slog.Error("recovered from a panic", "where", where, "panic", describe(v), "stack", string(debug.Stack()))
+func Report(where string, v any) error { return report(where, v) }
+
+func report(where string, v any, more ...any) error {
+	attrs := append([]any{"where", where, "panic", describe(v), "stack", string(debug.Stack())}, more...)
+	slog.Error("recovered from a panic", attrs...)
 	if f := observer.Load(); f != nil {
 		(*f)(where)
 	}
