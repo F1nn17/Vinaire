@@ -25,10 +25,6 @@ type Host interface {
 	ReservedNamespace(namespace string) bool
 
 	Audit(r *http.Request, action, namespace, name string, extra ...any)
-
-	JSON(w http.ResponseWriter, v any)
-	Error(w http.ResponseWriter, status int, message string)
-	K8sError(w http.ResponseWriter, err error)
 }
 
 // Handler answers the backup routes.

@@ -82,16 +82,8 @@ func (h *host) Dynamic(http.ResponseWriter, *http.Request) (dynamic.Interface, *
 	return dyn, apiext, true
 }
 
-func (h *host) ValidName(name string) bool        { return name != "" && !strings.ContainsAny(name, "/_ ") }
-func (h *host) ReservedNamespace(ns string) bool  { return ns == "kube-system" }
-func (h *host) JSON(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(v) }
-func (h *host) Error(w http.ResponseWriter, status int, message string) {
-	w.WriteHeader(status)
-	_, _ = io.WriteString(w, message)
-}
-func (h *host) K8sError(w http.ResponseWriter, err error) {
-	h.Error(w, http.StatusBadGateway, err.Error())
-}
+func (h *host) ValidName(name string) bool       { return name != "" && !strings.ContainsAny(name, "/_ ") }
+func (h *host) ReservedNamespace(ns string) bool { return ns == "kube-system" }
 func (h *host) Audit(_ *http.Request, action, namespace, name string, _ ...any) {
 	h.records = append(h.records, record{action, namespace, name})
 }
@@ -274,7 +266,7 @@ func TestTheClustersRefusalReachesThePerson(t *testing.T) {
 	} {
 		h, host, cl := setup(t)
 		cl.refuse = true
-		if w := run(h); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "the cluster says no") {
+		if w := run(h); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "the cluster says no") {
 			t.Errorf("%s: %d %s", why, w.Code, w.Body)
 		}
 		if len(host.records) != 0 {

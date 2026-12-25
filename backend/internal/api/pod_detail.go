@@ -266,16 +266,6 @@ func sumContainerUsage(containers []metricsv1beta1.ContainerMetrics) (cpuMilli, 
 	return cpuMilli, memBytes
 }
 
-func formatMilli(q resource.Quantity) string     { return fmt.Sprintf("%dm", q.MilliValue()) }
-func formatMebibytes(q resource.Quantity) string { return fmt.Sprintf("%dMi", q.Value()/(1024*1024)) }
-
-func formatQuantity(q resource.Quantity, format func(resource.Quantity) string) string {
-	if q.IsZero() {
-		return "no limit"
-	}
-	return format(q)
-}
-
 func eventTime(e corev1.Event) time.Time {
 	if !e.LastTimestamp.IsZero() {
 		return e.LastTimestamp.Time

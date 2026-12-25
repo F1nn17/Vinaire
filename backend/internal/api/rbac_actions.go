@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -163,7 +164,7 @@ func (h *Handler) CreateBinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b bindingBody
-	if !decodeNodeBody(w, r, &b) {
+	if !decodeBindingBody(w, r, &b) {
 		return
 	}
 	if err := validateBinding(&b); err != nil {
@@ -230,7 +231,7 @@ func (h *Handler) deleteBinding(w http.ResponseWriter, r *http.Request, namespac
 		return
 	}
 	var b confirmBody
-	if !decodeNodeBody(w, r, &b) {
+	if !decodeBindingBody(w, r, &b) {
 		return
 	}
 	if b.ConfirmName != name {
@@ -326,7 +327,7 @@ func (h *Handler) CheckAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b checkBody
-	if !decodeNodeBody(w, r, &b) {
+	if !decodeBindingBody(w, r, &b) {
 		return
 	}
 	if err := b.validate(); err != nil {
@@ -500,4 +501,28 @@ func escalationMessage(err error, role string) (string, bool) {
 		"Kubernetes only lets you grant what you have — ask someone who holds it, or an administrator who has been granted the `bind` permission on this role.",
 		role, len(rules), strings.Join(shown, "; "))
 	return out, true
+}
+
+type confirmBody struct {
+	ConfirmName string `json:"confirmName"`
+}
+
+func truncateAudit(s string) string {
+	if len(s) > 300 {
+		return s[:300] + "…"
+	}
+	return s
+}
+
+// maxBindingBody bounds the body of a request about a binding.
+const maxBindingBody = 64 << 10
+
+func decodeBindingBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBindingBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		respondError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		return false
+	}
+	return true
 }

@@ -25,6 +25,11 @@ var (
 	JobRow         = rows.JobRow
 	NodeRowOf      = rows.NodeRowOf
 
+	formatMilli     = rows.FormatMilli
+	formatMebibytes = rows.FormatMebibytes
+	formatQuantity  = rows.FormatQuantity
+	marshalYAML     = rows.MarshalYAML
+
 	detailHref     = rows.DetailHref
 	formatAge      = rows.FormatAge
 	readyStatus    = rows.ReadyStatus

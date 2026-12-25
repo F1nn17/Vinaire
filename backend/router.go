@@ -103,6 +103,7 @@ func newRouter(d routerDeps) *chi.Mux {
 	})
 
 	backups := workloadsHandler.Backups()
+	machines := workloadsHandler.Nodes()
 	r.Route("/api/v1", func(protected chi.Router) {
 		protected.Use(auth.Middleware)
 		protected.Use(api.ReadDeadline(api.ClusterReadTimeout))
@@ -143,15 +144,15 @@ func newRouter(d routerDeps) *chi.Mux {
 		protected.Get("/gitops", workloadsHandler.GitOpsOverview)
 		protected.Get("/gitops/sources/{id}", workloadsHandler.GitOpsSource)
 		protected.Get("/gitops/argocd/applications", workloadsHandler.GitOpsArgoApplications)
-		protected.Get("/nodes/provision/defaults", workloadsHandler.ProvisionDefaults)
-		protected.Get("/provision/options", workloadsHandler.ProvisionOptionsHandler)
-		protected.Get("/nodes/provision/{id}", workloadsHandler.ProvisionStatus)
+		protected.Get("/nodes/provision/defaults", machines.ProvisionDefaults)
+		protected.Get("/provision/options", machines.ProvisionOptionsHandler)
+		protected.Get("/nodes/provision/{id}", machines.ProvisionStatus)
 		protected.Get("/nodes/provision/{id}/stream", provisionStream)
-		protected.Get("/nodes/terminal", workloadsHandler.NodeTerminalStatus)
+		protected.Get("/nodes/terminal", machines.NodeTerminalStatus)
 		protected.Get("/nodes/terminal/session", nodeTerminalHandler)
-		protected.Get("/nodes", workloadsHandler.Nodes)
-		protected.Get("/nodes/{name}", workloadsHandler.NodeDetail)
-		protected.Get("/nodes/{name}/drain-plan", workloadsHandler.DrainPlan)
+		protected.Get("/nodes", machines.List)
+		protected.Get("/nodes/{name}", machines.Detail)
+		protected.Get("/nodes/{name}/drain-plan", machines.DrainPlan)
 		protected.Get("/pods", workloadsHandler.Pods)
 		protected.Get("/deployments", workloadsHandler.Deployments)
 		protected.Get("/statefulsets", workloadsHandler.StatefulSets)
@@ -228,7 +229,7 @@ func newRouter(d routerDeps) *chi.Mux {
 		protected.Post("/resources/dry-run", workloadsHandler.ApplyDryRun)
 		protected.Group(func(w chi.Router) {
 			w.Use(writeLimiter.Middleware)
-			// Roadmap Phase 40: node lifecycle - see internal/api/node_actions.go and AGENTS.md.
+			// Roadmap Phase 40: node lifecycle - see internal/api/nodes/actions.go and AGENTS.md.
 			// Roadmap Phase 44: RoleBindings / ClusterRoleBindings - see internal/api/rbac_actions.go and AGENTS.md.
 			// Roadmap Phase 77b: backups (Jobs, CronJobs, VolumeSnapshots) - see internal/api/backups and AGENTS.md.
 			w.Post("/instances/{namespace}/{name}/backups", backups.Create)
@@ -240,12 +241,12 @@ func newRouter(d routerDeps) *chi.Mux {
 			w.Post("/rbac/bindings", workloadsHandler.CreateBinding)
 			w.Delete("/rbac/rolebindings/{namespace}/{name}", workloadsHandler.DeleteRoleBinding)
 			w.Delete("/rbac/clusterrolebindings/{name}", workloadsHandler.DeleteClusterRoleBinding)
-			w.Post("/nodes/{name}/cordon", workloadsHandler.CordonNode)
-			w.Post("/nodes/{name}/uncordon", workloadsHandler.UncordonNode)
-			w.Post("/nodes/{name}/drain", workloadsHandler.DrainNode)
-			w.Put("/nodes/{name}/labels", workloadsHandler.SetNodeLabels)
-			w.Put("/nodes/{name}/taints", workloadsHandler.SetNodeTaints)
-			w.Delete("/nodes/{name}", workloadsHandler.DeleteNodeObject)
+			w.Post("/nodes/{name}/cordon", machines.CordonNode)
+			w.Post("/nodes/{name}/uncordon", machines.UncordonNode)
+			w.Post("/nodes/{name}/drain", machines.DrainNode)
+			w.Put("/nodes/{name}/labels", machines.SetNodeLabels)
+			w.Put("/nodes/{name}/taints", machines.SetNodeTaints)
+			w.Delete("/nodes/{name}", machines.DeleteNodeObject)
 			w.Post("/deployments/{namespace}/{name}/restart", workloadsHandler.RestartDeployment)
 			w.Delete("/deployments/{namespace}/{name}", workloadsHandler.DeleteDeployment)
 			w.Post("/deployments/{namespace}/{name}/rollback", workloadsHandler.RollbackDeployment)
@@ -270,7 +271,7 @@ func newRouter(d routerDeps) *chi.Mux {
 			// Roadmap Phase 27: irreversible, cascading — see AGENTS.md and
 			// internal/k8s/namespaces.go.
 			w.Delete("/namespaces/{name}", workloadsHandler.DeleteNamespace)
-			// Roadmap Phase 30: SSH provisioning — see internal/api/provision.go.
+			// Roadmap Phase 30: SSH provisioning — see internal/api/nodes/provision.go.
 			w.Post("/clusters/import-kubeconfig", workloadsHandler.ImportKubeconfig)
 			w.Post("/clusters/add-discovered", workloadsHandler.AddDiscoveredCluster)
 			w.Put("/clusters/{name}/type", workloadsHandler.SetClusterType)
@@ -284,13 +285,13 @@ func newRouter(d routerDeps) *chi.Mux {
 			w.Put("/auth/keycloak/token-login", workloadsHandler.KeycloakTokenLogin)
 			w.Put("/auth/group-roles", workloadsHandler.GroupRolesPut)
 			w.Delete("/auth/keycloak", workloadsHandler.KeycloakDisable)
-			w.Post("/clusters/ssh/hostkey", workloadsHandler.ProvisionHostKey)
+			w.Post("/clusters/ssh/hostkey", machines.ProvisionHostKey)
 			w.Post("/clusters/import-ssh", workloadsHandler.ClusterSSHStart(provision.ModeImport))
 			w.Post("/clusters/create-ssh", workloadsHandler.ClusterSSHStart(provision.ModeCreate))
-			w.Post("/nodes/reset", workloadsHandler.ProvisionReset)
-			w.Post("/nodes/provision/hostkey", workloadsHandler.ProvisionHostKey)
-			w.Post("/nodes/terminal/hostkey", workloadsHandler.NodeTerminalHostKey)
-			w.Post("/nodes/provision", workloadsHandler.ProvisionStart)
+			w.Post("/nodes/reset", machines.ProvisionReset)
+			w.Post("/nodes/provision/hostkey", machines.ProvisionHostKey)
+			w.Post("/nodes/terminal/hostkey", machines.NodeTerminalHostKey)
+			w.Post("/nodes/provision", machines.ProvisionStart)
 			// Roadmap Phase 25's generic YAML create/update (any kind the
 			// cluster serves; the caller's own RBAC decides) — see
 			// internal/k8s/apply.go and AGENTS.md.
