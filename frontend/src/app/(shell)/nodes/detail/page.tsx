@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailRow } from "@/components/ui/DetailRow";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -230,10 +231,13 @@ function NodeDetailPage() {
               <div className="rounded-[10px] border border-border bg-surface p-5">
                 <div className="mb-3.5 text-[13px] font-semibold">Metadata</div>
                 <div className="flex flex-col gap-2.5">
-                  <Row label="Roles" value={node.roles} />
-                  <Row label="Kubelet version" value={node.kubeletVersion} />
-                  <Row label="OS" value={node.os} />
-                  <Row label="Age" value={node.age} />
+                  <DetailRow label="Roles" value={node.roles} />
+                  <DetailRow
+                    label="Kubelet version"
+                    value={node.kubeletVersion}
+                  />
+                  <DetailRow label="OS" value={node.os} />
+                  <DetailRow label="Age" value={node.age} />
                 </div>
               </div>
 
@@ -393,15 +397,6 @@ function NodeDetailPage() {
         />
       )}
       <Toast toast={toast} onDismiss={() => setToast(null)} />
-    </div>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between">
-      <span className="text-xs text-text-muted">{label}</span>
-      <span className="font-mono text-xs">{value}</span>
     </div>
   );
 }

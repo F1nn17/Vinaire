@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailRow } from "@/components/ui/DetailRow";
 import { SettingsTabs } from "@/components/settings/SettingsTabs";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -114,9 +115,11 @@ function ResourceDetail({ context }: { context: ResourceContext }) {
         <div className="max-w-xl rounded-[10px] border border-border bg-surface p-5">
           <div className="mb-3.5 text-[13px] font-semibold">Metadata</div>
           <div className="flex flex-col gap-2.5">
-            <Row label="Kind" value={data.kind} />
-            {data.namespace && <Row label="Namespace" value={data.namespace} />}
-            <Row label="Age" value={data.age} />
+            <DetailRow label="Kind" value={data.kind} />
+            {data.namespace && (
+              <DetailRow label="Namespace" value={data.namespace} />
+            )}
+            <DetailRow label="Age" value={data.age} />
           </div>
           {Object.keys(data.labels ?? {}).length > 0 && (
             <div className="mt-4 border-t border-border pt-4">
@@ -150,15 +153,6 @@ function ResourceDetail({ context }: { context: ResourceContext }) {
         ) : (
           <YamlPanel yaml={data.yaml} onApplied={() => mutate()} />
         ))}
-    </div>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between">
-      <span className="text-xs text-text-muted">{label}</span>
-      <span className="font-mono text-xs">{value}</span>
     </div>
   );
 }
