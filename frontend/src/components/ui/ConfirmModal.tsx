@@ -8,6 +8,7 @@ export function ConfirmModal({
   confirmLabel = "Confirm",
   danger = false,
   busy = false,
+  error,
   onConfirm,
   onCancel,
 }: {
@@ -17,6 +18,7 @@ export function ConfirmModal({
   confirmLabel?: string;
   danger?: boolean;
   busy?: boolean;
+  error?: string | null;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -32,6 +34,11 @@ export function ConfirmModal({
           {title}
         </div>
         <div className="mt-2 text-sm text-text-muted">{message}</div>
+        {error && (
+          <div className="mt-3 rounded-lg border border-err/30 bg-surface-2 p-3 text-xs text-err">
+            {error}
+          </div>
+        )}
         <div className="mt-5 flex justify-end gap-2.5">
           <button
             type="button"

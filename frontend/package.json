@@ -44,7 +44,7 @@
     "@types/react-dom": "^19",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10",
-    "eslint-config-next": "16.5.1",
+    "eslint-config-next": "16.5.3",
     "eslint-config-prettier": "^10.2.0",
     "jsdom": "^29.1.1",
     "prettier": "^3.9.10",

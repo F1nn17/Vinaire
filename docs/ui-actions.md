@@ -26,7 +26,7 @@ this file, or when a test named here does not mention it.
 | `uninstallRelease` | uninstall a Helm release, the metrics or the logs stack | Typed name or phrase | `tests/helm.test.tsx` |
 | `removeCluster` | forget a cluster | Dialog | `tests/admin.test.tsx` |
 | `removeGitSource` | remove a git source | Dialog | `tests/gitops.test.tsx` |
-| `deleteBackup` | delete a backup Job, schedule or snapshot | Button | `tests/admin.test.tsx` |
+| `deleteBackup` | delete a backup Job, schedule or snapshot | Snapshot: typed name; schedule or Job: Dialog | `tests/admin.test.tsx` |
 | `logout` | sign out | Button in the user menu | `tests/setup.test.tsx` |
 
 ## Rights and sign-in
@@ -36,9 +36,9 @@ this file, or when a test named here does not mention it.
 | `createBinding` | give a role | Button; cluster-wide: typed role name | `tests/rbac.test.tsx` |
 | `deleteRoleBinding` | remove a RoleBinding | Typed name | `tests/rbac.test.tsx` |
 | `deleteClusterRoleBinding` | remove a ClusterRoleBinding | Typed name | `tests/rbac.test.tsx` |
-| `saveGroupRoles` | save which groups get which role | Button | `tests/rbac.test.tsx` |
+| `saveGroupRoles` | save which groups get which role | Dialog | `tests/rbac.test.tsx` |
 | `setupKeycloak` | set up sign-in through Keycloak | Form button, the administrator's password typed | `tests/setup.test.tsx`, `tests/admin.test.tsx` |
-| `setKeycloakTokenLogin` | allow or forbid sign-in with a token | Button (a checkbox) | `tests/admin.test.tsx` |
+| `setKeycloakTokenLogin` | allow or forbid sign-in with a token | A checkbox, then a Dialog | `tests/admin.test.tsx` |
 | `disableKeycloak` | turn Keycloak sign-in off | Typed word | `tests/admin.test.tsx` |
 | `applyKeycloakLoginTheme` | change the look of Keycloak's sign-in page | Button, the administrator's password typed | `tests/setup.test.tsx` |
 | `revokeSession` | end a session | Dialog | `tests/sessions.test.tsx` |
@@ -111,11 +111,11 @@ this file, or when a test named here does not mention it.
 | a shell on a node | Node terminal | host key confirmed, login typed | `tests/nodeTerminal.test.tsx` |
 | open a port of a pod | Forward port | Button | `tests/workloads.test.tsx` |
 | add or change a key of a Secret | Secrets page | Dialog, then Save | `tests/setup.test.tsx` |
-| create a project, add or remove members | Projects | Add: a button; "Remove access": Button | `tests/setup.test.tsx`, `tests/rbac.test.tsx` |
+| create a project, add or remove members | Projects | Add: a button; "Remove access": Dialog | `tests/setup.test.tsx`, `tests/rbac.test.tsx` |
 | save a dashboard, add it to Grafana (writes a ConfigMap) | Dashboards | Button | none |
 
 ## Without a second question today
 
-`uncordonNode`, `pauseDeploymentRollout`, `resumeDeploymentRollout`, `deleteBackup`, `setGitOpsMode`, `syncGitSource`,
-`syncArgoApplication`, `saveGroupRoles`, `setKeycloakTokenLogin` and a project's "Remove access" act on one click. Whether
-any of them should ask first is the owner's decision; the tests only hold that nothing happens without the click.
+`uncordonNode`, `pauseDeploymentRollout`, `resumeDeploymentRollout`, `setGitOpsMode`, `syncGitSource` and
+`syncArgoApplication` act on one click. Whether any of them should ask first is the owner's decision; the tests only hold
+that nothing happens without the click.

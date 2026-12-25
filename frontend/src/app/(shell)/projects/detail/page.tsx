@@ -18,6 +18,7 @@ import {
 import { useNamespaces } from "@/lib/hooks/useNamespaces";
 import { QuotaBar } from "@/components/ui/QuotaBar";
 import { ListSkeleton } from "@/components/ui/Skeleton";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { TypeToConfirmModal } from "@/components/ui/TypeToConfirmModal";
 
 const input =
@@ -271,6 +272,8 @@ function Members({
   const [role, setRole] = useState<ProjectRole>("edit");
   const [busy, setBusy] = useState(false);
   const [steps, setSteps] = useState<StepResult[]>([]);
+  const [leaver, setLeaver] = useState<ProjectMember | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   async function add() {
     setBusy(true);
@@ -293,12 +296,25 @@ function Members({
     }
   }
 
-  async function remove(m: ProjectMember) {
+  async function remove() {
+    if (!leaver) return;
     setBusy(true);
-    const res = await removeMemberGrants(m.grants);
+    setRemoveError(null);
+    const res = await removeMemberGrants(leaver.grants);
     setBusy(false);
     setSteps(res);
     onChanged();
+    const failed = res.filter((r) => !r.ok);
+    if (failed.length === 0) {
+      setLeaver(null);
+      return;
+    }
+    setRemoveError(failed.map((r) => `${r.what}: ${r.error}`).join(" · "));
+    // a second try asks only for what is still there
+    setLeaver({
+      ...leaver,
+      grants: leaver.grants.filter((_, i) => res[i] && !res[i].ok),
+    });
   }
 
   return (
@@ -423,7 +439,10 @@ function Members({
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void remove(m)}
+                    onClick={() => {
+                      setRemoveError(null);
+                      setLeaver(m);
+                    }}
                     className="rounded-lg border border-border px-2.5 py-1 text-[11px] text-err hover:border-err"
                   >
                     Remove access
@@ -445,6 +464,18 @@ function Members({
           ))}
         </ul>
       )}
+
+      <ConfirmModal
+        open={leaver !== null}
+        title={t("Remove access for {who}?", { who: leaver?.name ?? "" })}
+        message="The role bindings this member has in the project's namespaces are deleted. Rights given outside the project stay."
+        confirmLabel="Remove access"
+        danger
+        busy={busy}
+        error={removeError}
+        onConfirm={() => void remove()}
+        onCancel={() => setLeaver(null)}
+      />
     </section>
   );
 }
