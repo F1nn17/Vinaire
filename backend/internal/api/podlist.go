@@ -19,6 +19,7 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // Pod lists are the one thing a person may be shown out of a cache filled with Vinaire's own identity (owner's
@@ -69,7 +70,13 @@ func (a *listAccess) mayList(ctx context.Context, entry *clusters.Entry, cfg *re
 	}
 	a.mu.Unlock()
 
-	done := a.group.DoChan(key, func() (any, error) {
+	done := a.group.DoChan(key, func() (_ any, err error) {
+		// as in searchcache.go: unrecovered, singleflight would end the process
+		defer func() {
+			if v := recover(); v != nil {
+				err = safego.Report(safego.AccessReview, v)
+			}
+		}()
 		ask, cancel := context.WithTimeout(context.WithoutCancel(ctx), listAccessTimeout)
 		defer cancel()
 		asked := a.clock() // the age of an answer counts from the question

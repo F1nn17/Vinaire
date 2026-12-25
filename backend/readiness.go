@@ -11,6 +11,7 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // readyCheckTimeout bounds one readiness evaluation; readyCacheTTL keeps a flood of probes (or an attacker hitting
@@ -54,7 +55,14 @@ func (rd *readiness) evaluate(ctx context.Context) bool {
 	ok := true
 	for _, c := range rd.checks {
 		done := make(chan error, 1)
-		go func(c readyCheck) { done <- c.run(ctx) }(c)
+		go func(c readyCheck) {
+			defer func() {
+				if v := recover(); v != nil {
+					done <- safego.Report(safego.Readiness, v)
+				}
+			}()
+			done <- c.run(ctx)
+		}(c)
 		var err error
 		select {
 		case err = <-done:

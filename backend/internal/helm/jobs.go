@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"k8s.io/client-go/rest"
+
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // An install job runs an install in the background so the UI can show what is
@@ -258,7 +260,15 @@ func (js *Jobs) StartInstall(rl *Releases, cfg *rest.Config, owner string, req I
 
 	go func() {
 		defer cancel()
-		res, err := js.run(ctx, rl, cfg, j)
+		defer safego.Recover(safego.HelmInstall) // for what follows the run; the run itself is covered below
+		res, err := func() (res *InstallResult, err error) {
+			defer func() {
+				if v := recover(); v != nil {
+					res, err = nil, safego.Report(safego.HelmInstall, v)
+				}
+			}()
+			return js.run(ctx, rl, cfg, j)
+		}()
 		j.mu.Lock()
 		cancelledInInstall := j.userCancelled
 		j.mu.Unlock()

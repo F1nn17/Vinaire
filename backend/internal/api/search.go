@@ -16,6 +16,7 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // searchResultLimit caps the total number of results across every resource
@@ -129,7 +130,13 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 	for i := range found {
 		found[i] = make(chan kindResult, 1)
 	}
-	ask := func(i int) kindResult {
+	// a panic in one kind's question leaves that kind unsearched and the others as they are
+	ask := func(i int) (res kindResult) {
+		defer func() {
+			if v := recover(); v != nil {
+				res = kindResult{err: safego.Report(safego.Search, v)}
+			}
+		}()
 		return h.searchKind(ctx, who, entry, cfg, cs, searchKinds[i].gvr, match)
 	}
 	// what the cache serves is waited for before the lists of searchLater are made
@@ -233,7 +240,7 @@ func (h *Handler) searchKind(ctx context.Context, who string, entry *clusters.En
 		allowed, err := h.listAccess.mayList(ctx, entry, cfg, cs, gvr, "")
 		if err != nil {
 			// out of time: the kind isn't searched. An error of the question itself refuses the request
-			return kindResult{err: err, refuse: ctx.Err() == nil}
+			return kindResult{err: err, refuse: ctx.Err() == nil && !errors.Is(err, safego.ErrPanicked)}
 		}
 		if allowed {
 			if keys, ok := c.Keys(gvr, match); ok {

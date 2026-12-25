@@ -19,6 +19,8 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/portforward"
 	"k8s.io/client-go/transport/spdy"
+
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // Roadmap Phase 26: reach a pod's port through the Kubernetes API's
@@ -57,6 +59,11 @@ func DialPodPort(ctx context.Context, clientset *kubernetes.Clientset, cfg *rest
 	}
 	done := make(chan result, 1)
 	go func() {
+		defer func() {
+			if v := recover(); v != nil {
+				done <- result{err: safego.Report(safego.PortForward, v)}
+			}
+		}()
 		c, _, err := dialer.Dial(portforward.PortForwardProtocolV1Name)
 		done <- result{c, err}
 	}()
@@ -70,6 +77,7 @@ func DialPodPort(ctx context.Context, clientset *kubernetes.Clientset, cfg *rest
 	case <-ctx.Done():
 		// The dial may still finish; make sure whatever it opens is closed.
 		go func() {
+			defer safego.Recover(safego.PortForward)
 			if r := <-done; r.conn != nil {
 				_ = r.conn.Close()
 			}
@@ -105,6 +113,7 @@ func DialPodPort(ctx context.Context, clientset *kubernetes.Clientset, cfg *rest
 	// The kubelet reports "connection refused" and similar on the error
 	// stream; surface that instead of a bare EOF.
 	go func() {
+		defer safego.Recover(safego.PortForward)
 		msg, _ := io.ReadAll(errorStream)
 		if len(msg) > 0 {
 			pc.errorCh <- string(msg)

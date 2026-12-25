@@ -10,6 +10,7 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // ServeWS upgrades the request to a WebSocket and streams every Event
@@ -86,6 +87,7 @@ func ServeWS(hubs *HubRegistry, registry *clusters.Registry, defaultCluster stri
 		clientGone := make(chan struct{})
 		go func() {
 			defer close(clientGone)
+			defer safego.Recover(safego.Stream)
 			for {
 				if _, _, err := conn.ReadMessage(); err != nil {
 					return

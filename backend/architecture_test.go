@@ -24,28 +24,28 @@ import (
 // Only non-test files are read: a test may reach further.
 var allowedImports = map[string][]string{
 	".": {"api", "audit", "authn", "backup", "clusters", "config", "gitops", "helm", "k8s", "keyprovider", "leader", "metrics", "netguard",
-		"provision", "redisstore", "securitychecks", "stream", "tracing", "trustedproxy"},
+		"provision", "redisstore", "safego", "securitychecks", "stream", "tracing", "trustedproxy"},
 	"cmd/vinaire-audit-verify": {"audit"},
 	"cmd/vinaire-loadtest":     {},
 
 	"api": {"api/backups", "apps", "audit", "authn", "backup", "clusters", "diagnose", "gitops", "helm", "imagetags", "instances", "k8s", "keycloak",
-		"logging", "metricsstack", "netguard", "oidcbroker", "provision", "rows", "securitychecks", "trustedproxy"},
+		"logging", "metricsstack", "netguard", "oidcbroker", "provision", "rows", "safego", "securitychecks", "trustedproxy"},
 	// an area of the REST layer (docs/adr/split-api-by-area.md): it never imports api, and learns of the caller only through
 	// the Host it is given, so it is allowed neither authn nor clusters
 	"api/backups": {"backup", "k8s"},
-	"stream":      {"audit", "authn", "clusters", "k8s", "provision", "rows"},
+	"stream":      {"audit", "authn", "clusters", "k8s", "provision", "rows", "safego"},
 
-	"authn":      {"trustedproxy"},
-	"clusters":   {"keyprovider", "kubeclient", "netguard"},
-	"gitops":     {"clusters"},
-	"helm":       {"netguard"},
+	"authn":      {"safego", "trustedproxy"},
+	"clusters":   {"keyprovider", "kubeclient", "netguard", "safego"},
+	"gitops":     {"clusters", "safego"},
+	"helm":       {"netguard", "safego"},
 	"imagetags":  {"netguard"},
-	"k8s":        {"backup", "kubeclient"},
+	"k8s":        {"backup", "kubeclient", "safego"},
 	"oidcbroker": {"authn"},
 
 	"apps": {}, "audit": {}, "backup": {}, "config": {}, "diagnose": {}, "instances": {}, "keycloak": {}, "keyprovider": {},
-	"kubeclient": {}, "leader": {}, "logging": {}, "metrics": {}, "metricsstack": {}, "netguard": {}, "provision": {},
-	"redisstore": {}, "rows": {}, "securitychecks": {}, "tracing": {}, "trustedproxy": {},
+	"kubeclient": {}, "leader": {}, "logging": {}, "metrics": {}, "metricsstack": {}, "netguard": {}, "provision": {"safego"},
+	"redisstore": {}, "rows": {}, "safego": {}, "securitychecks": {}, "tracing": {}, "trustedproxy": {},
 }
 
 func TestPackagesImportOnlyWhatTheyMay(t *testing.T) {

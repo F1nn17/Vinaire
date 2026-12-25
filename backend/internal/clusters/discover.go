@@ -21,6 +21,8 @@ import (
 
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
+
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // Roadmap Phase 34, local discovery: for Vinaire running directly on a home
@@ -177,6 +179,7 @@ func Discover(ctx context.Context, opts DiscoverOptions) DiscoverResult {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
+			defer safego.Recover(safego.Discovery) // the candidate is listed with what was known before the probe
 			probeCandidate(ctx, &cands[i], registeredIDs, registeredHosts)
 		}()
 	}

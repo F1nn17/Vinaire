@@ -12,6 +12,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // Roadmap Phase 60: stopping an install that has started creating objects, and taking back
@@ -151,7 +153,12 @@ func (js *Jobs) RollbackFailed(rl *Releases, cfg *rest.Config, j *InstallJob) bo
 		return false
 	}
 	go func() {
-		js.rollback(rl, cfg, j, false)
+		defer safego.Recover(safego.HelmRollback) // for what follows
+		func() {
+			// whatever happens, the job leaves "rolling back" below
+			defer safego.Recover(safego.HelmRollback)
+			js.rollback(rl, cfg, j, false)
+		}()
 		j.mu.Lock()
 		j.stage = StageFailed
 		j.finishedAt = time.Now()

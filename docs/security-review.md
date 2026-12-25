@@ -77,6 +77,8 @@ For each: the code, the property to try to break, and what the tests already pro
 * **Every request body is size-limited** (`TestEveryRequestBodyIsSizeLimited`).
 * **Codebase rules** (`backend/codebase_rules_test.go`): no `InsecureIgnoreHostKey`, TLS verification
   skipped only in three reviewed places, WebSocket origin checks, and more.
+* **Goroutines** (`backend/goroutine_rules_test.go`): a function run on a goroutine of Vinaire's must recover a panic, or be
+  listed with the reason.
 * **Fuzzing** (Security workflow, 30 s per target on every run; seeds run on every build):
   kubeconfig parsing, cluster server URLs, token/key parsing, single-document YAML, proxy targets,
   node label/taint and RBAC-binding validation, shell quoting and the SSH-install validators, the

@@ -16,6 +16,13 @@ With the metrics on, Vinaire exports `vinaire_node_terminals_open` and `vinaire_
 never an address, a user or the SSH server's words — and every series starts at zero. The chart's alerts (`metrics.prometheusRule`) are explained in the
 [runbook](./runbook.md); each has a `promtool` test in which it fires and one in which it stays silent (`scripts/test-alerts.sh`).
 
+## Recovered panics
+
+`vinaire_panics_recovered_total{where}` counts the panics caught in a goroutine outside a request, which before would have
+ended the process (`where` is a fixed word: `search`, `gitops`, `helm-install`, …; all of them are in
+`backend/internal/safego`). Any increase is a bug worth reporting; the log line "recovered from a panic" has the place, the
+type of the panic value and the stack, never the value. A panic in a request's own goroutine is not counted here.
+
 ## Live updates
 
 `vinaire_search_queue_wait_seconds{limit}` is how long a list of the search waited for a slot (`person`: the person's own four,

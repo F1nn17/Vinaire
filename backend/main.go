@@ -34,6 +34,7 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/netguard"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 	"github.com/f1nn17/vinaire/backend/internal/redisstore"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 	"github.com/f1nn17/vinaire/backend/internal/stream"
 	"github.com/f1nn17/vinaire/backend/internal/tracing"
 	"github.com/f1nn17/vinaire/backend/internal/trustedproxy"
@@ -353,7 +354,7 @@ func main() {
 	// Roadmap Phase 116: with several replicas the saved settings (clusters, Keycloak sign-in, GitOps) are re-read
 	// on a timer, so a change made through one replica reaches the others.
 	workloadsHandler.StartConfigSync(ctx, configSyncInterval())
-	go detectClusterTypes(ctx, registry)
+	safego.Go(safego.ClusterType, func() { detectClusterTypes(ctx, registry) })
 	writeLimiter := api.NewWriteRateLimiter(writeRateLimit, writeRateBurst)
 
 	// Roadmap Phase 30: node provisioning (SSH). In-memory job registry; the
@@ -436,6 +437,7 @@ func main() {
 			return map[string]uint64{"broadcast": f.Broadcast, "queued": f.Queued, "dropped": f.Dropped, "discarded": f.Discarded, "resync": f.Resyncs, "refused": f.Refused, "sent": f.Sent, "send_failed": f.SendFailed}, f.Clients
 		})
 		workloadsHandler.SetSearchObservers(metricsApp.AddSearch(api.SearchKindNames()))
+		safego.SetObserver(metricsApp.AddPanics(safego.Places()))
 		metricsApp.AddNodeTerminal(stream.NodeTerminalSlots, provision.TerminalRefusalReasons, stream.GuardReasons)
 		workloadsHandler.NodeTerminalRefused, workloadsHandler.NodeTerminalClosed = metricsApp.ObserveTerminalRefusal, metricsApp.ObserveTerminalClosed
 		auth.Hooks = authn.Hooks{Login: metricsApp.ObserveLogin, Renewal: metricsApp.ObserveRenewal}
@@ -542,7 +544,7 @@ func buildClusterRegistry(ctx context.Context, cfg config.Config) (*clusters.Reg
 		hub := stream.NewHub()
 		hubRegistry.Set(e.Name, hub)
 		clusterCtx, cancel := context.WithCancel(ctx)
-		go stream.StartWorkloadInformers(clusterCtx, e, hub)
+		safego.Go(safego.Informers, func() { stream.StartWorkloadInformers(clusterCtx, e, hub) })
 		return func() {
 			cancel()
 			hubRegistry.Delete(e.Name)

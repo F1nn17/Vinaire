@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 	"github.com/f1nn17/vinaire/backend/internal/trustedproxy"
 )
 
@@ -171,7 +172,8 @@ func (l *loginLimiter) blockLocked(a *attempts, until time.Time, shareKey string
 	a.blockedUntil = until
 	if l.shared != nil {
 		// off the request's path and outside the lock: a slow Secret must not slow a login down
-		go l.shared.ShareBlock(shareKey, until)
+		shared := l.shared
+		safego.Go(safego.SessionStore, func() { shared.ShareBlock(shareKey, until) })
 	}
 }
 

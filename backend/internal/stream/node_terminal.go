@@ -17,6 +17,7 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // NodeTerminalGate is what the API layer decides for the node terminal: who may open one, and to where.
@@ -130,13 +131,19 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowed
 		// then the socket is closed under whatever is still writing to it.
 		var live terminalShell
 		defer context.AfterFunc(ctx, func() {
+			defer safego.Recover(safego.NodeTerminal)
+			// scheduled first, so that the socket is closed even if closing the shell fails
+			time.AfterFunc(nodeTerminalFarewell, func() {
+				defer safego.Recover(safego.NodeTerminal)
+				_ = conn.Close()
+			})
 			live.close()
-			time.AfterFunc(nodeTerminalFarewell, func() { _ = conn.Close() })
 		})()
 
 		// the client: keys and resizes, until it goes
 		go func() {
 			defer g.cancel()
+			defer safego.Recover(safego.NodeTerminal)
 			for {
 				_, data, err := conn.ReadMessage()
 				if err != nil {
@@ -227,7 +234,11 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowed
 		record("node-terminal", nil)
 
 		done := make(chan struct{})
-		go func() { _ = shell.Wait(); close(done) }()
+		go func() {
+			defer close(done)
+			defer safego.Recover(safego.NodeTerminal)
+			_ = shell.Wait()
+		}()
 		select {
 		case <-done:
 		case <-ctx.Done():

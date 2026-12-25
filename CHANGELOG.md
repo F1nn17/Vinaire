@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A panic in the background no longer ends the process** (audit 13 W-2). The router's recovery covered only a request's own
+  goroutine: a panic in one of the search's questions, a GitOps sync, a Helm install or any other goroutine restarted the whole
+  replica. Each now recovers: the search names that kind in `X-Search-Skipped` and answers with the rest, a sync, install or
+  provisioning run fails with "internal error", a stream whose session check panics is closed. The log has the place, the
+  panic's type and the stack, never its value; `vinaire_panics_recovered_total{where}` counts them. A provisioning job that
+  panicked used to show the panic's own text in its error; it no longer does.
 - The action buttons in tables whose last column has no header were never drawn: **Remove** and **Replace token** on Clusters,
   **Sync now** of an Argo CD application, and the actions of Instances and Helm releases.
 - A back-channel logout that ends several sessions removes them all first and waits for the Redis replicas once (audit VNR-27).

@@ -11,6 +11,7 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // ServeProvision streams a node-provisioning run's progress (Roadmap Phase 30)
@@ -54,6 +55,8 @@ func ServeProvision(reg *provision.Registry, auth *authn.Manager, allowedOrigins
 		defer stop()
 		// Detect the client going away (we never expect to read from it).
 		go func() {
+			defer stop()
+			defer safego.Recover(safego.Stream)
 			for {
 				if _, _, err := conn.ReadMessage(); err != nil {
 					stop()

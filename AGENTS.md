@@ -167,6 +167,13 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 - **The audit file is a hash chain** (Roadmap Phase 123, `internal/audit/chain.go`): every record goes through `Logger.Write`, which numbers and chains it under one lock; a new audit sink must not write records around it. `Hash` stays the last field of `Entry`. `AUDIT_CHAIN_KEY` is never logged or returned.
 - Phases 0–100 of the roadmap live in `ROADMAP-archive.md`; "ROADMAP.md Phase N" with N ≤ 100 means that file.
 
+## Goroutines (audit 13, W-2)
+
+- **A panic outside a request's own goroutine ends the process**, so every goroutine, every `DoChan` function and every
+  `AfterFunc` callback recovers: `safego.Go`, or `defer safego.Recover(place)`, or a recover of its own that calls
+  `safego.Report` and still does what its waiters need (sends on the channel, closes it, fails the job, ends the stream).
+  `TestEveryGoroutineRecoversAPanic` holds it. The panic value is never logged, returned or stored.
+
 ## Performance rules (Phase 140)
 
 - **A cache of cluster data is keyed by the credential it was read with and expires** (`internal/api/searchcache.go`, 10 s); it is never
