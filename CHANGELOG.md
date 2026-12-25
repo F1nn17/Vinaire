@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arrows are off. A person who may not list autoscalers is told that they could not be checked.
 
 ### Fixed
+- **A panic in a request no longer prints its value** (Roadmap Phase 159). The router's recovery wrote it to stderr, and it
+  can quote cluster data. The log now has the panic's type, the stack, the request id and the route pattern; the value only
+  for Go's own runtime errors. The answer is `500` with `{"error":"internal error"}` (before, an empty body), and
+  `vinaire_panics_recovered_total{where="request"}` counts it.
 - **A closed terminal says why, at once** (Roadmap Phase 161). When a session ended (sign-out, revoke, expiry, a cluster
   removed or its credentials replaced) while the cluster had not yet answered the request to open a pod's terminal, nothing
   was said and no `exec-ended` record was written until the cluster answered. Both happen at once now. A node terminal ended
