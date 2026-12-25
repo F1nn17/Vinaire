@@ -16,6 +16,7 @@ Part of [AGENTS.md](../../AGENTS.md).
 │   │                       (Phase 10) — see the section above
 │   ├── internal/clusters/  per-kubeconfig-context client registry (Phase 11)
 │   ├── internal/api/       HTTP handlers: response shaping, status/color logic
+│   │   └── backups/        one area split off, over a narrow Host (docs/adr/split-api-by-area.md)
 │   └── internal/stream/    informers + WebSocket fan-out for live updates
 ├── keycloak/               Throwaway dev-only Keycloak (docker-compose) for
 │                           local OIDC login — see its README

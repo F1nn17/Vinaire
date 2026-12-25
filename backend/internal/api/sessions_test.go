@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -52,5 +53,34 @@ func TestSessionsListAndRevoke(t *testing.T) {
 	}
 	if w := hs.get(hs.h.MetricsStatus, "/x", "viewer"); w.Code != http.StatusUnauthorized {
 		t.Errorf("a revoked session still works: %d", w.Code)
+	}
+}
+
+// unconfirmedSessions is a shared store whose replicas confirm nothing (owner decision of 2026-12-25).
+type unconfirmedSessions struct{ *authn.MemoryStore }
+
+func (u unconfirmedSessions) Revoke(ref string) (bool, error) {
+	found, err := u.MemoryStore.Revoke(ref)
+	if found && err == nil {
+		err = authn.ErrNotReplicated
+	}
+	return found, err
+}
+
+func TestARevokeNoReplicaConfirmedIsNotCalledDone(t *testing.T) {
+	hs := changeHarness(t, nil)
+	hs.api.grant("admin", "vinaire.io/auth/delete")
+	store := authn.NewMemoryStore()
+	for _, tok := range []string{"admin", "viewer"} {
+		_ = store.Create(&authn.Session{ID: "sess-" + tok, K8sToken: tok, ExpiresAt: time.Now().Add(time.Hour)})
+	}
+	hs.mgr.Sessions = unconfirmedSessions{store}
+	w := hs.revoke("admin", authn.Ref("sess-viewer"))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"unconfirmed"`) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	e := hs.assertRecorded(t, "session-revoke", authn.Ref("sess-viewer"))
+	if v, ok := e.Detail["replica_confirmed"]; !ok || v != false {
+		t.Errorf("the record does not say that no replica confirmed it: %+v", e.Detail)
 	}
 }

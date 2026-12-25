@@ -19,7 +19,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export const TOLERANCE = 0.5;
 
 /** Go packages with their own minimum in the baseline ("goPackages"), relative to the module. */
-export const gatedPackages = ["internal/api", "internal/authn", "internal/clusters", "internal/gitops", "internal/oidcbroker", "internal/stream"];
+export const gatedPackages = ["internal/api", "internal/api/backups", "internal/authn", "internal/clusters", "internal/gitops", "internal/oidcbroker", "internal/stream"];
 
 const moduleName = "github.com/f1nn17/vinaire/backend";
 
