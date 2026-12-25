@@ -105,7 +105,7 @@ func clusterChanges(t *testing.T) map[string]change {
 	web := map[string]string{"namespace": "app", "name": "web"}
 	system := map[string]string{"namespace": "kube-system", "name": "db"}
 	helmStore := map[string]any{
-		"/api/v1/namespaces/app/secrets": kind("v1", "SecretList", map[string]any{"items": []any{helmRelease(t)}}),
+		"/api/v1/namespaces/app/secrets":                           kind("v1", "SecretList", map[string]any{"items": []any{helmRelease(t)}}),
 		"/api/v1/namespaces/app/secrets/sh.helm.release.v1.web.v1": helmRelease(t),
 		"/version": map[string]any{"major": "1", "minor": "35", "gitVersion": "v1.35.0"},
 	}
@@ -148,7 +148,7 @@ func clusterChanges(t *testing.T) map[string]change {
 		"delete a cluster role binding": {
 			handler: func(h *Handler) http.HandlerFunc { return h.DeleteClusterRoleBinding }, params: map[string]string{"name": "b"},
 			body: `{"confirmName":"b"}`, record: "rbac-unbind", name: "b",
-			bad:  []badRequest{{why: "cluster-admin", params: map[string]string{"name": "cluster-admin"}, body: `{"confirmName":"cluster-admin"}`}},
+			bad: []badRequest{{why: "cluster-admin", params: map[string]string{"name": "cluster-admin"}, body: `{"confirmName":"cluster-admin"}`}},
 		},
 		"delete a backup": {
 			handler: func(h *Handler) http.HandlerFunc { return h.Backups().Delete }, params: map[string]string{"namespace": "app", "kind": "job", "name": "db-1"},
@@ -376,7 +376,6 @@ func TestMeasuringAClaimIsRecordedRefusedAndValidated(t *testing.T) {
 		}
 	}
 }
-
 
 // The port-forward proxy opens a tunnel into a pod: a target that is not one is refused before the cluster is asked, the
 // cluster's refusal reaches the person, and no tunnel that was not opened is on record.
