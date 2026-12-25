@@ -257,6 +257,7 @@ function DeploymentDetailPage() {
           pods={deployment.pods}
           podsAside={
             <PodScaler
+              kind="Deployment"
               namespace={deploymentNamespace}
               name={deploymentName}
               desired={deployment.desiredReplicas}

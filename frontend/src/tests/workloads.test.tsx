@@ -85,6 +85,7 @@ vi.mock("@/lib/hooks/useWorkloads", () => ({
       status: "1/1",
       statusColor: "ok",
       desiredReplicas: 1,
+      scaleDownClaims: "kept",
       labels: {},
       pods: [],
       events: [],

@@ -241,6 +241,10 @@ export type DeploymentDetail = {
   yaml: string;
 };
 
+// What removing a StatefulSet's pods does to its volume claims: it has none of its own, they stay,
+// or persistentVolumeClaimRetentionPolicy.whenScaled deletes them.
+export type ScaleDownClaims = "none" | "kept" | "deleted";
+
 // Matches the backend's api.StatefulSetDetailResponse (Roadmap Phase 12).
 export type StatefulSetDetail = {
   name: string;
@@ -250,6 +254,7 @@ export type StatefulSetDetail = {
   ready: string;
   // Roadmap Phase 33: backs the Scale control.
   desiredReplicas: number;
+  scaleDownClaims: ScaleDownClaims;
   serviceName: string;
   updateStrategy: string;
   image: string;
