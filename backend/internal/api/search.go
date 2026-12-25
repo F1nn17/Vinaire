@@ -1,10 +1,18 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strings"
+	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+
+	"github.com/f1nn17/vinaire/backend/internal/authn"
+	"github.com/f1nn17/vinaire/backend/internal/clusters"
 )
 
 // searchResultLimit caps the total number of results across every resource
@@ -51,13 +59,34 @@ func listPage(page string) func(string, string) string {
 	return func(string, string) string { return page }
 }
 
+// searchBudget is how long a search waits for its kinds. What isn't there by then is named to the caller (the
+// header searchSkippedHeader) instead of making them wait; its list goes on and is in the cache for the next one.
+const searchBudget = 2500 * time.Millisecond
+
+// searchSkippedHeader carries the kinds a search did not get to look through, comma separated.
+const searchSkippedHeader = "X-Search-Skipped"
+
+// kindResult is one kind's matches. err means the kind wasn't searched; refuse that the request must be refused.
+type kindResult struct {
+	matches []objectName
+	err     error
+	refuse  bool
+}
+
 // Search handles GET /api/v1/search?q=... — a substring match on name
-// across every already-implemented, browsable resource kind. The names are
-// listed as the caller, kind by kind until the limit is reached, and may be
-// up to searchCacheTTL old (see searchcache.go). A kind the caller may not
-// list is skipped.
+// across every already-implemented, browsable resource kind, in the order of
+// searchKinds, up to the limit. A kind the caller may not list is skipped;
+// one that couldn't be searched in time is named in searchSkippedHeader.
+//
+// The names of the watched kinds (pods, deployments, statefulsets,
+// daemonsets, jobs, nodes) come from the live stream's informers after the
+// cluster says the caller may list that kind (owner's decision of
+// 2026-12-25; the same rules as the pod lists, podlist.go, and each held by
+// a test in searchinformer_test.go). Everything else, and whatever can't be
+// served that way, is listed as the caller and may be up to searchCacheTTL
+// old (searchcache.go).
 func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
-	entry, cfg, ok := h.resolveRESTConfig(w, r)
+	entry, cfg, cs, ok := h.resolveClusterConfig(w, r)
 	if !ok {
 		return
 	}
@@ -68,26 +97,110 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, results)
 		return
 	}
+	match := func(name string) bool { return strings.Contains(strings.ToLower(name), query) }
+	who := ""
+	if sess, ok := authn.FromContext(r.Context()); ok {
+		who = sess.OwnerKey()
+	}
 
-	for _, k := range searchKinds {
-		names, err := h.search.names(r.Context(), entry, cfg, k.gvr)
-		if err != nil {
-			if r.Context().Err() != nil {
-				return
+	budget := h.searchBudget
+	if budget == 0 {
+		budget = searchBudget
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), budget)
+	defer cancel()
+
+	// side by side, so that a slow kind doesn't keep the ones after it from being searched
+	found := make([]chan kindResult, len(searchKinds))
+	for i, k := range searchKinds {
+		found[i] = make(chan kindResult, 1)
+		go func() {
+			found[i] <- h.searchKind(ctx, who, entry, cfg, cs, k.gvr, match)
+		}()
+	}
+
+	var skipped []string
+	for i, k := range searchKinds {
+		res := <-found[i]
+		if r.Context().Err() != nil {
+			return
+		}
+		if res.refuse {
+			respondK8sError(w, res.err)
+			return
+		}
+		if len(results) >= searchResultLimit {
+			continue
+		}
+		if res.err != nil {
+			// not allowed, or a kind this cluster doesn't have: there is nothing of it for this person to find
+			if !apierrors.IsForbidden(res.err) && !apierrors.IsUnauthorized(res.err) && !apierrors.IsNotFound(res.err) {
+				skipped = append(skipped, k.kind)
+				if h.SearchUnsearched != nil {
+					h.SearchUnsearched(k.kind)
+				}
 			}
 			continue
 		}
-		for _, o := range names {
-			if !strings.Contains(strings.ToLower(o.name), query) {
-				continue
-			}
+		for _, o := range res.matches[:min(len(res.matches), searchResultLimit-len(results))] {
 			results = append(results, SearchResult{Kind: k.kind, Name: o.name, Namespace: o.namespace, Href: k.href(o.namespace, o.name)})
-			if len(results) >= searchResultLimit {
-				respondJSON(w, results)
-				return
-			}
 		}
 	}
 
+	if len(skipped) > 0 {
+		w.Header().Set(searchSkippedHeader, strings.Join(skipped, ","))
+	}
 	respondJSON(w, results)
+}
+
+// SearchKindNames lists the kinds the search looks through: the only values its metrics' kind label can have.
+func SearchKindNames() []string {
+	names := make([]string, len(searchKinds))
+	for i, k := range searchKinds {
+		names[i] = k.kind
+	}
+	return names
+}
+
+// SetSearchObservers connects the search's figures to the metrics. Call it before serving.
+func (h *Handler) SetSearchObservers(waited func(limit string, d time.Duration), unsearched func(kind string)) {
+	h.search.waited, h.SearchUnsearched = waited, unsearched
+}
+
+// searchKind finds gvr's objects whose name match accepts, as the caller may see them.
+func (h *Handler) searchKind(ctx context.Context, who string, entry *clusters.Entry, cfg *rest.Config, cs *kubernetes.Clientset, gvr schema.GroupVersionResource, match func(string) bool) kindResult {
+	if c := entry.NameCache(); c != nil && c.Usable(gvr) {
+		allowed, err := h.listAccess.mayList(ctx, entry, cfg, cs, gvr, "")
+		if err != nil {
+			// out of time: the kind isn't searched. An error of the question itself refuses the request
+			return kindResult{err: err, refuse: ctx.Err() == nil}
+		}
+		if allowed {
+			if keys, ok := c.Keys(gvr, match); ok {
+				matches := make([]objectName, min(len(keys), searchResultLimit))
+				for i := range matches {
+					namespace, name, namespaced := strings.Cut(keys[i], "/")
+					if !namespaced {
+						namespace, name = "", keys[i]
+					}
+					matches[i] = objectName{namespace, name}
+				}
+				return kindResult{matches: matches}
+			}
+		}
+	}
+	names, err := h.search.names(ctx, who, entry, cfg, gvr)
+	if err != nil {
+		return kindResult{err: err}
+	}
+	var matches []objectName
+	for _, o := range names {
+		if match(o.name) {
+			matches = append(matches, o)
+			if len(matches) >= searchResultLimit {
+				break
+			}
+		}
+	}
+	return kindResult{matches: matches}
 }

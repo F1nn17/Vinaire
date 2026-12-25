@@ -50,8 +50,12 @@ type Handler struct {
 
 	// search keeps each identity's object names for a few seconds (searchcache.go); the zero value is ready.
 	search searchCache
-	// podAccess keeps, for a few seconds, who may list pods (podlist.go).
-	podAccess podAccess
+	// listAccess keeps, for a few seconds, who may list what is served from the informers (podlist.go).
+	listAccess listAccess
+	// searchBudget is how long a search waits for its kinds; 0 means searchBudget (search.go). Tests set it.
+	searchBudget time.Duration
+	// SearchUnsearched is told a kind (a fixed word) a search gave no results for in time.
+	SearchUnsearched func(kind string)
 
 	// ClusterStore backs cluster management via the web UI
 	// (internal/api/clusters.go's AddCluster/RemoveCluster) — nil when this

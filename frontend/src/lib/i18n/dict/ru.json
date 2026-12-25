@@ -2222,5 +2222,8 @@
  "The key matches — connect": "Ключ совпадает — подключиться",
  "End this session?": "Завершить этот сеанс?",
  "{who} is signed out at once, with any open terminal or live view. They can sign in again.": "{who} сразу выйдет из Vinaire, открытые терминалы и живые обновления закроются. Войти снова можно.",
- "Press Ctrl+M to leave the terminal.": "Ctrl+M — выйти из терминала клавиатурой."
+ "Press Ctrl+M to leave the terminal.": "Ctrl+M — выйти из терминала клавиатурой.",
+ "Not searched in time:": "Не успели просмотреть:",
+ ". Try again in a few seconds.": ". Повторите через несколько секунд.",
+ "the cluster did not answer in time": "кластер не ответил в отведённое время"
 }

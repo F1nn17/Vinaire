@@ -30,6 +30,8 @@ export class ApiError extends Error {
 export async function apiFetch<T>(
   path: string,
   init?: RequestInit,
+  // for what an answer says in a header
+  onResponse?: (res: Response) => void,
 ): Promise<T> {
   const headers = new Headers(init?.headers);
   const cluster = getCurrentCluster();
@@ -62,6 +64,7 @@ export async function apiFetch<T>(
     );
   }
 
+  onResponse?.(res);
   return res.json() as Promise<T>;
 }
 

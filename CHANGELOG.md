@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- A read the cluster doesn't answer within 60 s now gives `504` with "the cluster did not answer in time" (it gave `502` with
+  Go's "context deadline exceeded").
 - The action buttons in tables whose last column has no header were never drawn: **Remove** and **Replace token** on Clusters,
   **Sync now** of an Argo CD application, and the actions of Instances and Helm releases.
 - Buttons and input fields take their size and weight from their style again (`font: inherit` overrode them): some text is
@@ -16,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `audit.persistence.enabled` on in a running release needs `--server-side=false`.
 
 ### Changed
+- **Search is faster on a large cluster.** Names of pods, deployments, statefulsets, daemonsets, jobs and nodes come from the
+  copy the live updates keep, after an access review as you; the other kinds are listed as you, as before. One person can hold
+  at most 4 of the 16 list slots. A search that isn't done in 2.5 s answers with what it has and names the kinds it didn't
+  look through (header `X-Search-Skipped`, shown in the search window). New metrics: `vinaire_search_queue_wait_seconds`,
+  `vinaire_search_unsearched_total`.
 - Ending another person's session asks first. Dialogs keep the focus inside, close on Escape and give the focus back;
   **Ctrl+M** leaves a terminal by keyboard (Roadmap Phase 145).
 - `AGENTS.md` keeps the rules and links; long lists and examples are in `docs/agents/`.

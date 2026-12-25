@@ -672,3 +672,23 @@ func TestPodCacheHasOneReader(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The informers' names are the search's alone (owner's decision of 2026-12-25).
+func TestNameCacheHasOneReader(t *testing.T) {
+	err := filepath.WalkDir("internal", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		src, err := os.ReadFile(path) // #nosec G304,G122 -- the module's own sources
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(src), ".NameCache()") && filepath.ToSlash(path) != "internal/api/search.go" {
+			t.Errorf("%s reads the name cache: only internal/api/search.go may", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
