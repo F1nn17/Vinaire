@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arrows are off. A person who may not list autoscalers is told that they could not be checked.
 
 ### Fixed
+- **A panic in a request no longer prints its value** (Roadmap Phase 159). The router's recovery wrote it to stderr, and it
+  can quote cluster data. The log now has the panic's type, the stack, the request id and the route pattern; the value only
+  for Go's own runtime errors. The answer is `500` with `{"error":"internal error"}` (before, an empty body), and
+  `vinaire_panics_recovered_total{where="request"}` counts it.
 - A long value in a detail page's card (an image with its digest) no longer runs out of the card: it wraps, and is copied
   as it is. The same for the names in "Uses these Secrets and ConfigMaps" and the images in a Deployment's revisions.
 - **A panic in the background no longer ends the process** (audit 13 W-2). The router's recovery covered only a request's own

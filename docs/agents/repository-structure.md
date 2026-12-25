@@ -19,7 +19,7 @@ Part of [AGENTS.md](../../AGENTS.md).
 │   │   ├── respond/        the REST answers: JSON, errors, client-go errors as statuses
 │   │   ├── backups/        an area split off, over a narrow Host (docs/adr/split-api-by-area.md)
 │   │   └── nodes/          another: node pages and actions, SSH add/reset, the node terminal's REST half
-│   ├── internal/safego/    recovery of panics outside a request's goroutine
+│   ├── internal/safego/    recovery of panics: goroutines and the router's middleware
 │   └── internal/stream/    informers + WebSocket fan-out for live updates
 ├── keycloak/               Throwaway dev-only Keycloak (docker-compose) for
 │                           local OIDC login — see its README
