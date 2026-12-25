@@ -19,6 +19,7 @@ import (
 	auditlog "github.com/f1nn17/vinaire/backend/internal/audit"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // shell is the command exec'd into the container. Distroless/scratch images
@@ -149,7 +150,10 @@ func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 		stdin := &wsStdin{ctx: ctx, msgs: make(chan []byte, 16)}
 		sizeQueue := &wsTerminalSizeQueue{sizes: make(chan remotecommand.TerminalSize, 4)}
 
-		go readClientMessages(ctx, cancel, conn, stdin.msgs, sizeQueue.sizes, g.Touch)
+		// readClientMessages cancels ctx on its way out, a panic included
+		safego.Go(safego.Stream, func() {
+			readClientMessages(ctx, cancel, conn, stdin.msgs, sizeQueue.sizes, g.Touch)
+		})
 
 		out := &wsWriter{conn: conn}
 		err = executor.StreamWithContext(ctx, remotecommand.StreamOptions{

@@ -21,6 +21,7 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // Roadmap Phase 26: an authenticated reverse HTTP proxy to a pod's port, at
@@ -154,8 +155,14 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 	hostHeader := "localhost:" + strconv.Itoa(port)
 
 	transport := &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			conn, err := k8s.DialPodPort(ctx, clientset, cfg, namespace, pod, port)
+		// http.Transport dials on a goroutine of its own, which the router's recovery doesn't cover
+		DialContext: func(ctx context.Context, _, _ string) (conn net.Conn, err error) {
+			defer func() {
+				if v := recover(); v != nil {
+					conn, err = nil, safego.Report(safego.PortForward, v)
+				}
+			}()
+			conn, err = k8s.DialPodPort(ctx, clientset, cfg, namespace, pod, port)
 			if err == nil && proxyAuditDue(sess.OwnerKey()+"|"+clusterName+"|"+namespace+"/"+pod+"|"+strconv.Itoa(port)) {
 				h.auditLog(r, "portforward", namespace, pod, "port", port, "scheme", scheme)
 			}

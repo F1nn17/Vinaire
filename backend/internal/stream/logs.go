@@ -13,6 +13,7 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // logLine matches the frontend's LogLine type (frontend/src/lib/types.ts).
@@ -70,6 +71,8 @@ func ServeLogs(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 
 		// Cancel the log stream promptly once the client disconnects.
 		go func() {
+			defer cancel() // however the reader ends
+			defer safego.Recover(safego.Stream)
 			for {
 				if _, _, err := conn.ReadMessage(); err != nil {
 					cancel()

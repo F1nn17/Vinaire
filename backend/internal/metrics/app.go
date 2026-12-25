@@ -87,6 +87,22 @@ func (a *App) ObserveTerminalClosed(reason string) {
 	a.terminalClosed.Inc(reason)
 }
 
+// AddPanics counts the panics recovered outside a request's own goroutine (audit 13, W-2); places is the only values
+// the label can have. It returns the observer.
+func (a *App) AddPanics(places []string) func(where string) {
+	c := a.Reg.NewCounterVec("vinaire_panics_recovered_total", "Panics recovered in a goroutine that would have ended the process, by place.", "where")
+	known := map[string]bool{}
+	for _, p := range places {
+		known[p] = true
+		c.Add(0, p)
+	}
+	return func(where string) {
+		if known[where] {
+			c.Inc(where)
+		}
+	}
+}
+
 // AddSearch exports the search's queue and what it gave up on (audit 11, U-2): limit is "person" or "total", kinds is
 // the only values the kind label can have. It returns the two observers.
 func (a *App) AddSearch(kinds []string) (waited func(limit string, d time.Duration), unsearched func(kind string)) {

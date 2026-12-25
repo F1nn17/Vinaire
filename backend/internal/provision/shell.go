@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // Shell is an interactive login shell on a server, for the node terminal (owner's decision of 2026-12-23).
@@ -34,7 +36,10 @@ func OpenShell(ctx context.Context, address string, creds Credentials, pinnedFin
 	}
 	s := &Shell{client: r.client}
 	// opening the channel, the PTY and the shell all wait for the server: ctx bounds them too
-	stop := context.AfterFunc(ctx, func() { _ = r.client.Close() })
+	stop := context.AfterFunc(ctx, func() {
+		defer safego.Recover(safego.NodeTerminal)
+		_ = r.client.Close()
+	})
 	defer stop()
 	if s.session, err = r.client.NewSession(); err == nil {
 		s.session.Stdout, s.session.Stderr = out, out

@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - A long value in a detail page's card (an image with its digest) no longer runs out of the card: it wraps, and is copied
   as it is. The same for the names in "Uses these Secrets and ConfigMaps" and the images in a Deployment's revisions.
+- **A panic in the background no longer ends the process** (audit 13 W-2). The router's recovery covered only a request's own
+  goroutine: a panic in one of the search's questions, a GitOps sync, a Helm install or any other goroutine restarted the whole
+  replica. Each now recovers: the search names that kind in `X-Search-Skipped` and answers with the rest, a sync, install or
+  provisioning run fails with "internal error", a stream whose session check panics is closed. The log has the place, the
+  panic's type and the stack, never its value; `vinaire_panics_recovered_total{where}` counts them. A provisioning job that
+  panicked used to show the panic's own text in its error; it no longer does.
 - Audit log, port-forward: two people signed in with pasted tokens have no display name, so within one minute the second one to
   open the same pod port was not recorded. The one-a-minute limit is now counted by the stable identity.
 - Audit log, GitOps: the `gitops-apply` record of a **Sync now** carried only the display name (`user` for a pasted token), not

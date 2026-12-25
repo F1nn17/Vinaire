@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // NewSessionID returns 256 bits from crypto/rand, URL-safe. It is the only thing
@@ -158,9 +160,12 @@ func (s *MemoryStore) StartJanitor(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case now := <-t.C:
-				s.mu.Lock()
-				s.purgeLocked(now)
-				s.mu.Unlock()
+				func() {
+					defer safego.Recover(safego.SessionStore)
+					s.mu.Lock()
+					defer s.mu.Unlock()
+					s.purgeLocked(now)
+				}()
 			}
 		}
 	}()

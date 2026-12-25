@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 const dialTimeout = 15 * time.Second
@@ -29,7 +31,10 @@ var errUnreachable = errors.New("couldn't connect")
 // handshake is ssh.NewClientConn bounded by ctx and by handshakeTimeout. It closes conn when it fails.
 func handshake(ctx context.Context, conn net.Conn, address string, cfg *ssh.ClientConfig) (ssh.Conn, <-chan ssh.NewChannel, <-chan *ssh.Request, error) {
 	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	stop := context.AfterFunc(ctx, func() {
+		defer safego.Recover(safego.Provision)
+		_ = conn.Close()
+	})
 	c, chans, reqs, err := ssh.NewClientConn(conn, address, cfg)
 	if !stop() { // ctx ended and the connection is being closed under the handshake
 		_ = conn.Close()
@@ -313,7 +318,14 @@ func (r *sshRunner) exec(ctx context.Context, script string, stdout, stderr io.W
 	sess.Stderr = stderr
 
 	done := make(chan error, 1)
-	go func() { done <- sess.Run(cmd) }()
+	go func() {
+		defer func() {
+			if v := recover(); v != nil {
+				done <- safego.Report(safego.Provision, v)
+			}
+		}()
+		done <- sess.Run(cmd)
+	}()
 	select {
 	case err := <-done:
 		var exit *ssh.ExitError

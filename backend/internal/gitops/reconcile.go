@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 func (m *Manager) startLocked(rt *runtime) {
@@ -19,7 +21,7 @@ func (m *Manager) startLocked(rt *runtime) {
 	}
 	ctx, cancel := context.WithCancel(m.root)
 	rt.cancel = cancel
-	go m.run(ctx, rt)
+	safego.Go(safego.GitOps, func() { m.run(ctx, rt) })
 }
 
 func (m *Manager) stopLocked(rt *runtime) {
@@ -31,7 +33,10 @@ func (m *Manager) stopLocked(rt *runtime) {
 
 func (m *Manager) run(ctx context.Context, rt *runtime) {
 	interval := time.Duration(rt.src.IntervalSeconds) * time.Second
-	m.refreshIdentity(ctx, rt)
+	func() {
+		defer safego.Recover(safego.GitOps)
+		m.refreshIdentity(ctx, rt)
+	}()
 	// the first look is soon, but not for every source at the same instant
 	timer := time.NewTimer(time.Duration(500+rand.IntN(2500)) * time.Millisecond) // #nosec G404 -- poll jitter, not a security value
 	defer timer.Stop()
@@ -65,7 +70,33 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, by Caller) {
 	manual := by.Name != ""
 	rt.update(func(s *Status) { s.Phase = PhaseSyncing })
 
-	fail := func(msg string) {
+	var fail func(msg string)
+	// what a repository holds is outside text: a panic on it fails this source's sync, not the process, and the
+	// next poll still happens
+	applying := false
+	defer func() {
+		v := recover()
+		if v == nil {
+			return
+		}
+		err := safego.Report(safego.GitOps, v)
+		fail(err.Error())
+		// some objects may have been applied before it: that stays on record
+		if applying && m.audit != nil {
+			who := "gitops:" + src.Name
+			if manual {
+				who = by.Name
+			}
+			detail := map[string]any{
+				"source": src.ID, "cluster": src.Cluster, "repo": src.RepoURL, "manual": manual, "appliedAs": src.ApplyAs,
+				"error": "interrupted by an internal error",
+			}
+			maps.Copy(detail, by.Detail) // the person's stable identity, as in the record of a sync that finished
+			m.audit("gitops-apply", src.Name, who, detail)
+		}
+	}()
+
+	fail = func(msg string) {
 		rt.update(func(s *Status) {
 			s.Phase, s.Message = PhaseError, msg
 			t := m.now().UTC()
@@ -105,6 +136,7 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, by Caller) {
 
 	applied, failed := 0, 0
 	if len(pending) > 0 && (src.AutoSync || manual) {
+		applying = true
 		applied, failed = applyPending(ctx, ap, objs, statuses, pending)
 	}
 

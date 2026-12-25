@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"time"
+
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // Failed logins counted by all replicas together (Roadmap Phase 139). Sharing only the blocks (sharedblocks.go) lets an
@@ -65,6 +67,11 @@ func within(call func(ctx context.Context) (time.Duration, error)) time.Duration
 	done := make(chan answer, 1)
 	go func() {
 		defer cancel()
+		defer func() {
+			if v := recover(); v != nil {
+				done <- answer{err: safego.Report(safego.SessionStore, v)}
+			}
+		}()
 		d, err := call(ctx)
 		done <- answer{d, err}
 	}()

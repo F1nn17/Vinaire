@@ -10,6 +10,7 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // A WebSocket outlives the HTTP request that opened it, so signing out, an administrator's revoke or the session's
@@ -96,6 +97,13 @@ func newGuardReason(parent context.Context, check func() string, idle, max time.
 	started := time.Now()
 	g.lastSeen.Store(started.UnixNano())
 	go func() {
+		// a stream whose guard is gone would outlive its session, so a panic here ends the stream
+		defer func() {
+			if v := recover(); v != nil {
+				_ = safego.Report(safego.SessionGuard, v)
+				g.stop(ReasonSessionEnded) // whether the session still holds is no longer known
+			}
+		}()
 		interval := sessionCheckInterval()
 		for _, d := range []time.Duration{idle, max} {
 			if d > 0 && d/4 < interval && d/4 > 0 {

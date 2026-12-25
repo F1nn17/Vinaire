@@ -15,6 +15,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // The search box asks for the names of ten kinds, and listing them was the slowest path under load (Roadmap
@@ -138,7 +139,14 @@ func (c *searchCache) names(ctx context.Context, who string, entry *clusters.Ent
 	}
 	c.mu.Unlock()
 
-	done := c.group.DoChan(key, func() (any, error) {
+	done := c.group.DoChan(key, func() (_ any, err error) {
+		// singleflight raises a panic of this function again where nothing can recover it; as an error, everyone
+		// waiting gets it and nothing is cached
+		defer func() {
+			if v := recover(); v != nil {
+				err = safego.Report(safego.SearchList, v)
+			}
+		}()
 		// shared by everyone waiting for it, so one of them leaving must not cancel it
 		fill, cancel := context.WithTimeout(context.WithoutCancel(ctx), searchFillTimeout)
 		defer cancel()

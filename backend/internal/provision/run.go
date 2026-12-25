@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 const runTimeout = 12 * time.Minute
@@ -101,6 +103,7 @@ func address(t Target) (string, error) {
 // Start runs the job in the background and returns immediately.
 func Start(job *Job, req Request, hooks Hooks) {
 	go func() {
+		defer safego.Recover(safego.Provision) // for OnDone and the rest around the run
 		ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 		defer cancel()
 
@@ -137,8 +140,8 @@ func Start(job *Job, req Request, hooks Hooks) {
 
 func run(ctx context.Context, job *Job, red *Redactor, req Request, hooks Hooks, log LogFunc) (nodeName string, err error) {
 	defer func() {
-		if rec := recover(); rec != nil {
-			err = fmt.Errorf("internal error: %v", rec)
+		if v := recover(); v != nil {
+			err = safego.Report(safego.Provision, v) // the value is neither shown nor logged: it may quote the machine
 		}
 	}()
 

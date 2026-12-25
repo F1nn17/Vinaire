@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // Roadmap Phase 35: Reset undoes a Kubernetes install on a machine — for one
@@ -21,6 +23,7 @@ type ResetRequest struct {
 // StartReset runs the reset in the background and returns immediately.
 func StartReset(job *Job, req ResetRequest, onDone func(err error)) {
 	go func() {
+		defer safego.Recover(safego.Provision) // for OnDone and the rest around the run
 		ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 		defer cancel()
 
@@ -44,8 +47,8 @@ func StartReset(job *Job, req ResetRequest, onDone func(err error)) {
 
 func runReset(ctx context.Context, job *Job, req ResetRequest, log LogFunc) (err error) {
 	defer func() {
-		if rec := recover(); rec != nil {
-			err = fmt.Errorf("internal error: %v", rec)
+		if v := recover(); v != nil {
+			err = safego.Report(safego.Provision, v) // the value is neither shown nor logged: it may quote the machine
 		}
 	}()
 	provider, err := ProviderByName(req.Provider)

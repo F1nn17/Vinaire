@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/f1nn17/vinaire/backend/internal/netguard"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/repo"
@@ -214,7 +215,15 @@ func (c *Catalog) refresh(r Repo, e *indexEntry) {
 	defer func() { <-c.sem }()
 	ctx, cancel := context.WithTimeout(context.Background(), loadTimeout)
 	defer cancel()
-	idx, err := c.loadIndex(ctx, r)
+	// recovered here and not around refresh: e.loading has to be closed, or everyone waiting for it hangs
+	idx, err := func() (idx *repo.IndexFile, err error) {
+		defer func() {
+			if v := recover(); v != nil {
+				idx, err = nil, safego.Report(safego.HelmIndex, v)
+			}
+		}()
+		return c.loadIndex(ctx, r)
+	}()
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -234,11 +243,12 @@ func (c *Catalog) refresh(r Repo, e *indexEntry) {
 // search after startup isn't the one that pays for it.
 func (c *Catalog) Warm() {
 	for _, r := range c.cfg.Repos {
-		go func() { _, _ = c.index(context.Background(), r) }()
+		safego.Go(safego.HelmIndex, func() { _, _ = c.index(context.Background(), r) })
 	}
 	// and keep them warm: a repository is refreshed before its index goes stale, so a search
 	// never has to wait for a download
 	go func() {
+		defer safego.Recover(safego.HelmIndex)
 		t := time.NewTicker(indexTTL / 2)
 		defer t.Stop()
 		for range t.C {
@@ -374,8 +384,16 @@ func (c *Catalog) SearchOpts(ctx context.Context, query, repoName, category stri
 	results := make(chan got, len(repos)) // buffered: a late finisher never blocks
 	for _, r := range repos {
 		go func() {
-			idx, err := c.index(ctx, r)
-			results <- got{r, idx, err}
+			var idx *repo.IndexFile
+			err := safego.ErrPanicked
+			// sent even after a panic, so the search doesn't wait for this repository
+			defer func() {
+				if v := recover(); v != nil {
+					_ = safego.Report(safego.HelmIndex, v)
+				}
+				results <- got{r, idx, err}
+			}()
+			idx, err = c.index(ctx, r)
 		}()
 	}
 

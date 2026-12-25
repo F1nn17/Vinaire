@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // Roadmap Phase 34: adding a whole cluster over SSH, as opposed to a node
@@ -59,6 +61,7 @@ type ClusterHooks struct {
 // StartCluster runs the job in the background and returns immediately.
 func StartCluster(job *Job, req ClusterRequest, hooks ClusterHooks) {
 	go func() {
+		defer safego.Recover(safego.Provision) // for OnDone and the rest around the run
 		ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 		defer cancel()
 
@@ -82,8 +85,8 @@ func StartCluster(job *Job, req ClusterRequest, hooks ClusterHooks) {
 
 func runCluster(ctx context.Context, job *Job, req ClusterRequest, hooks ClusterHooks, log LogFunc) (name string, err error) {
 	defer func() {
-		if rec := recover(); rec != nil {
-			err = fmt.Errorf("internal error: %v", rec)
+		if v := recover(); v != nil {
+			err = safego.Report(safego.Provision, v) // the value is neither shown nor logged: it may quote the machine
 		}
 	}()
 

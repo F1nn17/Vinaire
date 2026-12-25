@@ -11,6 +11,7 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // Roadmap Phase 116: with several replicas the sealed Secret is the single source of truth for every setting
@@ -139,10 +140,17 @@ func (h *Handler) StartConfigSync(ctx context.Context, interval time.Duration) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				h.ReconcileConfig(ctx)
+				h.reconcileTick(ctx)
 			}
 		}
 	}()
+}
+
+// reconcileTick is one pass of the loop. A pass that panics reads as not fresh (lastFresh isn't moved) and the next
+// one runs.
+func (h *Handler) reconcileTick(ctx context.Context) {
+	defer safego.Recover(safego.ConfigSync)
+	h.ReconcileConfig(ctx)
 }
 
 // ReconcileConfig is one pass over every kind of saved setting.

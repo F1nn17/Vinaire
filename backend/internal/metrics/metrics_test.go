@@ -270,3 +270,23 @@ func TestNodeTerminalMetrics(t *testing.T) {
 		}
 	}
 }
+
+func TestPanicsAreCountedByKnownPlaceOnly(t *testing.T) {
+	a := NewApp("1.0.0")
+	observe := a.AddPanics([]string{"search", "gitops"})
+	observe("search")
+	observe("nonsense")
+	var b strings.Builder
+	if err := a.Reg.WriteText(&b); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, want := range []string{`vinaire_panics_recovered_total{where="search"} 1`, `vinaire_panics_recovered_total{where="gitops"} 0`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "nonsense") {
+		t.Error("an unknown place became a label")
+	}
+}

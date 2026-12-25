@@ -17,6 +17,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // ClusterRow matches the frontend's Cluster type (frontend/src/lib/types.ts).
@@ -139,9 +140,10 @@ func (h *Handler) ListClusters(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer safego.Recover(safego.ClusterStatus) // the row stays "unreachable"
 			rows[i].Status = clusterStatus(name, entry)
 			if rows[i].Status == "connected" && rows[i].Type == clusters.TypeUnknown {
-				go redetectType(name, entry)
+				safego.Go(safego.ClusterType, func() { redetectType(name, entry) })
 			}
 		}()
 	}

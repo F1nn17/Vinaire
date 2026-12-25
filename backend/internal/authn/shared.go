@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // A session store shared by several replicas (Roadmap Phase 48). Each session is one
@@ -227,10 +229,13 @@ func (s *SharedStore) refresh(max time.Duration) {
 		s.snapAt = time.Now()
 		s.mu.Unlock()
 		go func() {
+			defer func() {
+				s.mu.Lock()
+				s.reading = false
+				s.mu.Unlock()
+			}()
+			defer safego.Recover(safego.SessionStore)
 			s.load()
-			s.mu.Lock()
-			s.reading = false
-			s.mu.Unlock()
 		}()
 		return
 	}
@@ -594,7 +599,10 @@ func (s *SharedStore) StartJanitor(ctx context.Context) {
 				return
 			case <-t.C:
 			}
-			s.sweep(ctx)
+			func() {
+				defer safego.Recover(safego.SessionStore)
+				s.sweep(ctx)
+			}()
 		}
 	}()
 }

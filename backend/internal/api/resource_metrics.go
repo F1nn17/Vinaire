@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
 // Roadmap Phase 32: purpose-built metrics endpoints for the detail pages'
@@ -287,6 +289,27 @@ type promMatrix struct {
 	} `json:"data"`
 }
 
+// runRangeQueries runs independent queries side by side and keeps their order.
+func runRangeQueries(ctx context.Context, fetch promFetch, queries []metricQuery, start, end time.Time, step int) ([][]MetricsSeries, []error) {
+	results := make([][]MetricsSeries, len(queries))
+	errs := make([]error, len(queries))
+	var wg sync.WaitGroup
+	for i, mq := range queries {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() {
+				if v := recover(); v != nil {
+					errs[i] = safego.Report(safego.MetricsQuery, v)
+				}
+			}()
+			results[i], errs[i] = runRangeQuery(ctx, fetch, mq, start, end, step)
+		}()
+	}
+	wg.Wait()
+	return results, errs
+}
+
 func runRangeQuery(ctx context.Context, fetch promFetch, q metricQuery, start, end time.Time, step int) ([]MetricsSeries, error) {
 	params := url.Values{}
 	params.Set("query", q.promql)
@@ -384,17 +407,7 @@ func (h *Handler) serveResourceMetrics(w http.ResponseWriter, r *http.Request, k
 	}
 
 	// Queries are independent; run them concurrently, keep a stable order.
-	results := make([][]MetricsSeries, len(plan.queries))
-	errs := make([]error, len(plan.queries))
-	var wg sync.WaitGroup
-	for i, mq := range plan.queries {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			results[i], errs[i] = runRangeQuery(r.Context(), fetch, mq, start, end, step)
-		}()
-	}
-	wg.Wait()
+	results, errs := runRangeQueries(r.Context(), fetch, plan.queries, start, end, step)
 
 	for _, err := range errs {
 		if err != nil {
