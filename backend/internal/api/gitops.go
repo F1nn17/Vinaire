@@ -88,6 +88,19 @@ func callerName(r *http.Request) string {
 	return "user"
 }
 
+// syncCaller is who the background record of a manual sync names: the same person auditLog names.
+func syncCaller(r *http.Request) gitops.Caller {
+	c := gitops.Caller{Name: callerName(r)}
+	if sess, ok := authn.FromContext(r.Context()); ok {
+		// the stable identity and the cluster's name for them; AuditBackground lifts these into their own fields
+		c.Detail = map[string]any{audit.DetailSubject: sess.OwnerKey(), audit.DetailKubernetesUser: sess.KubernetesUser}
+		if sess.Username == "" {
+			c.Name = sess.OwnerKey()
+		}
+	}
+	return c
+}
+
 // argoDetected asks the cluster, as the caller, whether Argo CD's CRD exists —
 // cached briefly, since the overview is polled.
 var (
@@ -292,7 +305,7 @@ func (h *Handler) GitOpsSyncSource(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	got, err := h.GitOps.SyncNow(v.ID, callerName(r))
+	got, err := h.GitOps.SyncNow(v.ID, syncCaller(r))
 	if err != nil {
 		respondGitOpsError(w, err)
 		return

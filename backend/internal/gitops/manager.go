@@ -76,7 +76,7 @@ type Manager struct {
 type runtime struct {
 	src     Source
 	cancel  context.CancelFunc
-	trigger chan string // a manual sync, carrying the identity that asked
+	trigger chan Caller // a manual sync, carrying who asked
 
 	mu       sync.Mutex
 	status   Status

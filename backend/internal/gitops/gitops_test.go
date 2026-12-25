@@ -201,7 +201,7 @@ func (h *harness) rt(t *testing.T, id string) *runtime {
 func (h *harness) reconcile(t *testing.T, id, manualBy string) SourceView {
 	t.Helper()
 	rt := h.rt(t, id)
-	h.m.reconcile(context.Background(), rt, manualBy)
+	h.m.reconcile(context.Background(), rt, Caller{Name: manualBy})
 	return rt.view()
 }
 
@@ -531,10 +531,10 @@ func TestModeGatingAndRemoval(t *testing.T) {
 		t.Errorf("unknown cluster: %v", err)
 	}
 	v := h.add(t, nil)
-	if _, err := h.m.SyncNow(v.ID, "alice"); !errors.Is(err, ErrConflict) {
+	if _, err := h.m.SyncNow(v.ID, Caller{Name: "alice"}); !errors.Is(err, ErrConflict) {
 		t.Errorf("Sync now with no worker running: %v", err) // the harness runs no workers
 	}
-	if _, err := h.m.SyncNow("nope", "alice"); !errors.Is(err, ErrNotFound) {
+	if _, err := h.m.SyncNow("nope", Caller{Name: "alice"}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown source: %v", err)
 	}
 

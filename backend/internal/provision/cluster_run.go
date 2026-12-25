@@ -37,7 +37,13 @@ type ClusterRequest struct {
 	Version   string
 	// Kubeadm configures a kubeadm cluster (ignored by k3s).
 	Kubeadm KubeadmOptions
+	// Dial opens the SSH session; nil means Dial. Tests stand in a fake server, which cannot be a real one: a
+	// provisioning target may not be a loopback address.
+	Dial DialFunc
 }
+
+// DialFunc is the shape of Dial.
+type DialFunc func(ctx context.Context, address string, creds Credentials, pinnedFingerprint string) (Runner, error)
 
 // ClusterHooks are the parts of a run that belong to the HTTP layer.
 type ClusterHooks struct {
@@ -98,7 +104,11 @@ func runCluster(ctx context.Context, job *Job, req ClusterRequest, hooks Cluster
 	if err != nil {
 		return "", err
 	}
-	node, err := Dial(ctx, addr, req.Node.Creds, req.Node.HostKeyFingerprint)
+	dial := req.Dial
+	if dial == nil {
+		dial = Dial
+	}
+	node, err := dial(ctx, addr, req.Node.Creds, req.Node.HostKeyFingerprint)
 	if err != nil {
 		return "", err
 	}
