@@ -2263,7 +2263,10 @@
  "The autoscaler {hpa} (HorizontalPodAutoscaler) sets the number of pods here. Change its limits instead.": "Числом подов здесь управляет автоскейлер {hpa} (HorizontalPodAutoscaler). Меняйте его пределы.",
  "Couldn't check for an autoscaler (HorizontalPodAutoscaler). If there is one, it will set the number back.": "Не удалось проверить, есть ли автоскейлер (HorizontalPodAutoscaler). Если он есть, он вернёт число назад.",
  "The rollout is paused. Scaling still applies.": "Rollout приостановлен. Масштабирование всё равно применяется.",
- "Scale to 0?": "Масштабировать до 0?",
+ "Scale to {n}?": "Масштабировать до {n}?",
  "All pods of “{name}” will be stopped. The deployment stays: scale it up to start them again.": "Все поды «{name}» будут остановлены. Deployment останется: увеличьте число реплик, чтобы запустить их снова.",
- "Scale to 0": "Масштабировать до 0"
+ "Scale to {n}": "Масштабировать до {n}",
+ "All pods of “{name}” will be stopped. The StatefulSet stays: scale it up to start them again.": "Все поды «{name}» будут остановлены. StatefulSet останется: увеличьте число реплик, чтобы запустить их снова.",
+ "All pods of “{name}” will be stopped. The StatefulSet and its volume claims (PVC) stay, with their data: scale it up to start them again.": "Все поды «{name}» будут остановлены. StatefulSet и его тома (PVC) с данными останутся: увеличьте число реплик, чтобы запустить поды снова.",
+ "Pods of “{name}” will be removed, {n} will remain. The volume claims (PVC) of the removed pods will be deleted (retention policy whenScaled: Delete): their data is lost unless the volume itself is retained. Scaling up creates new, empty claims.": "Поды «{name}» будут удалены, останется {n}. Тома (PVC) удалённых подов будут удалены (политика хранения whenScaled: Delete): данные пропадут, если сам том не сохраняется политикой Retain. При увеличении числа реплик будут созданы новые пустые тома."
 }

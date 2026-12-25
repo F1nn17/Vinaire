@@ -9,6 +9,7 @@ import { useStatefulSet } from "@/lib/hooks/useWorkloads";
 import { friendlyErrorMessage } from "@/lib/api/errors";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { WorkloadOverview } from "@/components/workloads/WorkloadOverview";
+import { PodScaler } from "@/components/workloads/PodScaler";
 import { DeleteWorkloadAction } from "@/components/workloads/DeleteWorkloadAction";
 import { UnderlineTabs } from "@/components/ui/Tabs";
 import { YamlPanel } from "@/components/editor/YamlPanel";
@@ -64,17 +65,21 @@ function StatefulSetDetailPage() {
     setScaleOpen(true);
   }
 
+  function reportScaled(replicas: number) {
+    setToast({
+      type: "success",
+      message:
+        replicas === 1
+          ? t("Scaled to 1 replica.")
+          : t("Scaled to {n} replicas.", { n: replicas }),
+    });
+  }
+
   async function handleScale(replicas: number) {
     setScaleBusy(true);
     try {
       await scaleStatefulSet(namespace, name, replicas);
-      setToast({
-        type: "success",
-        message:
-          replicas === 1
-            ? t("Scaled to 1 replica.")
-            : t("Scaled to {n} replicas.", { n: replicas }),
-      });
+      reportScaled(replicas);
       setScaleOpen(false);
       await mutate();
     } catch (err) {
@@ -145,6 +150,18 @@ function StatefulSetDetailPage() {
           name={name}
           pods={sts.pods}
           emptyLabel="No pods yet."
+          podsAside={
+            <PodScaler
+              kind="StatefulSet"
+              namespace={namespace}
+              name={name}
+              desired={sts.desiredReplicas}
+              claims={sts.scaleDownClaims}
+              pods={sts.pods}
+              refresh={() => mutate()}
+              onScaled={reportScaled}
+            />
+          }
         >
           <div className="rounded-[10px] border border-border bg-surface p-5">
             <div className="mb-3.5 text-[13px] font-semibold">Metadata</div>

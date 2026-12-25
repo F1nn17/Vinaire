@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **The ring of pods on the StatefulSet page** (Roadmap Phase 160), with the same arrows as on the Deployment page. The
+  confirmation before 0 says that the volume claims stay; for a StatefulSet whose
+  `persistentVolumeClaimRetentionPolicy.whenScaled` is `Delete` the arrows ask before any reduction and say that the
+  claims of the removed pods are deleted.
 - **A ring of pods on the Deployment page** (Roadmap Phase 154): how many pods there are and how many are ready,
   starting, failing or terminating, with up and down arrows that scale the Deployment. The clicks of one second make
   one request (the existing scale call), reaching 0 asks first, and with a HorizontalPodAutoscaler on the Deployment the

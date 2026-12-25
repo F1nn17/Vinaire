@@ -4,11 +4,13 @@ import { PodScaler } from "@/components/workloads/PodScaler";
 import { useResourceTable } from "@/lib/api/allResources";
 import { scaleDeployment } from "@/lib/api/deploymentActions";
 import { ApiError } from "@/lib/api/http";
-import type { DeploymentPodRow } from "@/lib/types";
+import { scaleStatefulSet } from "@/lib/api/statefulsetActions";
+import type { DeploymentPodRow, ScaleDownClaims } from "@/lib/types";
 import { button, click } from "./helpers";
 
 vi.mock("@/lib/api/allResources", () => ({ useResourceTable: vi.fn() }));
 vi.mock("@/lib/api/deploymentActions", () => ({ scaleDeployment: vi.fn() }));
+vi.mock("@/lib/api/statefulsetActions", () => ({ scaleStatefulSet: vi.fn() }));
 
 const pod = (name: string, over: Partial<DeploymentPodRow> = {}) => ({
   name,
@@ -41,6 +43,7 @@ const onScaled = vi.fn();
 function scaler(over: { name?: string; desired?: number } = {}) {
   return (
     <PodScaler
+      kind="Deployment"
       namespace="app"
       name={over.name ?? "web"}
       desired={over.desired ?? 2}
@@ -165,5 +168,101 @@ describe("the arrows next to a deployment's ring of pods", () => {
     await wait(1000);
     expect(scale).not.toHaveBeenCalled();
     expect(screen.getByRole("alert").textContent).toContain("elsewhere");
+  });
+});
+
+const scaleSts = vi.mocked(scaleStatefulSet);
+
+function stsScaler(
+  over: { name?: string; desired?: number; claims?: ScaleDownClaims } = {},
+) {
+  return (
+    <PodScaler
+      kind="StatefulSet"
+      namespace="app"
+      name={over.name ?? "db"}
+      desired={over.desired ?? 2}
+      claims={over.claims ?? "kept"}
+      pods={[pod("db-0"), pod("db-1")]}
+      refresh={vi.fn()}
+      onScaled={onScaled}
+    />
+  );
+}
+
+describe("the arrows next to a StatefulSet's ring of pods", () => {
+  beforeEach(() => {
+    scaleSts.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("make one StatefulSet request for several clicks", async () => {
+    render(stsScaler());
+    await add();
+    await add();
+    await wait(1000);
+    expect(scaleSts).toHaveBeenCalledExactlyOnceWith("app", "db", 4);
+    expect(scale).not.toHaveBeenCalled();
+    expect(onScaled).toHaveBeenCalledExactlyOnceWith(4);
+  });
+
+  it("remove a pod without a question while some remain and claims stay", async () => {
+    render(stsScaler());
+    await remove();
+    await wait(1000);
+    expect(scaleSts).toHaveBeenCalledExactlyOnceWith("app", "db", 1);
+  });
+
+  it.each([
+    ["kept", /volume claims \(PVC\) stay/],
+    ["none", /The StatefulSet stays/],
+    ["deleted", /will be deleted/],
+  ] as const)("ask before 0, claims %s", async (claims, text) => {
+    render(stsScaler({ claims }));
+    await remove();
+    await remove();
+    await wait(1000);
+    expect(screen.getByText(text)).toBeTruthy();
+    await click(button("Cancel"));
+    await wait(5000);
+    expect(scaleSts).not.toHaveBeenCalled();
+  });
+
+  it("ask before any removal that deletes volume claims", async () => {
+    render(stsScaler({ claims: "deleted" }));
+    await remove();
+    await wait(1000);
+    expect(scaleSts).not.toHaveBeenCalled();
+    expect(screen.getByText(/will be deleted/)).toBeTruthy();
+    await click(button("Scale to 1"));
+    expect(scaleSts).toHaveBeenCalledExactlyOnceWith("app", "db", 1);
+  });
+
+  it("are off when an autoscaler targets the StatefulSet", () => {
+    hpas("StatefulSet/db");
+    render(stsScaler());
+    expect(button("Add a pod").disabled).toBe(true);
+    expect(button("Remove a pod").disabled).toBe(true);
+  });
+
+  it("show the error and take the target back", async () => {
+    scaleSts.mockRejectedValue(new ApiError(403, "no rights to scale"));
+    render(stsScaler());
+    await add();
+    await wait(1000);
+    expect(screen.getByRole("alert").textContent).toContain(
+      "no rights to scale",
+    );
+    expect(status()).toBe("Desired replicas: 2");
+  });
+
+  it("send nothing after another StatefulSet is opened or the page is left", async () => {
+    const view = render(stsScaler());
+    await add();
+    view.rerender(stsScaler({ name: "other" }));
+    await wait(5000);
+    await add();
+    view.unmount();
+    await wait(5000);
+    expect(scaleSts).not.toHaveBeenCalled();
   });
 });
