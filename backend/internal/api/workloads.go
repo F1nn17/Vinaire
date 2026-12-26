@@ -42,6 +42,10 @@ type Handler struct {
 	Clusters *clusters.Registry
 	Auth     *authn.Manager
 
+	// Guard ends a port-forwarded request with its session and its cluster (Roadmap Phase 165). main wires
+	// stream.Guard — api does not import stream; without it the port-forward proxy refuses.
+	Guard SessionGuard
+
 	// TrustedProxies are the reverse proxies whose X-Forwarded-Proto is believed (TRUSTED_PROXIES; Roadmap Phase 96).
 	// Zero value: nobody.
 	TrustedProxies trustedproxy.Set

@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   connect an added cluster to link-local (cloud metadata), multicast and unspecified addresses, but pod terminals,
   volume measurements and port-forwards did not pass that check: client-go's SPDY transport does not use it. They do now;
   TLS verification and the use of an HTTP proxy are as before.
+- **A port-forwarded connection ends with the session** (Roadmap Phase 165). The session was checked once, when a request
+  through `/proxy/` arrived, so a WebSocket, an event stream, a long download or poll and an upload stayed open after
+  sign-out, a revoke, expiry or the removal or replacement of the cluster. They are now cut within about 10 seconds, and
+  the audit log gets `portforward-ended` with the reason. A valid session's connections have no new time limit.
 - **A panic in a request no longer prints its value** (Roadmap Phase 159). The router's recovery wrote it to stderr, and it
   can quote cluster data. The log now has the panic's type, the stack, the request id and the route pattern; the value only
   for Go's own runtime errors. The answer is `500` with `{"error":"internal error"}` (before, an empty body), and

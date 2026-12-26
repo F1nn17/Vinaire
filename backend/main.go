@@ -255,6 +255,7 @@ func main() {
 		LokiURL:         cfg.LokiURL,
 		AlertmanagerURL: cfg.AlertmanagerURL,
 	})
+	workloadsHandler.Guard = stream.Guard // the port-forward proxy's connections end as the other streams do
 	workloadsHandler.Audit = audit.NewLogger(cfg.AuditLogPath)
 	// AUDIT_CHAIN_KEY (optional, kept outside the audit volume) turns the audit hash chain into an HMAC (Roadmap Phase 123)
 	if k := os.Getenv("AUDIT_CHAIN_KEY"); k != "" {
