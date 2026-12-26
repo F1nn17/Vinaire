@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,10 +50,15 @@ import (
 // sandbox` (opaque origin — no access to Vinaire's cookie or same-origin
 // API), never forwards the session Cookie/Authorization to the pod, and drops
 // the pod's Set-Cookie (it could otherwise overwrite Vinaire's cookie).
+//
+// The pod also doesn't get to say that another origin may read its answers with the user's cookie: its
+// Access-Control-Allow-Credentials is dropped, or a page on a sibling subdomain could (Roadmap Phase 167).
 
 const (
 	maxConcurrentProxied = 32
 	proxyResponseTimeout = 60 * time.Second
+	// allowCredentials is the header a proxied answer never takes from the pod.
+	allowCredentials = "Access-Control-Allow-Credentials"
 	// auditWindow dedupes the audit trail: a page load is many requests, but
 	// one "this user reached this pod port" entry per window is what matters.
 	auditWindow = time.Minute
@@ -177,7 +183,8 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 	ctx, endedBy, stop := h.Guard(r.Context(), h.Auth, sess, h.Clusters, clusterName, entry)
 	defer stop()
 	r = r.WithContext(ctx)
-	out := &cuttable{ResponseWriter: w}
+	// What CORS_ALLOWED_ORIGINS' middleware has already said here is Vinaire's own, and stays.
+	out := &cuttable{ResponseWriter: w, ownCredentials: slices.Clone(w.Header()[allowCredentials])}
 	unhook := context.AfterFunc(ctx, func() {
 		defer safego.Recover(safego.PortForward)
 		if endedBy() != "" {
@@ -199,6 +206,12 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	// Whatever way the request ends, nothing stays open into the pod. The transport and httputil.ReverseProxy answer
+	// 502 to a "101 Switching Protocols" nobody asked for (or for another protocol) and leave the connection open
+	// (Roadmap Phase 167).
+	dialed := &podConns{}
+	defer dialed.closeAll()
+
 	transport := &http.Transport{
 		// http.Transport dials on a goroutine of its own, which the router's recovery doesn't cover
 		DialContext: func(ctx context.Context, _, _ string) (conn net.Conn, err error) {
@@ -208,6 +221,9 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 				}
 			}()
 			conn, err = k8s.DialPodPort(ctx, clientset, cfg, namespace, pod, port)
+			if err == nil {
+				dialed.add(conn)
+			}
 			if err == nil && proxyAuditDue(sess.OwnerKey()+"|"+clusterName+"|"+namespace+"/"+pod+"|"+strconv.Itoa(port)) {
 				h.auditLog(r, "portforward", namespace, pod, "port", port, "scheme", scheme)
 			}
@@ -236,6 +252,7 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 		ModifyResponse: func(resp *http.Response) error {
 			fromPod = true
 			resp.Header.Del("Set-Cookie")
+			resp.Header.Del(allowCredentials)
 			// Added, not replaced: a CSP the app sets itself stays enforced too.
 			resp.Header.Add("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads")
 			resp.Header.Set("X-Content-Type-Options", "nosniff")
@@ -264,6 +281,34 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	proxy.ServeHTTP(out, r)
+	out.dropPodCredentials() // the trailers are sent after this returns
+}
+
+// podConns are the connections one request opened into the pod. The transport dials on its own goroutine, so one
+// may arrive after the request is over.
+type podConns struct {
+	mu    sync.Mutex
+	conns []net.Conn
+	over  bool
+}
+
+func (p *podConns) add(c net.Conn) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.over {
+		_ = c.Close()
+		return
+	}
+	p.conns = append(p.conns, c)
+}
+
+func (p *podConns) closeAll() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.over = true
+	for _, c := range p.conns {
+		_ = c.Close()
+	}
 }
 
 // cutAnswerGrace is what is left to say why, before a client that does not read is given up on.
@@ -274,10 +319,29 @@ const cutAnswerGrace = 5 * time.Second
 // the client to hang up), nor wake a write to a client that stopped reading or a read of an upload that stalled.
 type cuttable struct {
 	http.ResponseWriter
+	ownCredentials []string // Allow-Credentials as Vinaire itself set it, before the pod was asked
 
 	mu         sync.Mutex
 	conn       net.Conn // set once the connection is taken over
 	over, done bool     // cut; the handler has returned
+}
+
+// WriteHeader covers the interim (1xx) answers: httputil.ReverseProxy copies the pod's headers for those without
+// asking ModifyResponse.
+func (c *cuttable) WriteHeader(code int) {
+	c.dropPodCredentials()
+	c.ResponseWriter.WriteHeader(code)
+}
+
+// dropPodCredentials leaves Allow-Credentials as Vinaire set it, among the headers and the trailers.
+func (c *cuttable) dropPodCredentials() {
+	h := c.Header()
+	delete(h, http.TrailerPrefix+allowCredentials) // not Del: ':' is no header character
+	if c.ownCredentials == nil {
+		h.Del(allowCredentials)
+		return
+	}
+	h[allowCredentials] = c.ownCredentials
 }
 
 // Unwrap lets http.ResponseController reach the writer underneath (to flush).
