@@ -19,6 +19,17 @@ import (
 // answeringPod writes answer to whatever it is asked, then keeps its side open and reports on closed when the
 // proxy hangs up.
 func answeringPod(answer string, closed chan<- struct{}) func(http.ResponseWriter, *http.Request) bool {
+	return servingPod(func(_ *http.Request, br *bufio.Reader, s io.Writer) {
+		if _, err := io.WriteString(s, answer); err != nil {
+			return
+		}
+		_, _ = io.Copy(io.Discard, br)
+		closed <- struct{}{}
+	})
+}
+
+// servingPod is a pod that serve answers: req is what it was asked, br what follows the headers.
+func servingPod(serve func(req *http.Request, br *bufio.Reader, s io.Writer)) func(http.ResponseWriter, *http.Request) bool {
 	return func(w http.ResponseWriter, r *http.Request) bool {
 		if !strings.HasSuffix(r.URL.Path, "/portforward") {
 			return false
@@ -34,14 +45,11 @@ func answeringPod(answer string, closed chan<- struct{}) func(http.ResponseWrite
 					return
 				}
 				br := bufio.NewReader(s)
-				if _, err := http.ReadRequest(br); err != nil {
+				req, err := http.ReadRequest(br)
+				if err != nil {
 					return
 				}
-				if _, err := io.WriteString(s, answer); err != nil {
-					return
-				}
-				_, _ = io.Copy(io.Discard, br)
-				closed <- struct{}{}
+				serve(req, br, s)
 			}()
 			return nil
 		})
@@ -59,12 +67,11 @@ func exchange(t *testing.T, rig *proxyRig, method, headers, answer string) (*htt
 	rig.hs.api.handle = answeringPod(answer, closed)
 	c, br := rig.open(t, method, "/x", headers, "")
 	res, err := http.ReadResponse(br, &http.Request{Method: method})
-	for err == nil && res.StatusCode < 200 && res.StatusCode != http.StatusSwitchingProtocols {
-		noCredentials(t, "a 1xx", res.Header)
-		res, err = http.ReadResponse(br, &http.Request{Method: method})
-	}
 	if err != nil {
 		t.Fatal(err)
+	}
+	if res.StatusCode < 200 && res.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("an interim answer reached the client: %d %v", res.StatusCode, res.Header)
 	}
 	var body []byte
 	if res.StatusCode != http.StatusSwitchingProtocols {

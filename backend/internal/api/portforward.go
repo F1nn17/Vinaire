@@ -53,6 +53,9 @@ import (
 //
 // The pod also doesn't get to say that another origin may read its answers with the user's cookie: its
 // Access-Control-Allow-Credentials is dropped, or a page on a sibling subdomain could (Roadmap Phase 167).
+//
+// A pod's interim (1xx) answers are read and dropped (Roadmap Phase 168): none of the above would apply to them. An
+// upload that sends Expect: 100-continue is answered by Vinaire's own server.
 
 const (
 	maxConcurrentProxied = 32
@@ -238,7 +241,13 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	proxy := &httputil.ReverseProxy{
-		Transport: transport,
+		// ReverseProxy sends every 1xx of the pod on to the browser, with its headers as they are and past
+		// ModifyResponse, then clears the response's headers, Vinaire's own among them. It does so from an httptrace
+		// hook it adds to the request's context; a second hook would only run beside it. So the transport gets the
+		// context from before the hook (Roadmap Phase 168).
+		Transport: roundTripper(func(req *http.Request) (*http.Response, error) {
+			return transport.RoundTrip(req.WithContext(ctx))
+		}),
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = scheme
 			pr.Out.URL.Host = hostHeader
@@ -284,6 +293,10 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 	out.dropPodCredentials() // the trailers are sent after this returns
 }
 
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
 // podConns are the connections one request opened into the pod. The transport dials on its own goroutine, so one
 // may arrive after the request is over.
 type podConns struct {
@@ -324,13 +337,6 @@ type cuttable struct {
 	mu         sync.Mutex
 	conn       net.Conn // set once the connection is taken over
 	over, done bool     // cut; the handler has returned
-}
-
-// WriteHeader covers the interim (1xx) answers: httputil.ReverseProxy copies the pod's headers for those without
-// asking ModifyResponse.
-func (c *cuttable) WriteHeader(code int) {
-	c.dropPodCredentials()
-	c.ResponseWriter.WriteHeader(code)
 }
 
 // dropPodCredentials leaves Allow-Credentials as Vinaire set it, among the headers and the trailers.
