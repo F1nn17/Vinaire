@@ -3,6 +3,8 @@ package authn
 import (
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -124,5 +126,91 @@ func TestTheHostsKeyIsOneForAllReplicasAndNothingReadableIsStored(t *testing.T) 
 	kv.fail = true
 	if err := a.PutCode("x", aForward("s", "l", time.Minute)); !errors.Is(err, ErrStoreUnavailable) {
 		t.Errorf("a store that is down: %v", err)
+	}
+}
+
+func TestAForwardStoreRefusesWhenItCannotKeepItsWord(t *testing.T) {
+	mem := NewMemoryStore()
+	k1, err := mem.ForwardKey()
+	if err != nil || len(k1) != 32 {
+		t.Fatalf("key: %v", err)
+	}
+	if k2, _ := mem.ForwardKey(); string(k1) != string(k2) {
+		t.Error("the key changed")
+	}
+
+	kv := newFakeKV()
+	s := NewSharedStore(kv, fakeSealer{})
+	if err := s.PutCode("code", aForward("sid", "l", time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	kv.setFail(true)
+	if _, ok := s.TakeCode("code"); ok {
+		t.Error("a code was redeemed without the store's word")
+	}
+	if _, err := NewSharedStore(kv, fakeSealer{}).ForwardKey(); !errors.Is(err, ErrStoreUnavailable) {
+		t.Errorf("the key of a store that is down: %v", err)
+	}
+	kv.setFail(false)
+
+	// a displaced grant (the same session's) that cannot be removed does not fail the new one; it goes at expiry
+	if err := s.PutGrant("first", aForward("sid", "same", time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	kv.failRemove = true
+	if err := s.PutGrant("second", aForward("sid", "same", time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	s.maxSessions = 1
+	var full error
+	for i := range 4 {
+		if full = s.PutGrant(fmt.Sprintf("g%d", i), aForward(fmt.Sprintf("s%d", i), "l", time.Hour)); full != nil {
+			break
+		}
+	}
+	if !errors.Is(full, ErrTooManyForwards) {
+		t.Errorf("a full store: %v", full)
+	}
+}
+
+func TestOwnCookiesTakeTheHostPrefixAndAreNotChosenBetween(t *testing.T) {
+	m := &Manager{Sessions: NewMemoryStore()}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.AddCookie(&http.Cookie{Name: "c", Value: "plain"})
+	if c, err := m.cookie(r, "c"); err != nil || c.Value != "plain" || m.cookieName("c") != "c" {
+		t.Errorf("without the prefix: %v", err)
+	}
+	m.HostOnlyCookies = true
+	if _, err := m.cookie(r, "c"); err == nil {
+		t.Error("a cookie without the prefix was read")
+	}
+	r.AddCookie(&http.Cookie{Name: "__Host-c", Value: "own"})
+	if c, err := m.cookie(r, "c"); err != nil || c.Value != "own" {
+		t.Errorf("with the prefix: %v", err)
+	}
+	r.AddCookie(&http.Cookie{Name: "__Host-c", Value: "other"})
+	if _, err := m.cookie(r, "c"); err == nil {
+		t.Error("one of two cookies was chosen")
+	}
+}
+
+func TestASessionNamedByIDIsRefusedWhenThereIsNone(t *testing.T) {
+	m := &Manager{Sessions: NewMemoryStore()}
+	for _, id := range []string{"", "no-such-session"} {
+		if _, ok := m.SessionByID(t.Context(), id); ok {
+			t.Errorf("%q named a session", id)
+		}
+	}
+	live := &Session{ID: "sid", ExpiresAt: time.Now().Add(time.Hour)}
+	if err := m.Sessions.Create(live); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := m.SessionByID(t.Context(), "sid"); !ok || got.ID != "sid" {
+		t.Error("a live session was not found")
+	}
+	m.Mode = ModeDisabled
+	if _, ok := m.SessionByID(t.Context(), "sid"); ok {
+		t.Error("a session was named with sign-in off")
 	}
 }
