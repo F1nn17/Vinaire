@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **A WebSocket through the port-forward proxy is checked for its `Origin`** (Roadmap Phase 166). Before, a page on a
+  sibling subdomain of the same domain could open a WebSocket into a forwarded pod with your session. Such a handshake
+  now gets `403` (the browser reports a failed connection, close code 1006). The page of the forwarded app, this site,
+  `CORS_ALLOWED_ORIGINS` and tools that send no `Origin` pass as before; with `cookie.sameSite: none` the forwarded
+  app's own WebSocket (`Origin: null`) is refused, as its writes already are. If a reverse proxy in front of Vinaire
+  changes the `Host` header, an upgrade from Vinaire's own address is refused, as the other WebSockets already are.
+
 ### Changed
 - **The Scale button of a StatefulSet asks before it deletes volume claims** (Roadmap Phase 164). With
   `persistentVolumeClaimRetentionPolicy.whenScaled: Delete`, applying a smaller number first says that the claims of

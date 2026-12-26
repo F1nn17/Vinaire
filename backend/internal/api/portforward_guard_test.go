@@ -87,7 +87,7 @@ type proxyRig struct {
 	pod  string
 }
 
-func newProxyRig(t *testing.T) *proxyRig {
+func newProxyRig(t *testing.T, mw ...func(http.Handler) http.Handler) *proxyRig {
 	t.Helper()
 	t.Cleanup(stream.SetSessionCheckIntervalForTest(20 * time.Millisecond))
 	hs := changeHarness(t, nil)
@@ -101,6 +101,7 @@ func newProxyRig(t *testing.T) *proxyRig {
 			next.ServeHTTP(w, r)
 		})
 	})
+	router.Use(mw...)
 	router.Use(safego.Recoverer) // the writer the proxy gets in the real router is wrapped, deadlines and all
 	router.With(hs.mgr.Middleware).HandleFunc("/proxy/{cluster}/{namespace}/{pod}/{target}/*", hs.h.PortForwardProxy)
 	srv := httptest.NewServer(router)

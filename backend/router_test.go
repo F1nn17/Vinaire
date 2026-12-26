@@ -263,3 +263,39 @@ func TestReadsAreBoundedAndSocketsAreNot(t *testing.T) {
 		}
 	}
 }
+
+// A WebSocket handshake into a pod is a GET: the router judges its Origin as it does a write's (Roadmap Phase 166).
+// No session is sent, so 401 says the guard let the request through and 403 that it did not.
+func TestTheRouterChecksTheOriginOfAProxiedUpgrade(t *testing.T) {
+	for _, c := range []struct {
+		sameSite, origin string
+		want             int
+	}{
+		{"strict", "https://evil.example.com", http.StatusForbidden},
+		{"strict", "null", http.StatusUnauthorized},
+		{"strict", "http://example.com", http.StatusUnauthorized}, // httptest's host
+		{"strict", "http://localhost:3100", http.StatusUnauthorized},
+		{"none", "null", http.StatusForbidden},
+	} {
+		cfg := config.Config{CookieSameSite: c.sameSite, CORSAllowedOrigins: []string{"http://localhost:3100"}}
+		auth, err := authn.NewManager(t.Context(), authn.ManagerConfig{AuthMode: "token", CookieSameSite: c.sameSite})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := newRouter(routerDeps{
+			cfg: cfg, auth: auth, h: api.NewHandler(clusters.NewRegistry(), auth, api.ObservabilityConfig{}),
+			streamHandler: unavailableWSHandler, logsHandler: unavailableWSHandler, execHandler: unavailableWSHandler,
+			provisionStream: stream.ServeProvision(nil, auth, nil, nil),
+			writeLimiter:    api.NewWriteRateLimiter(1, 1),
+		})
+		req := httptest.NewRequest(http.MethodGet, "/proxy/c/ns/pod/8080/ws", nil)
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "websocket")
+		req.Header.Set("Origin", c.origin)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != c.want {
+			t.Errorf("SameSite=%s, Origin %q: %d, want %d", c.sameSite, c.origin, rec.Code, c.want)
+		}
+	}
+}

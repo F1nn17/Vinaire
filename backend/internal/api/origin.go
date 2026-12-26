@@ -14,12 +14,17 @@ import (
 // header (curl, scripts, tests) aren't browsers and can't be a CSRF vector, so
 // they pass — they still need a valid session.
 //
-// Safe methods are left alone. /proxy/ is NOT exempt but judged by a narrower rule (proxyOriginOK): a proxied pod's own
+// Safe methods are left alone, except a protocol upgrade on /proxy/ (below). /proxy/ is NOT exempt but judged by a narrower rule (proxyOriginOK): a proxied pod's own
 // page, in its opaque sandbox origin, legitimately POSTs to its own backend with "Origin: null", so that is let through
 // — but a request naming another site as its origin, or a browser-marked cross-site one without an Origin, is refused
 // (Roadmap Phase 116, VNR-07). A sandboxed page's own request is cross-site as far as the browser is concerned, so the
 // session cookie rides on it only with SameSite=None; WithoutNullProxyOrigin (set by the router when the cookie is
 // SameSite=None) therefore refuses "null" on /proxy/ too, since there it can't be told from a hostile sandboxed frame.
+//
+// A WebSocket handshake is a GET, and what follows it writes into the pod, so on /proxy/ a request that asks for a
+// protocol upgrade is judged like a write (Roadmap Phase 166). SameSite does not help there: a page on a sibling
+// subdomain is the same site, and its handshake carries the session cookie. Vinaire's own WebSocket endpoints are not
+// under /proxy/ and check the Origin themselves (stream.originChecker).
 func OriginGuard(allowedOrigins []string, opts ...OriginOption) func(http.Handler) http.Handler {
 	allowed := map[string]bool{}
 	for _, o := range allowedOrigins {
@@ -31,13 +36,16 @@ func OriginGuard(allowedOrigins []string, opts ...OriginOption) func(http.Handle
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			proxied := strings.HasPrefix(r.URL.Path, "/proxy/")
 			switch r.Method {
 			case http.MethodGet, http.MethodHead, http.MethodOptions:
-				next.ServeHTTP(w, r)
-				return
+				if !proxied || !asksToUpgrade(r) {
+					next.ServeHTTP(w, r)
+					return
+				}
 			}
 			ok := false
-			if strings.HasPrefix(r.URL.Path, "/proxy/") {
+			if proxied {
 				ok = proxyOriginOK(r, allowed, cfg.refuseNullProxy)
 			} else {
 				ok = requestOriginOK(r, allowed)
@@ -49,6 +57,19 @@ func OriginGuard(allowedOrigins []string, opts ...OriginOption) func(http.Handle
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// asksToUpgrade reports whether r names a protocol to switch to. httputil.ReverseProxy passes one on only when a
+// Connection token says "upgrade" as well; any non-empty Upgrade counts here, so the two cannot disagree the wrong way
+// whatever the casing, the tokens or the protocol. Connection alone does not count: a front proxy may set it on every
+// request, a page load included.
+func asksToUpgrade(r *http.Request) bool {
+	for _, v := range r.Header.Values("Upgrade") {
+		if v != "" {
+			return true
+		}
+	}
+	return false
 }
 
 type originOptions struct{ refuseNullProxy bool }
