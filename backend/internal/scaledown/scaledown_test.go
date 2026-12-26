@@ -46,3 +46,20 @@ func TestDeletesClaims(t *testing.T) {
 		}
 	}
 }
+
+func TestDeletedWithClaims(t *testing.T) {
+	zero := int32(0)
+	s := &appsv1.StatefulSet{Spec: appsv1.StatefulSetSpec{Replicas: &zero, VolumeClaimTemplates: []corev1.PersistentVolumeClaim{{}},
+		PersistentVolumeClaimRetentionPolicy: &appsv1.StatefulSetPersistentVolumeClaimRetentionPolicy{WhenDeleted: appsv1.DeletePersistentVolumeClaimRetentionPolicyType}}}
+	if !DeletedWithClaims(s) {
+		t.Error("a set with no pods still takes its claims with it")
+	}
+	s.Spec.PersistentVolumeClaimRetentionPolicy.WhenDeleted = appsv1.RetainPersistentVolumeClaimRetentionPolicyType
+	if DeletedWithClaims(s) {
+		t.Error("Retain keeps them")
+	}
+	s.Spec.PersistentVolumeClaimRetentionPolicy = nil
+	if DeletedWithClaims(s) {
+		t.Error("no policy keeps them")
+	}
+}

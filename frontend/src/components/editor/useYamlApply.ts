@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ApiError } from "@/lib/api/http";
+import { claimDeletionOf, type ClaimDeletion } from "@/lib/api/claims";
 import {
   createResource,
   dryRunResource,
@@ -30,6 +31,8 @@ export function useYamlApply(mode: ApplyMode, onApplied: () => void) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // the server said the update deletes volume claims and waits for a yes
+  const [claims, setClaims] = useState<ClaimDeletion | null>(null);
 
   async function start(yaml: string) {
     setBusy(true);
@@ -43,30 +46,44 @@ export function useYamlApply(mode: ApplyMode, onApplied: () => void) {
     }
   }
 
-  async function confirm() {
+  async function confirm(confirmClaimDeletion?: boolean) {
     if (!preview) return;
+    setClaims(null);
     setBusy(true);
     setError(null);
     try {
+      const rv = preview.result.resourceVersion ?? "";
       if (mode === "create") await createResource(preview.yaml);
-      else
-        await updateResource(
-          preview.yaml,
-          preview.result.resourceVersion ?? "",
-        );
+      else if (confirmClaimDeletion)
+        await updateResource(preview.yaml, rv, true);
+      else await updateResource(preview.yaml, rv);
       setPreview(null);
       onApplied();
     } catch (err) {
-      setError(applyErrorMessage(err));
+      const asked = claimDeletionOf(err);
+      if (asked) setClaims(asked);
+      else setError(applyErrorMessage(err));
     } finally {
       setBusy(false);
     }
   }
 
   function cancel() {
+    setClaims(null);
     setPreview(null);
     setError(null);
   }
 
-  return { preview, busy, error, start, confirm, cancel };
+  const declineClaims = () => setClaims(null);
+
+  return {
+    preview,
+    busy,
+    error,
+    claims,
+    declineClaims,
+    start,
+    confirm,
+    cancel,
+  };
 }

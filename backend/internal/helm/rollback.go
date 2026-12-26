@@ -28,7 +28,9 @@ import (
 //   - the namespace is never deleted here. If the install created it, the job says so and the
 //     interface offers the existing, audited namespace delete (Phase 27), which asks for the
 //     name to be typed.
-// PersistentVolumeClaims a chart's StatefulSets made are not removed by Helm either; they are
+// A StatefulSet with whenDeleted: Delete takes its claims with it (Roadmap Phase 172): the rollback then leaves the
+// release installed, for the person to uninstall with the confirmation that asks.
+// Other PersistentVolumeClaims a chart's StatefulSets made are not removed by Helm either; they are
 // listed (read as the caller) so nothing stays behind unnoticed.
 
 const maxLeftovers = 50
@@ -89,7 +91,11 @@ func (js *Jobs) rollback(rl *Releases, cfg *rest.Config, j *InstallJob, interrup
 	}
 	var err error
 	if owns {
-		err = rl.Uninstall(ctx, cfg, req.Namespace, req.Release)
+		err = rl.Uninstall(ctx, cfg, req.Namespace, req.Release, false)
+		var claims *ClaimsError
+		if errors.As(err, &claims) {
+			err = fmt.Errorf("the release was left installed: uninstalling it deletes volume claims (PVC). Uninstall it from the Marketplace, which asks first: %w", err)
+		}
 		if errors.Is(err, ErrNotFound) {
 			err = nil // Helm never got as far as recording the release: nothing to take back
 		}

@@ -259,3 +259,24 @@ func TestApplicationClaimRiskSaysWhatItCannotSee(t *testing.T) {
 		})
 	}
 }
+
+// A set scaled to zero still takes its claims with it when it is recreated (whenDeleted: Delete).
+func TestArgoRiskCountsAnEmptySetThatDeletesClaimsWithIt(t *testing.T) {
+	app := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+		"metadata": map[string]any{"name": "shop", "namespace": "argocd"},
+		"spec":     map[string]any{"destination": map[string]any{"server": "https://kubernetes.default.svc"}},
+		"status": map[string]any{"sync": map[string]any{"status": "OutOfSync"}, "resources": []any{
+			map[string]any{"group": "apps", "kind": "StatefulSet", "namespace": "default", "name": "db", "status": "OutOfSync"}}},
+	}}
+	zero := int32(0)
+	kube := kubefake.NewClientset(&appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "default"},
+		Spec: appsv1.StatefulSetSpec{Replicas: &zero, VolumeClaimTemplates: []corev1.PersistentVolumeClaim{{}},
+			PersistentVolumeClaimRetentionPolicy: &appsv1.StatefulSetPersistentVolumeClaimRetentionPolicy{WhenDeleted: appsv1.DeletePersistentVolumeClaimRetentionPolicyType}},
+	})
+	risk, err := ApplicationClaimRisk(context.Background(), dynamicfake.NewSimpleDynamicClient(kruntime.NewScheme(), app), kube, "argocd", "shop")
+	if err != nil || len(risk.StatefulSets) != 1 {
+		t.Fatalf("%+v, %v", risk, err)
+	}
+}

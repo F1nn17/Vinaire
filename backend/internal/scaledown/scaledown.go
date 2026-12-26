@@ -1,14 +1,40 @@
-// Package scaledown says when a change to a StatefulSet would delete volume claims (Roadmap Phase 172). Helm
-// upgrade and rollback and both GitOps modes ask it before they write; the UI asks the person.
+// Package scaledown says when a change to a StatefulSet would delete volume claims (Roadmap Phase 172). Every
+// server path that lowers, moves or removes a StatefulSet asks it before it writes; the UI asks the person.
 package scaledown
 
-import appsv1 "k8s.io/api/apps/v1"
+import (
+	appsv1 "k8s.io/api/apps/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+)
 
-// StatefulSet names one whose claims a change would delete and how many replicas it would be left with.
+// StatefulSet names one whose claims a change would delete and how many replicas it would be left with. Removed
+// means the StatefulSet itself goes away, and Replicas is what it has now.
 type StatefulSet struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
 	Replicas  int32  `json:"replicas"`
+	Removed   bool   `json:"removed,omitempty"`
+}
+
+// DeletedWithClaims says whether deleting the live StatefulSet deletes its volume claims too (whenDeleted: Delete).
+// How many pods it has doesn't matter: the claims of a set scaled to zero go with it as well.
+func DeletedWithClaims(live *appsv1.StatefulSet) bool {
+	p := live.Spec.PersistentVolumeClaimRetentionPolicy
+	return len(live.Spec.VolumeClaimTemplates) > 0 && p != nil && p.WhenDeleted == appsv1.DeletePersistentVolumeClaimRetentionPolicyType
+}
+
+// DeletesClaimsObjects is DeletesClaims for objects as the dynamic client returns them: the live one and what the
+// server says it would store.
+func DeletesClaimsObjects(live, dry map[string]any) (int32, bool, error) {
+	var before, after appsv1.StatefulSet
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(live, &before); err != nil {
+		return 0, false, err
+	}
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(dry, &after); err != nil {
+		return 0, false, err
+	}
+	n, deletes := DeletesClaims(&before, &after)
+	return n, deletes, nil
 }
 
 // ordinals is the range of pod ordinals a spec asks for: [start, start+n). Unset replicas means 1.

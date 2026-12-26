@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -164,5 +165,119 @@ func TestAnArgoSyncIsRefusedUntilConfirmed(t *testing.T) {
 		if w := hs.act(hs.h.GitOpsArgoSync, params, `{"confirmClaimDeletion":true}`); w.Code != http.StatusAccepted || len(written) != 1 {
 			t.Fatalf("%s confirmed: %d %s, written %v", destination, w.Code, w.Body, written)
 		}
+	}
+}
+
+// The workload routes themselves: Delete, Scale and the YAML update ask the server, whatever the UI did.
+func TestStatefulSetRoutesRefuseUntilClaimDeletionIsConfirmed(t *testing.T) {
+	var mu sync.Mutex
+	var written []string
+	var failGet bool
+	when := "Delete"
+	sts := func() map[string]any {
+		return map[string]any{"apiVersion": "apps/v1", "kind": "StatefulSet",
+			"metadata": map[string]any{"name": "db", "namespace": "app", "resourceVersion": "7"},
+			"spec": map[string]any{"replicas": 3, "volumeClaimTemplates": []any{map[string]any{"metadata": map[string]any{"name": "data"}}},
+				"persistentVolumeClaimRetentionPolicy": map[string]any{"whenScaled": when, "whenDeleted": when}}}
+	}
+	cluster := func(w http.ResponseWriter, r *http.Request) bool {
+		reply := func(v any) bool {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(v)
+			return true
+		}
+		switch {
+		case r.URL.Path == "/api":
+			return reply(map[string]any{"kind": "APIVersions", "versions": []string{"v1"}})
+		case r.URL.Path == "/apis":
+			return reply(map[string]any{"kind": "APIGroupList", "groups": []any{map[string]any{"name": "apps",
+				"versions":         []any{map[string]any{"groupVersion": "apps/v1", "version": "v1"}},
+				"preferredVersion": map[string]any{"groupVersion": "apps/v1", "version": "v1"}}}})
+		case r.URL.Path == "/apis/apps/v1":
+			return reply(map[string]any{"kind": "APIResourceList", "groupVersion": "apps/v1", "resources": []any{
+				map[string]any{"name": "statefulsets", "namespaced": true, "kind": "StatefulSet", "verbs": []string{"get", "update", "delete"}}}})
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		write := func() {
+			if r.URL.Query().Get("dryRun") == "" {
+				written = append(written, r.Method+" "+r.URL.Path)
+			}
+		}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/statefulsets/db/scale"):
+			if r.Method != http.MethodGet {
+				write()
+			}
+			return reply(map[string]any{"apiVersion": "autoscaling/v1", "kind": "Scale",
+				"metadata": map[string]any{"name": "db", "namespace": "app"}, "spec": map[string]any{"replicas": 3}})
+		case strings.HasSuffix(r.URL.Path, "/statefulsets/db") && r.Method == http.MethodGet:
+			if failGet {
+				w.WriteHeader(http.StatusForbidden)
+				return reply(map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "reason": "Forbidden", "code": 403, "message": "may not get"})
+			}
+			return reply(sts())
+		case strings.HasSuffix(r.URL.Path, "/statefulsets/db") && r.Method == http.MethodDelete:
+			write()
+			return reply(map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Success"})
+		case strings.HasSuffix(r.URL.Path, "/statefulsets/db") && r.Method == http.MethodPut:
+			write()
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			return reply(body)
+		}
+		return false
+	}
+	params := map[string]string{"namespace": "app", "name": "db"}
+	update := func(spec, extra string) string {
+		y := "apiVersion: apps/v1\nkind: StatefulSet\nmetadata: {name: db, namespace: app}\nspec:\n  " + spec +
+			"\n  volumeClaimTemplates: [{metadata: {name: data}}]\n  persistentVolumeClaimRetentionPolicy: {whenScaled: Delete}\n"
+		b, _ := json.Marshal(y)
+		return `{"yaml":` + string(b) + `,"resourceVersion":"7"` + extra + `}`
+	}
+	const yes = `,"confirmClaimDeletion":true`
+	hs := changeHarness(t, nil)
+	hs.api.handle = cluster
+	refused := func(w *httptest.ResponseRecorder, what, record string) {
+		t.Helper()
+		if w.Code != http.StatusConflict || len(claimsOf(t, w.Body.Bytes()).ClaimDeletion.StatefulSets) != 1 || len(written) != 0 {
+			t.Fatalf("%s: %d %s, written %v", what, w.Code, w.Body, written)
+		}
+		hs.assertRecorded(t, record, "db")
+	}
+	refused(hs.act(hs.h.DeleteStatefulSet, params, ""), "delete", "delete-statefulset-refused")
+	refused(hs.act(hs.h.ScaleStatefulSet, params, `{"replicas":1}`), "scale", "scale-refused")
+	refused(hs.act(hs.h.UpdateResource, nil, update("replicas: 1", "")), "fewer replicas in YAML", "apply-update-refused")
+	refused(hs.act(hs.h.UpdateResource, nil, update("replicas: 3\n  ordinals: {start: 1}", "")), "moved ordinals", "apply-update-refused")
+
+	failGet = true
+	for what, w := range map[string]*httptest.ResponseRecorder{
+		"delete": hs.act(hs.h.DeleteStatefulSet, params, ""),
+		"scale":  hs.act(hs.h.ScaleStatefulSet, params, `{"replicas":1}`),
+		"yaml":   hs.act(hs.h.UpdateResource, nil, update("replicas: 1", "")),
+	} {
+		if w.Code != http.StatusForbidden || len(written) != 0 {
+			t.Fatalf("%s without a check: %d %s, written %v", what, w.Code, w.Body, written)
+		}
+	}
+	failGet = false
+
+	for what, w := range map[string]*httptest.ResponseRecorder{
+		"delete": hs.act(hs.h.DeleteStatefulSet, params, `{"confirmClaimDeletion":true}`),
+		"scale":  hs.act(hs.h.ScaleStatefulSet, params, `{"replicas":1`+yes+`}`),
+		"yaml":   hs.act(hs.h.UpdateResource, nil, update("replicas: 1", yes)),
+	} {
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s confirmed: %d %s", what, w.Code, w.Body)
+		}
+	}
+	if len(written) != 3 {
+		t.Fatalf("written %v", written)
+	}
+
+	// Claims that are kept need no yes.
+	written, when = nil, "Retain"
+	if w := hs.act(hs.h.DeleteStatefulSet, params, ""); w.Code != http.StatusOK {
+		t.Fatalf("delete, claims kept: %d %s", w.Code, w.Body)
 	}
 }

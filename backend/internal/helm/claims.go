@@ -1,7 +1,7 @@
 package helm
 
-// An upgrade or a rollback that would delete volume claims is not started without being told to (Roadmap Phase 172).
-// What the release would do to each StatefulSet is worked out the way Helm does it: a three-way strategic merge of the
+// An upgrade, rollback or uninstall that would delete volume claims is not started without being told to (Roadmap
+// Phase 172). What the release would do to each StatefulSet is worked out the way Helm does it: a three-way strategic merge of the
 // manifest the release has, the one it would get, and the live object, read as the caller.
 
 import (
@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"helm.sh/helm/v3/pkg/kube"
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -31,7 +32,7 @@ func (e *ClaimsError) Error() string {
 	for _, s := range e.StatefulSets {
 		names = append(names, s.Namespace+"/"+s.Name)
 	}
-	return "this change removes pods of " + strings.Join(names, ", ") + " and their volume claims (PVC) would be deleted: nothing was changed; confirm to go on"
+	return "this change deletes " + strings.Join(names, ", ") + " or removes its pods, and volume claims (PVC) would be deleted: nothing was changed; confirm to go on"
 }
 
 type claimsCheck struct {
@@ -64,12 +65,15 @@ func statefulSetsIn(manifest, namespace string) (map[[2]string]*unstructured.Uns
 // unchecked change is not applied either.
 func (c claimsCheck) check(target string) error {
 	next, err := statefulSetsIn(target, c.namespace)
-	if err != nil || len(next) == 0 {
+	if err != nil {
 		return err
 	}
 	now, err := statefulSetsIn(c.current, c.namespace)
 	if err != nil {
 		return err
+	}
+	if len(next) == 0 && len(now) == 0 {
+		return nil
 	}
 	cs, err := kubernetes.NewForConfig(rest.CopyConfig(c.cfg))
 	if err != nil {
@@ -92,6 +96,70 @@ func (c claimsCheck) check(target string) error {
 			found = append(found, scaledown.StatefulSet{Namespace: key[0], Name: key[1], Replicas: n})
 		}
 	}
+	// What the new manifest no longer has, Helm deletes, unless the live object says to keep it.
+	for key := range now {
+		if _, stays := next[key]; stays {
+			continue
+		}
+		s, err := removed(c.ctx, cs, key, true)
+		if err != nil {
+			return err
+		}
+		if s != nil {
+			found = append(found, *s)
+		}
+	}
+	return claimsError(found)
+}
+
+// removed looks at a StatefulSet that is about to be deleted: non-nil when its volume claims go with it. liveKeep
+// honours the resource-policy annotation on the live object, as Helm's upgrade and rollback do.
+func removed(ctx context.Context, cs kubernetes.Interface, key [2]string, liveKeep bool) (*scaledown.StatefulSet, error) {
+	live, err := cs.AppsV1().StatefulSets(key[0]).Get(ctx, key[1], metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("checking what happens to the volume claims of %s/%s (nothing was changed): %w", key[0], key[1], err)
+	}
+	if (liveKeep && kept(live.Annotations)) || !scaledown.DeletedWithClaims(live) {
+		return nil, nil
+	}
+	return &scaledown.StatefulSet{Namespace: key[0], Name: key[1], Replicas: scaledown.Count(live), Removed: true}, nil
+}
+
+// kept is Helm's resource-policy annotation: such an object is left in the cluster.
+func kept(annotations map[string]string) bool {
+	return strings.ToLower(strings.TrimSpace(annotations[kube.ResourcePolicyAnno])) == kube.KeepPolicy
+}
+
+// checkUninstall is check for taking the whole release away.
+func checkUninstall(ctx context.Context, cfg *rest.Config, namespace, manifest string) error {
+	now, err := statefulSetsIn(manifest, namespace)
+	if err != nil || len(now) == 0 {
+		return err
+	}
+	cs, err := kubernetes.NewForConfig(rest.CopyConfig(cfg))
+	if err != nil {
+		return fmt.Errorf("preparing the volume claim check: %w", err)
+	}
+	var found []scaledown.StatefulSet
+	for key, o := range now {
+		if kept(o.GetAnnotations()) { // uninstall goes by the manifest, not the live object
+			continue
+		}
+		s, err := removed(ctx, cs, key, false)
+		if err != nil {
+			return err
+		}
+		if s != nil {
+			found = append(found, *s)
+		}
+	}
+	return claimsError(found)
+}
+
+func claimsError(found []scaledown.StatefulSet) error {
 	if len(found) == 0 {
 		return nil
 	}

@@ -13,7 +13,7 @@ this file, or when a test named here does not mention it.
 | Function | What the person does | Confirmation | Test |
 | --- | --- | --- | --- |
 | `deleteDeployment` | delete a Deployment, one or several | Dialog; bulk: typed number | `tests/deletes.test.tsx`, `tests/helm.test.tsx`, `tests/workloads.test.tsx`, `tests/deploymentRestart.test.tsx` |
-| `deleteStatefulSet` | delete a StatefulSet | Dialog; bulk: typed number | `tests/workloads.test.tsx`, `tests/helm.test.tsx` |
+| `deleteStatefulSet` | delete a StatefulSet | Dialog; bulk: typed number; if volume claims would be deleted, a second Dialog | `tests/workloads.test.tsx`, `tests/helm.test.tsx` |
 | `deleteDaemonSet` | delete a DaemonSet | Dialog; bulk: typed number | `tests/workloads.test.tsx` |
 | `deleteJob` | delete a Job | Dialog; bulk: typed number | `tests/workloads.test.tsx` |
 | `deleteService` | delete Services | Typed number | `tests/workloads.test.tsx` |
@@ -23,7 +23,7 @@ this file, or when a test named here does not mention it.
 | `deletePVC` | delete a volume claim | Typed name; in an instance's delete, ticked by name | `tests/deletes.test.tsx`, `tests/helm.test.tsx` |
 | `deleteSecret` | delete a Secret | Typed name | `tests/deletes.test.tsx` |
 | `deleteNode` | delete a Node object | Typed name | `tests/nodes.test.tsx` |
-| `uninstallRelease` | uninstall a Helm release, the metrics or the logs stack | Typed name or phrase | `tests/helm.test.tsx` |
+| `uninstallRelease` | uninstall a Helm release, the metrics or the logs stack | Typed name or phrase; if volume claims would be deleted, a second Dialog | `tests/helm.test.tsx` |
 | `removeCluster` | forget a cluster | Dialog | `tests/admin.test.tsx` |
 | `removeGitSource` | remove a git source | Dialog | `tests/gitops.test.tsx` |
 | `deleteBackup` | delete a backup Job, schedule or snapshot | Snapshot: typed name; schedule or Job: Dialog | `tests/admin.test.tsx` |
@@ -117,7 +117,8 @@ this file, or when a test named here does not mention it.
 ## Without a second question today
 
 `uncordonNode`, `pauseDeploymentRollout`, `resumeDeploymentRollout`, `setGitOpsMode`, `syncGitSource` and
-`syncArgoApplication` act on one click (unless the server says volume claims are or may be deleted), and so do the arrows of the ring of pods (`scaleDeployment` and
+`syncArgoApplication` act on one click (unless the server says volume claims are or may be deleted, as it does for any
+delete, uninstall, scale or update that would), and so do the arrows of the ring of pods (`scaleDeployment` and
 `scaleStatefulSet`, except to 0, and except a StatefulSet whose removed pods' volume claims would be deleted; owner's
 decision of 2026-12-25). Whether any of them should ask first is the owner's decision; the tests only hold
 that nothing happens without the click.

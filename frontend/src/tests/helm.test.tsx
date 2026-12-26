@@ -341,3 +341,60 @@ describe("a Helm change that deletes volume claims", () => {
     expect(rollbackRelease).toHaveBeenLastCalledWith("app", "db", 1, true);
   });
 });
+
+// Phase 172: a delete the server refuses because volume claims go with it.
+describe("removing what takes its volume claims along", () => {
+  const refusal = () =>
+    new ApiError(409, "refused", {
+      claimDeletion: {
+        statefulSets: [
+          { namespace: "app", name: "db", replicas: 1, removed: true },
+        ],
+      },
+    });
+
+  it("uninstalls a release only after a second yes", async () => {
+    vi.mocked(uninstallRelease).mockRejectedValueOnce(refusal());
+    render(<MarketplacePage />);
+    await click(button("Installed"));
+    await click(button("Uninstall"));
+    fill(/to confirm/i, "db");
+    await click(lastButton("Uninstall"));
+    expect(screen.getByText(/whenDeleted: Delete/)).toBeTruthy();
+    expect(uninstallRelease).toHaveBeenCalledExactlyOnceWith("app", "db");
+    await click(lastButton("Uninstall"));
+    expect(uninstallRelease).toHaveBeenLastCalledWith("app", "db", true);
+  });
+
+  it("deletes nothing, claims included, after a no", async () => {
+    vi.mocked(deleteStatefulSet).mockRejectedValueOnce(refusal());
+    render(
+      <DeleteInstanceModal
+        instance={{
+          namespace: "app",
+          name: "db",
+          origin: "image" as const,
+          system: false,
+          stays: 1,
+          parts: [
+            { kind: "StatefulSet", name: "db", fate: "removed" as const },
+            {
+              kind: "PersistentVolumeClaim",
+              name: "data-db-0",
+              fate: "stays" as const,
+            },
+          ],
+        }}
+        onClose={() => {}}
+        onDone={() => {}}
+      />,
+    );
+    await click(screen.getAllByRole("checkbox")[0]);
+    fill(/to confirm/i, "db");
+    await click(button("Delete"));
+    expect(screen.getByText(/whenDeleted: Delete/)).toBeTruthy();
+    await click(lastButton("Cancel"));
+    expect(deleteStatefulSet).toHaveBeenCalledExactlyOnceWith("app", "db");
+    expect(deletePVC).not.toHaveBeenCalled();
+  });
+});

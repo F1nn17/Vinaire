@@ -8,13 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
-- **Helm and GitOps ask before they delete volume claims** (Roadmap Phase 172). A Helm upgrade or rollback, or a GitOps
-  "Sync now", that removes pods of a StatefulSet with `persistentVolumeClaimRetentionPolicy.whenScaled: Delete` (also
-  when the same change sets it) now shows which claims go and needs a yes; the server refuses the request otherwise.
-  Automatic native sync does not apply such a StatefulSet at all: the source shows it as waiting for you, and the audit
-  log records it. Who can notice: scripts calling these routes now get `409` and must send `confirmClaimDeletion` (and,
-  for a git source, `revision`). Argo CD "Sync now" asks whenever an out-of-sync StatefulSet has volume claims or
-  cannot be looked at; **Argo CD's automatic sync is not covered**.
+- **Upgrade note (breaking for API callers): the server now asks before volume claims are deleted** (Roadmap Phase
+  172). It covers every route of Vinaire's that can do it: deleting a StatefulSet, Helm uninstall, upgrade and rollback,
+  scaling a StatefulSet, a YAML update of one, and GitOps "Sync now". That is a change that deletes a StatefulSet with
+  `persistentVolumeClaimRetentionPolicy.whenDeleted: Delete` (an upgrade or rollback that drops it too), or removes pods
+  (fewer replicas, or a moved `spec.ordinals.start`) of one with `whenScaled: Delete`. Such a request gets `409` until it
+  carries `"confirmClaimDeletion": true` (a git source also needs `"revision"`); `DELETE
+  /api/v1/statefulsets/{namespace}/{name}` takes it in a JSON body. These routes now read the StatefulSet as the caller
+  first and refuse if they cannot, so a role with `delete` or `statefulsets/scale` needs `get` on StatefulSets too, and
+  Helm uninstall needs it for the release's StatefulSets. Cancelling an install whose release would take claims with it
+  leaves the release installed and says so. Automatic native sync does not apply such a StatefulSet: the source shows it
+  as waiting for you, and the audit log records it. Argo CD "Sync now" asks whenever an out-of-sync StatefulSet has
+  volume claims or cannot be looked at; **Argo CD's automatic sync is not covered**.
+- **Vinaire's Argo CD Application template no longer turns on automatic sync** (Roadmap Phase 172): an Application
+  created from it waits for "Sync now". Applications that already exist are not changed; remove `spec.syncPolicy.automated`
+  from them yourself if you want Vinaire's question to apply.
 - **Settings → Security warns about a TLS proxy missing from `trustedProxies`** (Roadmap Phase 172), when a signed-in
   browser shows an `https` page on requests Vinaire sees as plain http and `cookie.secure` cannot settle it. Nothing is
   refused; the warning is per replica and since its start.

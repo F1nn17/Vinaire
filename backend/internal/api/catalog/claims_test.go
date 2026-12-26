@@ -55,6 +55,10 @@ func (c *statefulCluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost:
 			c.sts, c.writes = body, c.writes+1
+		case r.Method == http.MethodDelete:
+			c.sts, c.writes = nil, c.writes+1
+			reply(map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Success"})
+			return
 		case c.failGet:
 			w.WriteHeader(http.StatusInternalServerError)
 			reply(map[string]any{"kind": "Status", "apiVersion": "v1", "status": "Failure", "code": 500, "message": "boom"})
@@ -86,8 +90,9 @@ func statefulArea(t *testing.T) (*Handler, *host, *statefulCluster) {
 	cfg.ContentType = "application/json"
 	p, err := chartutil.Save(&chart.Chart{
 		Metadata: &chart.Metadata{APIVersion: "v2", Name: "demo", Version: "1.0.0", Type: "application"},
-		Raw:      []*chart.File{{Name: "values.yaml", Data: []byte("replicas: 1\nwhenScaled: Delete\n")}},
-		Templates: []*chart.File{{Name: "templates/sts.yaml", Data: []byte(`apiVersion: apps/v1
+		Raw:      []*chart.File{{Name: "values.yaml", Data: []byte("replicas: 1\nwhenScaled: Delete\nwhenDeleted: Retain\nenabled: true\n")}},
+		Templates: []*chart.File{{Name: "templates/sts.yaml", Data: []byte(`{{ if .Values.enabled }}
+apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: {{ .Release.Name }}
@@ -95,9 +100,11 @@ spec:
   replicas: {{ .Values.replicas }}
   persistentVolumeClaimRetentionPolicy:
     whenScaled: {{ .Values.whenScaled }}
+    whenDeleted: {{ .Values.whenDeleted }}
   selector: {matchLabels: {app: x}}
   template: {metadata: {labels: {app: x}}, spec: {containers: [{name: a, image: b}]}}
   volumeClaimTemplates: [{metadata: {name: data}}]
+{{ end }}
 `)}},
 	}, t.TempDir())
 	if err != nil {
@@ -178,4 +185,52 @@ func TestAnUpgradeOrRollbackThatDeletesVolumeClaimsNeedsAYes(t *testing.T) {
 	want(t, upgrade("replicas: 2\nwhenScaled: Retain", ""), 200, "kept claims need no yes")
 	refused(upgrade("replicas: 1", ""), "the same upgrade switches to Delete", c.writes, 1)
 	want(t, upgrade("replicas: 1", yes), 200, "confirmed upgrade")
+}
+
+func TestRemovingAStatefulSetWithItsClaimsNeedsAYes(t *testing.T) {
+	h, host, c := statefulArea(t)
+	release := []string{"namespace", "app", "name", "web"}
+	upgrade := func(values, extra string) *httptest.ResponseRecorder {
+		return call(h.CatalogUpgrade, "POST", "/", fmt.Sprintf(`{"repo":"fake","chart":"demo","values":%q%s}`, values, extra), release...)
+	}
+	uninstall := func(extra string) *httptest.ResponseRecorder {
+		return call(h.CatalogUninstall, "DELETE", "/", `{"confirmName":"web"`+extra+`}`, release...)
+	}
+	refused := func(w *httptest.ResponseRecorder, what string) {
+		t.Helper()
+		want(t, w, 409, what)
+		if !strings.Contains(w.Body.String(), `"name":"web"`) || !strings.Contains(w.Body.String(), `"removed":true`) || c.sts == nil {
+			t.Fatalf("%s: %s", what, w.Body)
+		}
+	}
+	const gone = "whenDeleted: Delete\nenabled: false"
+
+	want(t, call(h.CatalogInstall, "POST", "/", `{"repo":"fake","chart":"demo","namespace":"app","release":"web","values":"whenDeleted: Delete"}`), 201, "install")
+	writes, revisions := c.writes, len(c.objects)
+	refused(upgrade(gone, ""), "an upgrade that drops it")
+	refused(uninstall(""), "uninstall")
+	refused(uninstall(`,"confirmClaimDeletion":false`), "uninstall, not confirmed")
+	if c.writes != writes || len(c.objects) != revisions {
+		t.Fatal("a refused change wrote something")
+	}
+	if !host.recorded("helm-uninstall-refused") {
+		t.Errorf("record: %v", host.audited)
+	}
+
+	c.failGet = true
+	if w := uninstall(""); w.Code < 400 || c.writes != writes {
+		t.Fatalf("removed although it could not be checked: %d %s", w.Code, w.Body)
+	}
+	c.failGet = false
+
+	want(t, upgrade(gone, `,"confirmClaimDeletion":true`), 200, "confirmed upgrade")
+	if c.sts != nil {
+		t.Fatal("the confirmed upgrade left it in place")
+	}
+	refused2 := call(h.CatalogRollback, "POST", "/", `{"revision":1}`, release...)
+	want(t, refused2, 200, "bringing it back removes nothing")
+	want(t, uninstall(`,"confirmClaimDeletion":true`), 200, "confirmed uninstall")
+	if c.sts != nil {
+		t.Fatal("still there")
+	}
 }

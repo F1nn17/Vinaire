@@ -29,7 +29,7 @@ var allowedImports = map[string][]string{
 	"cmd/vinaire-loadtest":     {},
 
 	"api": {"api/backups", "api/catalog", "api/clusteradmin", "api/nodes", "api/respond", "api/signin", "apps", "audit", "authn", "backup", "clusters", "diagnose", "gitops", "helm", "k8s",
-		"logging", "metricsstack", "originrule", "provision", "rows", "safego", "securitychecks", "trustedproxy"},
+		"logging", "metricsstack", "originrule", "provision", "rows", "safego", "scaledown", "securitychecks", "trustedproxy"},
 	// an area of the REST layer (docs/adr/split-api-by-area.md): it never imports api, and learns of the caller only through
 	// the Host it is given. An area is allowed authn or clusters only where what it manages is Vinaire's own configuration
 	// (signin, clusteradmin)

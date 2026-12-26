@@ -378,7 +378,8 @@ func (h *Handler) CatalogRollback(w http.ResponseWriter, r *http.Request) {
 }
 
 type uninstallBody struct {
-	ConfirmName string `json:"confirmName"`
+	ConfirmName          string `json:"confirmName"`
+	ConfirmClaimDeletion bool   `json:"confirmClaimDeletion"`
 }
 
 // CatalogUninstall handles DELETE /api/v1/catalog/releases/{namespace}/{name}.
@@ -397,14 +398,17 @@ func (h *Handler) CatalogUninstall(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, `request body must be {"confirmName": "<the release's name>"}`)
 		return
 	}
-	if err := h.cfg.Releases.Uninstall(r.Context(), cfg, ns, name); err != nil {
+	if err := h.cfg.Releases.Uninstall(r.Context(), cfg, ns, name, b.ConfirmClaimDeletion); err != nil {
+		if h.refusedForClaims(w, r, "helm-uninstall-refused", ns, name, err) {
+			return
+		}
 		if !errors.Is(err, helm.ErrInvalid) {
-			h.auditHelm(r, "helm-uninstall", ns, name, err)
+			h.auditHelm(r, "helm-uninstall", ns, name, err, confirmedExtra(b.ConfirmClaimDeletion)...)
 		}
 		respondHelmError(w, err)
 		return
 	}
-	h.auditHelm(r, "helm-uninstall", ns, name, nil)
+	h.auditHelm(r, "helm-uninstall", ns, name, nil, confirmedExtra(b.ConfirmClaimDeletion)...)
 	// Roadmap Phase 59: Helm leaves a StatefulSet's volume claims (and any a chart marks to be
 	// kept) behind. Say which, so the data left in the namespace isn't a surprise.
 	respond.JSON(w, map[string]any{"status": "ok", "leftovers": helm.LeftoverClaims(r.Context(), cfg, ns, name)})

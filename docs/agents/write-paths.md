@@ -187,10 +187,15 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
   carries values or the manifest. Helm keeps a release as a Secret in its
   namespace, so the caller needs Secret access there. **Volume claims (Roadmap Phase 172,
   `internal/helm/claims.go`, `internal/scaledown`):** an upgrade or rollback that removes pods of a StatefulSet with
-  `whenScaled: Delete` (now or in the same change) is refused (`409`, audited `helm-upgrade-refused` /
-  `helm-rollback-refused`, nothing written) unless the request carries `confirmClaimDeletion`; a StatefulSet that cannot
+  `whenScaled: Delete` (now or in the same change), or drops one with `whenDeleted: Delete` from the release, and an
+  uninstall of a release with such a one, is refused (`409`, audited `helm-upgrade-refused` / `helm-rollback-refused` /
+  `helm-uninstall-refused`, nothing written) unless the request carries `confirmClaimDeletion`; a StatefulSet that cannot
   be read as the caller refuses the change too. The upgrade's check runs as Helm's post-renderer, on the manifest that
-  is about to be applied — keep it there. Around the install:
+  is about to be applied — keep it there. An install job's rollback never confirms: it leaves such a release installed.
+  **The same rule holds for the other StatefulSet writes** (`internal/api`): delete (`whenDeleted: Delete`,
+  `delete-statefulset-refused`), scale (`scale-refused`) and the generic YAML update (`apply-update-refused`, fewer
+  replicas or a moved `spec.ordinals.start`) each look as the caller first, refuse what they cannot check and take the
+  same `confirmClaimDeletion`. A new write that can delete or shrink a StatefulSet asks `internal/scaledown` too. Around the install:
   - `POST /api/v1/catalog/install/preflight` renders the chart **client-side**
     and asks the cluster, with a `SelfSubjectAccessReview` **as the caller**,
     whether they may `get`/`create` every kind it contains — nothing is written.

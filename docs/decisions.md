@@ -268,6 +268,11 @@ A person who runs a Helm upgrade or rollback or a GitOps "Sync now" that would d
 asked; automatic sync does not apply such a change and waits for a person. The server enforces both. Argo CD's own
 automatic sync stays Argo CD's: Vinaire says so instead of pretending to guard it.
 
+Later the same phase: ask everywhere volume claims can go (deleting a StatefulSet, Helm uninstall, a change that drops
+one, `whenDeleted: Delete` as well as `whenScaled: Delete`); move the Scale button's and the YAML editor's check to the
+server, so API callers confirm too; and take `automated` out of Vinaire's own Argo CD Application template, leaving
+existing Applications alone.
+
 For an `https` page on a plain-http request behind a proxy that is not in `trustedProxies`: warn, do not refuse. Refusing
 would break installations that work today.
 

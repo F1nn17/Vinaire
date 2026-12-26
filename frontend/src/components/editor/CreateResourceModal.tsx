@@ -201,6 +201,8 @@ export function CreateResourceModal({
           busy={apply.busy}
           error={apply.error}
           onConfirm={() => void apply.confirm()}
+          claims={apply.claims}
+          onDeclineClaims={apply.declineClaims}
           onCancel={apply.cancel}
         />
       )}

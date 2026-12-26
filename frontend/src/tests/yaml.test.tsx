@@ -7,6 +7,7 @@ import {
   dryRunResource,
   updateResource,
 } from "@/lib/api/resources";
+import { ApiError } from "@/lib/api/http";
 import { button, click } from "./helpers";
 
 // Monaco needs a real browser; a textarea stands for the editor.
@@ -153,6 +154,27 @@ describe("lowering a StatefulSet's replicas in the YAML", () => {
     expect(updateResource).toHaveBeenCalledExactlyOnceWith(
       manifest(1, "Delete"),
       "42",
+      true,
+    );
+  });
+
+  // What the dry run doesn't show (spec.ordinals.start), the server refuses.
+  it("asks when the server refuses the write", async () => {
+    vi.mocked(updateResource).mockRejectedValueOnce(
+      new ApiError(409, "refused", {
+        claimDeletion: {
+          statefulSets: [{ namespace: "app", name: "db", replicas: 3 }],
+        },
+      }),
+    );
+    await review(manifest(3, "Delete"), manifest(3, "Delete"));
+    expect(screen.getByText(/volume claims \(PVC\).*deleted/)).toBeTruthy();
+    expect(updateResource).toHaveBeenCalledOnce();
+    await click(button("Confirm apply"));
+    expect(updateResource).toHaveBeenLastCalledWith(
+      manifest(3, "Delete"),
+      "42",
+      true,
     );
   });
 

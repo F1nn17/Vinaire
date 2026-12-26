@@ -1,8 +1,15 @@
 // A change the backend refused because it would delete volume claims (Roadmap
-// Phase 172): Helm upgrade and rollback, and both GitOps "Sync now". Nothing was
+// Phase 172): Helm upgrade, rollback and uninstall, both GitOps "Sync now",
+// deleting or scaling a StatefulSet and a YAML update of one. Nothing was
 // written; the same request with confirmClaimDeletion goes through.
 export type ClaimDeletion = {
-  statefulSets: { namespace: string; name: string; replicas: number }[];
+  statefulSets: {
+    namespace: string;
+    name: string;
+    replicas: number;
+    // the StatefulSet itself goes away
+    removed?: boolean;
+  }[];
   // GitOps native: the commit the yes is for
   revision?: string;
   // Argo CD: why Vinaire could not look ("" or absent: it could)

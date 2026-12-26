@@ -6,13 +6,11 @@ import (
 	"fmt"
 	"strings"
 
-	appsv1 "k8s.io/api/apps/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	kruntime "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/discovery/cached/memory"
@@ -201,15 +199,7 @@ func claimsDeleted(live, dry *unstructured.Unstructured) (int32, bool, error) {
 	if !isStatefulSet(live) {
 		return 0, false, nil
 	}
-	var before, after appsv1.StatefulSet
-	if err := kruntime.DefaultUnstructuredConverter.FromUnstructured(live.Object, &before); err != nil {
-		return 0, false, err
-	}
-	if err := kruntime.DefaultUnstructuredConverter.FromUnstructured(dry.Object, &after); err != nil {
-		return 0, false, err
-	}
-	n, deletes := scaledown.DeletesClaims(&before, &after)
-	return n, deletes, nil
+	return scaledown.DeletesClaimsObjects(live.Object, dry.Object)
 }
 
 // sameContent reports whether applying would leave the object as it is, ignoring

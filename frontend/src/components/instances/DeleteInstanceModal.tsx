@@ -7,6 +7,7 @@ import { uninstallRelease } from "@/lib/api/catalog";
 import { deleteDeployment } from "@/lib/api/deploymentActions";
 import { deleteStatefulSet } from "@/lib/api/workloadDelete";
 import { deletePVC } from "@/lib/api/storage";
+import { useClaimGuard } from "@/components/workloads/useClaimGuard";
 import { Dialog } from "@/components/ui/Dialog";
 
 // Deleting an instance (Roadmap Phase 77a) adds no write path of its own: a chart is uninstalled with
@@ -26,6 +27,7 @@ export function DeleteInstanceModal({
   const [claims, setClaims] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { guard, claimDialog } = useClaimGuard();
 
   const pvcs = instance.parts.filter((p) => p.kind === "PersistentVolumeClaim");
   const stays = instance.parts.filter(
@@ -40,11 +42,21 @@ export function DeleteInstanceModal({
     setError(null);
     try {
       if (instance.origin === "helm") {
-        await uninstallRelease(instance.namespace, instance.name);
+        const done = await guard("Delete", (yes) =>
+          yes
+            ? uninstallRelease(instance.namespace, instance.name, true)
+            : uninstallRelease(instance.namespace, instance.name),
+        );
+        if (!done) return setBusy(false);
       } else {
         for (const w of workloads) {
           if (w.kind === "StatefulSet") {
-            await deleteStatefulSet(instance.namespace, w.name);
+            const done = await guard("Delete", (yes) =>
+              yes
+                ? deleteStatefulSet(instance.namespace, w.name, true)
+                : deleteStatefulSet(instance.namespace, w.name),
+            );
+            if (!done) return setBusy(false);
           } else {
             await deleteDeployment(instance.namespace, w.name);
           }
@@ -148,6 +160,7 @@ export function DeleteInstanceModal({
           </button>
         </div>
       </div>
+      {claimDialog}
     </Dialog>
   );
 }

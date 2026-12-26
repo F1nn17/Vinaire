@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
+	"github.com/f1nn17/vinaire/backend/internal/scaledown"
 )
 
 // This file holds Roadmap Phase 25's generic YAML create/update — an
@@ -34,6 +35,9 @@ type applyRequest struct {
 	// dry-run diff was computed against (see ApplyDryRunResponse). The write
 	// is rejected with a 409 if the object changed after that preview.
 	ResourceVersion string `json:"resourceVersion"`
+	// ConfirmClaimDeletion: the person said yes to volume claims being deleted by this update of a StatefulSet
+	// (Roadmap Phase 172).
+	ConfirmClaimDeletion bool `json:"confirmClaimDeletion"`
 }
 
 // ApplyDryRunResponse carries the before/after YAML for the diff modal.
@@ -283,17 +287,39 @@ func (h *Handler) applyReal(w http.ResponseWriter, r *http.Request, update bool)
 
 	// Always dry-run first, server-side, so the real write can never skip
 	// validation regardless of what the client did.
-	if _, _, err := runApply(r, dyn, m, update, true, req.ResourceVersion); err != nil {
+	before, dry, err := runApply(r, dyn, m, update, true, req.ResourceVersion)
+	if err != nil {
 		respondK8sError(w, err)
 		return
+	}
+
+	// An update that removes pods of a StatefulSet (fewer replicas, or a moved ordinals.start) can delete their
+	// volume claims. The write carries the reviewed resourceVersion, so what was compared is what it changes.
+	gvk := schema.FromAPIVersionAndKind(m.obj.GetAPIVersion(), m.obj.GetKind())
+	var extra []any
+	if update && gvk.Group == "apps" && gvk.Kind == "StatefulSet" {
+		if req.ConfirmClaimDeletion {
+			extra = []any{"confirmedClaimDeletion", true}
+		} else {
+			n, deletes, err := scaledown.DeletesClaimsObjects(before.Object, dry.Object)
+			if err != nil {
+				respondError(w, http.StatusInternalServerError, "nothing was changed, the volume claims couldn't be checked: "+err.Error())
+				return
+			}
+			if deletes {
+				h.auditLog(r, "apply-update-refused", m.obj.GetNamespace(), m.obj.GetName(), "kind", gvk.Kind, "apiVersion", m.obj.GetAPIVersion())
+				respondClaimDeletion(w, "this update removes pods and their volume claims (PVC) would be deleted: nothing was changed; confirm to go on",
+					map[string]any{"statefulSets": []scaledown.StatefulSet{{Namespace: m.obj.GetNamespace(), Name: m.obj.GetName(), Replicas: n}}})
+				return
+			}
+		}
 	}
 
 	action := "apply-create"
 	if update {
 		action = "apply-update"
 	}
-	gvk := schema.FromAPIVersionAndKind(m.obj.GetAPIVersion(), m.obj.GetKind())
-	h.auditLog(r, action, m.obj.GetNamespace(), m.obj.GetName(), "kind", gvk.Kind, "apiVersion", m.obj.GetAPIVersion())
+	h.auditLog(r, action, m.obj.GetNamespace(), m.obj.GetName(), append([]any{"kind", gvk.Kind, "apiVersion", m.obj.GetAPIVersion()}, extra...)...)
 
 	_, after, err := runApply(r, dyn, m, update, false, req.ResourceVersion)
 	if err != nil {

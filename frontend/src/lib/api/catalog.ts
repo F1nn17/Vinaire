@@ -214,13 +214,14 @@ export async function rollbackRelease(
 export async function uninstallRelease(
   namespace: string,
   name: string,
+  confirmClaimDeletion?: boolean,
 ): Promise<{ leftovers?: string[] }> {
   return apiFetch(
     `/api/v1/catalog/releases/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`,
     {
       method: "DELETE",
       headers: json,
-      body: JSON.stringify({ confirmName: name }),
+      body: JSON.stringify({ confirmName: name, confirmClaimDeletion }),
     },
   );
 }

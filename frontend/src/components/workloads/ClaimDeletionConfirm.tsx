@@ -13,16 +13,21 @@ export function claimDeletionMessage(
   if (tool === "vinaire")
     return claims.statefulSets
       .map((s) =>
-        scaleDownMessage("StatefulSet", "deleted", s.name, s.replicas),
+        s.removed
+          ? t(
+              "The StatefulSet “{name}” will be deleted, and its volume claims (PVC) with it (retention policy whenDeleted: Delete): their data is lost unless the volume itself is retained.",
+              { name: s.name },
+            )
+          : scaleDownMessage("StatefulSet", "deleted", s.name, s.replicas),
       )
       .join(" ");
   if (claims.unchecked)
     return t(
-      "Vinaire couldn't check what this sync does to StatefulSets ({reason}). If it lowers the replicas of one with persistentVolumeClaimRetentionPolicy.whenScaled: Delete, the volume claims (PVC) of the removed pods are deleted and their data is lost.",
+      "Vinaire couldn't check what this sync does to StatefulSets ({reason}). If it lowers the replicas of one with persistentVolumeClaimRetentionPolicy.whenScaled: Delete, or deletes one with whenDeleted: Delete, volume claims (PVC) are deleted and their data is lost.",
       { reason: uncheckedReason(claims.unchecked) },
     );
   return t(
-    "Argo CD decides what the sync applies, and Vinaire cannot see it beforehand. If the new version lowers the replicas of {names} with persistentVolumeClaimRetentionPolicy.whenScaled: Delete, the volume claims (PVC) of the removed pods are deleted and their data is lost.",
+    "Argo CD decides what the sync applies, and Vinaire cannot see it beforehand. If the new version lowers the replicas of {names} with persistentVolumeClaimRetentionPolicy.whenScaled: Delete, or recreates one with whenDeleted: Delete, volume claims (PVC) are deleted and their data is lost.",
     {
       names: claims.statefulSets
         .map((s) => `${s.namespace}/${s.name}`)
@@ -59,6 +64,7 @@ export function ClaimDeletionConfirm({
   return (
     <ConfirmModal
       open
+      onTop
       title={t("Delete volume claims?")}
       message={claimDeletionMessage(claims, tool)}
       confirmLabel={confirmLabel}

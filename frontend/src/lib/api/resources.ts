@@ -41,10 +41,11 @@ export async function createResource(yaml: string): Promise<void> {
 export async function updateResource(
   yaml: string,
   resourceVersion: string,
+  confirmClaimDeletion?: boolean,
 ): Promise<void> {
   await apiFetch("/api/v1/resources", {
     method: "PUT",
     headers: json,
-    body: JSON.stringify({ yaml, resourceVersion }),
+    body: JSON.stringify({ yaml, resourceVersion, confirmClaimDeletion }),
   });
 }

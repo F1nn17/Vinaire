@@ -256,7 +256,12 @@ describe("a StatefulSet", () => {
       expect(scaleStatefulSet).not.toHaveBeenCalled();
       await apply();
       await click(button(`Scale to ${to}`));
-      expect(scaleStatefulSet).toHaveBeenCalledExactlyOnceWith("app", "web", to);
+      expect(scaleStatefulSet).toHaveBeenCalledExactlyOnceWith(
+        "app",
+        "web",
+        to,
+        true,
+      );
     },
   );
 
@@ -284,7 +289,11 @@ describe("a StatefulSet", () => {
       await click(button("Scale"));
       fill("Replicas", String(to));
       await click(button("Apply"));
-      expect(scaleStatefulSet).toHaveBeenCalledExactlyOnceWith("app", "web", to);
+      expect(scaleStatefulSet).toHaveBeenCalledExactlyOnceWith(
+        "app",
+        "web",
+        to,
+      );
     },
   );
 });

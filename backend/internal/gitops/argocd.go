@@ -160,8 +160,8 @@ type ClaimRisk struct {
 }
 
 // ApplicationClaimRisk looks, as the caller, at the StatefulSets Argo CD reports as out of sync. Vinaire cannot render
-// what Argo CD will apply, so it cannot tell whether replicas go down or whenScaled is switched to Delete: any such
-// StatefulSet with volume claim templates and pods counts. It relies on Argo CD's last comparison, and it has no say
+// what Argo CD will apply, so it cannot tell whether replicas go down, whenScaled is switched to Delete, or the object
+// is replaced: any such StatefulSet with volume claim templates that has pods, or whenDeleted: Delete, counts. It relies on Argo CD's last comparison, and it has no say
 // over Argo CD's automatic sync.
 func ApplicationClaimRisk(ctx context.Context, dyn dynamic.Interface, kube kubernetes.Interface, namespace, name string) (ClaimRisk, error) {
 	risk := ClaimRisk{StatefulSets: []scaledown.StatefulSet{}}
@@ -203,7 +203,7 @@ func ApplicationClaimRisk(ctx context.Context, dyn dynamic.Interface, kube kuber
 			risk.Unchecked = riskUnreadable
 			return risk, nil
 		}
-		if len(live.Spec.VolumeClaimTemplates) > 0 && scaledown.Count(live) > 0 {
+		if len(live.Spec.VolumeClaimTemplates) > 0 && (scaledown.Count(live) > 0 || scaledown.DeletedWithClaims(live)) {
 			risk.StatefulSets = append(risk.StatefulSets, scaledown.StatefulSet{Namespace: ns, Name: n, Replicas: scaledown.Count(live)})
 		}
 	}
