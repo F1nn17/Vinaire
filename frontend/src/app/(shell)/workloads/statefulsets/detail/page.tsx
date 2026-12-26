@@ -9,13 +9,18 @@ import { useStatefulSet } from "@/lib/hooks/useWorkloads";
 import { friendlyErrorMessage } from "@/lib/api/errors";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { WorkloadOverview } from "@/components/workloads/WorkloadOverview";
-import { PodScaler } from "@/components/workloads/PodScaler";
+import {
+  PodScaler,
+  scaleDownMessage,
+} from "@/components/workloads/PodScaler";
 import { DeleteWorkloadAction } from "@/components/workloads/DeleteWorkloadAction";
 import { UnderlineTabs } from "@/components/ui/Tabs";
 import { YamlPanel } from "@/components/editor/YamlPanel";
 import { EventRow } from "@/components/ui/EventRow";
 import { ActionBar, ActionButton } from "@/components/ui/ActionBar";
 import { ScaleModal } from "@/components/ui/ScaleModal";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { useCurrentCluster } from "@/lib/clusterStore";
 import { Toast, type ToastState } from "@/components/ui/Toast";
 import { ScaleIcon } from "@/components/icons";
 import { scaleStatefulSet } from "@/lib/api/statefulsetActions";
@@ -56,6 +61,14 @@ function StatefulSetDetailPage() {
   const [tab, setTab] = useState<Tab>("overview");
   const [scaleOpen, setScaleOpen] = useState(false);
   const [scaleBusy, setScaleBusy] = useState(false);
+  // a reduction that would delete volume claims and waits for a yes; only for the object it was asked for
+  const cluster = useCurrentCluster();
+  const object = `${cluster}/${namespace}/${name}`;
+  const [pending, setPending] = useState<{
+    object: string;
+    replicas: number;
+  } | null>(null);
+  const asked = pending?.object === object ? pending.replicas : null;
   const [toast, setToast] = useState<ToastState>(null);
 
   async function handleOpenScale() {
@@ -75,12 +88,35 @@ function StatefulSetDetailPage() {
     });
   }
 
+  async function handleApply(replicas: number) {
+    setScaleBusy(true);
+    try {
+      // read again: the count may have grown elsewhere, which turns an "increase" into a removal
+      const fresh = (await mutate()) ?? sts;
+      if (
+        fresh?.scaleDownClaims === "deleted" &&
+        replicas < fresh.desiredReplicas
+      ) {
+        setScaleOpen(false);
+        setPending({ object, replicas });
+        setScaleBusy(false);
+        return;
+      }
+    } catch (err) {
+      setToast({ type: "error", message: friendlyErrorMessage(err) });
+      setScaleBusy(false);
+      return;
+    }
+    await handleScale(replicas);
+  }
+
   async function handleScale(replicas: number) {
     setScaleBusy(true);
     try {
       await scaleStatefulSet(namespace, name, replicas);
       reportScaled(replicas);
       setScaleOpen(false);
+      setPending(null);
       await mutate();
     } catch (err) {
       setToast({ type: "error", message: friendlyErrorMessage(err) });
@@ -208,10 +244,20 @@ function StatefulSetDetailPage() {
           currentReplicas={sts.desiredReplicas}
           busy={scaleBusy}
           orderNote="Scaling down a StatefulSet terminates pods one at a time, in descending ordinal order — unlike a Deployment."
-          onApply={handleScale}
+          onApply={handleApply}
           onCancel={() => setScaleOpen(false)}
         />
       )}
+      <ConfirmModal
+        open={asked !== null}
+        title={t("Scale to {n}?", { n: asked ?? 0 })}
+        message={scaleDownMessage("StatefulSet", "deleted", name, asked ?? 0)}
+        confirmLabel={t("Scale to {n}", { n: asked ?? 0 })}
+        danger
+        busy={scaleBusy}
+        onConfirm={() => asked !== null && void handleScale(asked)}
+        onCancel={() => setPending(null)}
+      />
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );
