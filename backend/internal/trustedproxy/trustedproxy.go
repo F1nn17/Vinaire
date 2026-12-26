@@ -119,6 +119,8 @@ func (s Set) Contains(remoteAddr string) bool {
 }
 
 // IsHTTPS is true when the request came over TLS: Vinaire's own TLS connection, or a proxy of the list saying so.
+// On a WebSocket handshake some proxies (Traefik) name the scheme wss, or ws, instead of https and http (Roadmap
+// Phase 173).
 func (s Set) IsHTTPS(r *http.Request) bool {
 	if r.TLS != nil {
 		return true
@@ -126,7 +128,8 @@ func (s Set) IsHTTPS(r *http.Request) bool {
 	if !s.Contains(r.RemoteAddr) {
 		return false
 	}
-	return lastToken(r.Header.Values("X-Forwarded-Proto")) == "https"
+	proto := lastToken(r.Header.Values("X-Forwarded-Proto"))
+	return proto == "https" || proto == "wss"
 }
 
 // lastToken is the last comma-separated entry of the last header line, lower-cased: what the nearest proxy wrote.

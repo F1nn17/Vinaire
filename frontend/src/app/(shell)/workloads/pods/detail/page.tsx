@@ -76,7 +76,8 @@ function PodDetailPage() {
     }
   }
 
-  if (error) {
+  // A refused or failed re-read keeps what is on the page: a terminal or a log that was just closed says why.
+  if (error && !pod) {
     return (
       <div className="p-8 text-sm text-err">
         Failed to load pod: {friendlyErrorMessage(error)}
@@ -132,6 +133,16 @@ function PodDetailPage() {
           />
         </ActionBar>
       </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-[10px] border border-err bg-surface p-3 text-sm text-err"
+        >
+          Could not refresh this pod, so what is shown may be out of date.{" "}
+          {friendlyErrorMessage(error)}
+        </div>
+      )}
 
       <PodDiagnosis findings={pod.diagnosis ?? []} />
 
