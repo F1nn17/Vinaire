@@ -24,11 +24,11 @@ import (
 // Only non-test files are read: a test may reach further.
 var allowedImports = map[string][]string{
 	".": {"api", "api/nodes", "audit", "authn", "backup", "clusters", "config", "gitops", "helm", "k8s", "keyprovider", "leader", "metrics", "netguard",
-		"originrule", "provision", "redisstore", "safego", "securitychecks", "stream", "tracing", "trustedproxy"},
+		"originrule", "provision", "redisstore", "safego", "securitychecks", "stream", "tracing", "trustedproxy", "forwardhost"},
 	"cmd/vinaire-audit-verify": {"audit"},
 	"cmd/vinaire-loadtest":     {},
 
-	"api": {"api/backups", "api/catalog", "api/clusteradmin", "api/nodes", "api/respond", "api/signin", "apps", "audit", "authn", "backup", "clusters", "diagnose", "gitops", "helm", "k8s",
+	"api": {"api/backups", "api/catalog", "api/clusteradmin", "api/nodes", "api/respond", "api/signin", "apps", "audit", "authn", "backup", "clusters", "diagnose", "forwardhost", "gitops", "helm", "k8s",
 		"logging", "metricsstack", "originrule", "provision", "rows", "safego", "scaledown", "securitychecks", "trustedproxy"},
 	// an area of the REST layer (docs/adr/split-api-by-area.md): it never imports api, and learns of the caller only through
 	// the Host it is given. An area is allowed authn or clusters only where what it manages is Vinaire's own configuration
@@ -50,7 +50,7 @@ var allowedImports = map[string][]string{
 	"k8s":        {"backup", "kubeclient", "safego"},
 	"oidcbroker": {"authn"},
 
-	"apps": {}, "audit": {}, "backup": {}, "config": {}, "diagnose": {}, "instances": {}, "keycloak": {}, "keyprovider": {},
+	"apps": {}, "audit": {}, "backup": {}, "config": {}, "diagnose": {}, "forwardhost": {}, "instances": {}, "keycloak": {}, "keyprovider": {},
 	"kubeclient": {"netguard"}, "leader": {}, "logging": {}, "metrics": {}, "metricsstack": {}, "netguard": {}, "provision": {"safego"},
 	"originrule": {"trustedproxy"}, "redisstore": {}, "rows": {}, "safego": {}, "scaledown": {}, "securitychecks": {}, "tracing": {}, "trustedproxy": {},
 }

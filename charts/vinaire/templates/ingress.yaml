@@ -23,9 +23,14 @@ spec:
   {{- with .Values.ingress.className }}
   ingressClassName: {{ . | quote }}
   {{- end }}
-  {{- with .Values.ingress.tls }}
+  {{- /* portForward.domain: every forwarded app's host, *.<domain>, goes to the same Service (no port in an Ingress host) */}}
+  {{- $apps := "" }}
+  {{- if .Values.portForward.domain }}
+  {{- $apps = printf "*.%s" (first (splitList ":" .Values.portForward.domain)) }}
+  {{- end }}
+  {{- if or .Values.ingress.tls (and $apps .Values.portForward.tlsSecretName) }}
   tls:
-    {{- range . }}
+    {{- range .Values.ingress.tls }}
     - {{- with .hosts }}
       hosts:
         {{- range . }}
@@ -35,6 +40,11 @@ spec:
       {{- with .secretName }}
       secretName: {{ . | quote }}
       {{- end }}
+    {{- end }}
+    {{- if and $apps .Values.portForward.tlsSecretName }}
+    - hosts:
+        - {{ $apps | quote }}
+      secretName: {{ .Values.portForward.tlsSecretName | quote }}
     {{- end }}
   {{- end }}
   rules:
@@ -59,5 +69,17 @@ spec:
                 port:
                   number: {{ $svcPort }}
           {{- end }}
+    {{- end }}
+    {{- with $apps }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullName }}
+                port:
+                  number: {{ $svcPort }}
     {{- end }}
 {{- end }}

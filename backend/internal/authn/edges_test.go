@@ -376,7 +376,7 @@ func TestTheOIDCRoutesAreClosedWhenSignInIsOff(t *testing.T) {
 
 func TestTheLoginStateCookieIsRemoved(t *testing.T) {
 	w := httptest.NewRecorder()
-	clearOIDCPendingCookie(w, true)
+	clearOIDCPendingCookie(w, oidcPendingCookie, true)
 	c := w.Result().Cookies()
 	if len(c) != 1 || c[0].Name != oidcPendingCookie || c[0].MaxAge >= 0 || !c[0].Secure || !c[0].HttpOnly {
 		t.Errorf("cookie: %+v", c)

@@ -178,7 +178,8 @@ rcli() { k -n $RNS exec "$1" -- sh -c "redis-cli --tls --cacert /tls/ca.crt -a \
 primary() { rcli sentinel-0 "-p 26379 sentinel get-master-addr-by-name mymaster" | head -1; }
 slaves() { rcli sentinel-0 "-p 26379 sentinel replicas mymaster" | grep -c '^name$'; }
 check "Sentinel names redis-0 as the primary" "redis-0.$RNS.svc" "$(primary)"
-check "the replica is known to the Sentinel" 1 "$(wait_status 1 60 slaves)"
+# setup, not a property of Vinaire: on a busy runner the Sentinels have learned of the replica later than a minute
+check "the replica is known to the Sentinel" 1 "$(wait_status 1 180 slaves)"
 
 say "install Vinaire with values-ha.yaml"
 h upgrade --install $REL "$here/../charts/vinaire" -n $NS -f "$here/../charts/vinaire/examples/values-ha.yaml" \

@@ -66,6 +66,10 @@ type Manager struct {
 	CookieSecure   bool
 	CookieSameSite http.SameSite
 	FrontendURL    string
+	// HostOnlyCookies gives Vinaire's own cookies the __Host- prefix and reads them only when there is exactly one (set
+	// when forwarded apps have hosts of their own, Roadmap Phase 170: such an app may share the registrable domain and
+	// set a "Domain=" cookie of any name, which a browser does not let it do under __Host-). Set before the server starts.
+	HostOnlyCookies bool
 
 	// ValidateToken, when set, is asked about every pasted token before a session
 	// is created (token mode).
@@ -268,17 +272,21 @@ func (m *Manager) Authenticate(r *http.Request) (*Session, bool) {
 	if m.Mode == ModeDisabled {
 		return disabledSession, true
 	}
-	cookie, err := r.Cookie(sessionCookie)
+	cookie, err := m.cookie(r, sessionCookie)
 	if err != nil {
 		return nil, false
 	}
-	sess, ok := m.Sessions.Get(cookie.Value)
+	return m.sessionByID(r.Context(), cookie.Value)
+}
+
+func (m *Manager) sessionByID(ctx context.Context, id string) (*Session, bool) {
+	sess, ok := m.Sessions.Get(id)
 	if !ok {
 		return nil, false
 	}
 	// shortly before its Kubernetes credential runs out, a session of a person signed in through the
 	// identity provider is renewed (renew.go) — or ended, if the provider no longer vouches for them
-	return m.renewIfDue(r.Context(), sess)
+	return m.renewIfDue(ctx, sess)
 }
 
 // Middleware resolves the caller's session via Authenticate and stores it
@@ -483,7 +491,7 @@ func (m *Manager) handleTokenLogin(w http.ResponseWriter, r *http.Request) {
 	expiry = m.capExpiry(expiry)
 
 	// a new login never inherits an existing session
-	if old, err := r.Cookie(sessionCookie); err == nil {
+	if old, err := m.cookie(r, sessionCookie); err == nil {
 		m.Sessions.Delete(old.Value)
 	}
 	sess := &Session{ID: NewSessionID(), K8sToken: req.Token, ExpiresAt: expiry, Cluster: m.loginCluster(),
@@ -503,7 +511,7 @@ const StatusUnconfirmed = "unconfirmed"
 // HandleLogout handles POST /api/v1/auth/logout for every mode except
 // ModeDisabled (which has no session to log out of).
 func (m *Manager) HandleLogout(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie(sessionCookie); err == nil {
+	if cookie, err := m.cookie(r, sessionCookie); err == nil {
 		if sd, ok := m.Sessions.(StrictDeleter); ok {
 			// shared sessions: "signed out" is said only once no replica can honour the cookie any more; the browser keeps
 			// the cookie meanwhile so the person can press Sign out again
@@ -527,7 +535,7 @@ func (m *Manager) HandleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (m *Manager) setSessionCookie(w http.ResponseWriter, sessionID string, expiry time.Time) {
 	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly always; Secure and SameSite come from configuration (defaults: Secure, Strict)
-		Name:     sessionCookie,
+		Name:     m.cookieName(sessionCookie),
 		Value:    sessionID,
 		Path:     "/",
 		HttpOnly: true,
@@ -539,7 +547,7 @@ func (m *Manager) setSessionCookie(w http.ResponseWriter, sessionID string, expi
 
 func (m *Manager) clearSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- clearing the session cookie, same attributes as when it was set
-		Name:     sessionCookie,
+		Name:     m.cookieName(sessionCookie),
 		Value:    "",
 		Path:     "/",
 		MaxAge:   -1,

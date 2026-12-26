@@ -225,6 +225,20 @@ and open `http://localhost:8080`.
 
 **4. Log in** — see [Two different ServiceAccounts](#two-different-serviceaccounts-dont-mix-them-up).
 
+### Forwarded apps on their own addresses (optional)
+
+By default "Forward port" opens a pod's page under Vinaire's own address, sandboxed: the app gets no cookies and its WebSocket does
+not work. With a wildcard domain each forwarded target gets an address of its own where they do:
+
+1. DNS: a wildcard record `*.ports.example.net` pointing where Vinaire is.
+2. TLS: a certificate for `*.ports.example.net` in a Secret (from a public CA this needs the DNS-01 challenge).
+3. Values: `portForward.domain` and `portForward.tlsSecretName`, as in
+   [`examples/values-port-forward-hosts.yaml`](./charts/vinaire/examples/values-port-forward-hosts.yaml).
+
+It needs https and sign-in. Use a registrable domain that nothing else uses: a forwarded app is untrusted, and on a subdomain of
+Vinaire's own domain it receives the cookies other systems set for that domain. Turning it on renames Vinaire's session cookie to
+`__Host-vinaire_session`, so everyone signs in again. Details: [the design](./docs/adr/port-forward-hosts.md).
+
 ### Scenario 2 — regular Kubernetes (registry image + Ingress + token)
 
 Push the image to a registry the cluster can pull from, then point the chart at it and publish

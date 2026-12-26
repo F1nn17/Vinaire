@@ -257,6 +257,8 @@
   "Переменные окружения на Deployment Vinaire": "Environment variables on the Vinaire Deployment",
   "По умолчанию Vinaire работает в режиме": "By default Vinaire works in the mode",
   "Под → «Forward port» — откроется в новой вкладке через защищённый прокси Vinaire; на сервере никакой порт не открывается.": "A pod → “Forward port” — opens in a new tab through Vinaire's protected proxy; no port is opened on the server.",
+  "Обычно страница пода изолирована: без cookie, и собственный WebSocket приложения не работает. Если администратор задал отдельный домен (значение чарта": "Usually the pod's page is sandboxed: no cookies, and the app's own WebSocket does not work. If the administrator has set a separate domain (the chart value",
+  "), каждое приложение открывается на своём адресе этого домена: там работают вход в само приложение и WebSocket. Выход из Vinaire закрывает и его.": "), every app opens on its own address in that domain: the app's own sign-in and WebSocket work there. Signing out of Vinaire closes it too.",
   "Под → вкладка Terminal (нужно право": "A pod → the Terminal tab (requires the permission",
   "). Если право отберут, открытый терминал, логи и проброс порта закроются примерно через 10 секунд.": "). If the permission is taken away, an open terminal, logs and port forwarding close within about 10 seconds.",
   "Подключение кластера": "Connecting a cluster",

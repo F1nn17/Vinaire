@@ -88,6 +88,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	forwardDomain, err := forwardDomainFor(cfg)
+	if err != nil {
+		slog.Error("invalid configuration", "error", err)
+		os.Exit(1)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -257,6 +263,10 @@ func main() {
 		AlertmanagerURL: cfg.AlertmanagerURL,
 	})
 	workloadsHandler.Guard = stream.Guard // the port-forward proxy's connections end as the other streams do
+	workloadsHandler.ForwardHosts = forwardDomain
+	if forwardDomain.Enabled() {
+		slog.Info("forwarded apps are served on hosts of their own; Vinaire's cookies now carry the __Host- prefix", "domain", forwardDomain.String())
+	}
 	workloadsHandler.Audit = audit.NewLogger(cfg.AuditLogPath)
 	// AUDIT_CHAIN_KEY (optional, kept outside the audit volume) turns the audit hash chain into an HMAC (Roadmap Phase 123)
 	if k := os.Getenv("AUDIT_CHAIN_KEY"); k != "" {

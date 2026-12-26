@@ -36,9 +36,28 @@ so its guard rails live in `internal/api/portforward.go` and
   overwrite Vinaire's own cookie). Don't relax these to make a pod UI "just
   work" — apps that need cookies/localStorage or root-relative asset paths
   are a known, documented limitation.
+- The pod's `Clear-Site-Data` is removed from headers and trailers (it would clear Vinaire's cookies too), and
+  `Origin: null` with `Sec-Fetch-Site: same-site` is refused for writes and upgrades under `/proxy/`.
 - Each distinct (user, pod, port) reach is audited as `portforward` (deduped
   per minute — a page load is many requests). "User" is the stable identity
   (`Session.OwnerKey`), never the display name, which may be empty or shared.
+
+## Forwarded apps on hosts of their own (Phase 170) — [ADR](../adr/port-forward-hosts.md)
+
+`internal/forwardhost` (pure), `internal/api/portforward_hosts.go`, `internal/authn/forwards.go`, `hostcookies.go`,
+`forward_hosts.go`. Off unless `PORTFORWARD_DOMAIN`; needs `cookie.secure` and sign-in. Everything under "Port-forward proxy"
+above applies (both ways in go through `proxyToPod`), except that the page is not sandboxed because it is another origin.
+Keep:
+
+- A request whose `Host` is under the domain goes to `ServePortForwardHost` and nothing else, before every header, Origin rule,
+  CORS and route of Vinaire's. Only `r.Host` decides; never a forwarded header. Never `allow-same-origin` on `/proxy/`.
+- A host is entered only with the single-use, one-minute code, posted in a body (never a URL), bound to session, target and the
+  requesting `Origin`. Codes and grants are stored under a hash, sealed in a shared store; the session id never reaches the browser
+  on an app's host; neither value is logged or audited.
+- Vinaire's cookies carry `__Host-` and are read only when exactly one; a new cookie of Vinaire's starts with `vinaire` (the pod
+  can neither set nor receive such a name) and is read through `Manager.cookie`.
+- Another origin only navigates (`forwardhost.RequestAllowed`); service workers are refused; the pod's `Set-Cookie` loses
+  `Domain`; `Clear-Site-Data` is dropped.
 
 ## Node provisioning over SSH (Phase 30) — the most sensitive path
 

@@ -54,6 +54,9 @@ import (
 // The pod also doesn't get to say that another origin may read its answers with the user's cookie: its
 // Access-Control-Allow-Credentials is dropped, or a page on a sibling subdomain could (Roadmap Phase 167).
 //
+// Nor does the pod clear the browser's data: its Clear-Site-Data is dropped, or it could sign the person out of
+// Vinaire (Roadmap Phase 170).
+//
 // A pod's interim (1xx) answers are read and dropped (Roadmap Phase 168): none of the above would apply to them. An
 // upload that sends Expect: 100-continue is answered by Vinaire's own server.
 
@@ -62,6 +65,8 @@ const (
 	proxyResponseTimeout = 60 * time.Second
 	// allowCredentials is the header a proxied answer never takes from the pod.
 	allowCredentials = "Access-Control-Allow-Credentials"
+	// clearSiteData clears cookies of the whole registrable domain: never taken from the pod either.
+	clearSiteData = "Clear-Site-Data"
 	// auditWindow dedupes the audit trail: a page load is many requests, but
 	// one "this user reached this pod port" entry per window is what matters.
 	auditWindow = time.Minute
@@ -147,12 +152,38 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	entry, found := h.Clusters.Get(clusterName)
-	if !found || entry == nil || entry.Clientset == nil {
+	sess, authed := authn.FromContext(r.Context())
+	h.proxyToPod(w, r, proxyTarget{cluster: clusterName, entry: entry, found: found, sess: sess, authed: authed,
+		namespace: namespace, pod: pod, scheme: scheme, port: port,
+		prefix: fmt.Sprintf("/proxy/%s/%s/%s/%s", url.PathEscape(clusterName), namespace, pod, chi.URLParam(r, "target")),
+		path:   "/" + chi.URLParam(r, "*")})
+}
+
+// proxyTarget is one request to a pod's port, from either way in: /proxy/ on Vinaire's host, or an app's own host
+// (portforward_hosts.go).
+type proxyTarget struct {
+	cluster       string // the name the guard resolves
+	entry         *clusters.Entry
+	found, authed bool
+	sess          *authn.Session
+
+	namespace, pod, scheme string
+	port                   int
+	path, rawPath          string // what the pod is asked for
+	prefix                 string // the path proxy's own prefix; "" on an app's host
+	publicHost             string // the app's own host, as the browser names it; "" for the path proxy
+}
+
+// proxyToPod is everything both ways in share: the caller's own credential, the guard, the limits, the audit, no 1xx
+// and no connection left open into the pod.
+func (h *Handler) proxyToPod(w http.ResponseWriter, r *http.Request, t proxyTarget) {
+	clusterName, namespace, pod, scheme, port := t.cluster, t.namespace, t.pod, t.scheme, t.port
+	entry, sess := t.entry, t.sess
+	if !t.found || entry == nil || entry.Clientset == nil {
 		http.Error(w, "unknown cluster", http.StatusBadRequest)
 		return
 	}
-	sess, authed := authn.FromContext(r.Context())
-	if !authed {
+	if !t.authed {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -183,8 +214,7 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	prefix := fmt.Sprintf("/proxy/%s/%s/%s/%s", url.PathEscape(clusterName), namespace, pod, chi.URLParam(r, "target"))
-	rest := "/" + chi.URLParam(r, "*")
+	hosted := t.publicHost != ""
 	hostHeader := "localhost:" + strconv.Itoa(port)
 
 	// What follows lasts as long as the session and the cluster it was opened on, not only as long as the two ends like.
@@ -258,23 +288,35 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = scheme
 			pr.Out.URL.Host = hostHeader
-			pr.Out.URL.Path = rest
-			pr.Out.URL.RawPath = ""
+			pr.Out.URL.Path = t.path
+			pr.Out.URL.RawPath = t.rawPath
 			pr.Out.Host = hostHeader
+			if hosted {
+				hostedRequest(pr, t.publicHost)
+				return
+			}
 			pr.Out.Header.Del("Cookie")
 			pr.Out.Header.Del("Authorization")
-			pr.Out.Header.Set("X-Forwarded-Prefix", prefix)
+			pr.Out.Header.Set("X-Forwarded-Prefix", t.prefix)
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			fromPod = true
-			resp.Header.Del("Set-Cookie")
 			resp.Header.Del(allowCredentials)
+			resp.Header.Del(clearSiteData)
+			if hosted {
+				hostedResponse(resp)
+				if loc := resp.Header.Get("Location"); loc != "" {
+					resp.Header.Set("Location", rewriteProxyLocation(loc, "", hostHeader))
+				}
+				return nil
+			}
+			resp.Header.Del("Set-Cookie")
 			// Added, not replaced: a CSP the app sets itself stays enforced too.
 			resp.Header.Add("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads")
 			resp.Header.Set("X-Content-Type-Options", "nosniff")
 			resp.Header.Set("Referrer-Policy", "no-referrer")
 			if loc := resp.Header.Get("Location"); loc != "" {
-				resp.Header.Set("Location", rewriteProxyLocation(loc, prefix, hostHeader))
+				resp.Header.Set("Location", rewriteProxyLocation(loc, t.prefix, hostHeader))
 			}
 			return nil
 		},
@@ -301,7 +343,7 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	proxy.ServeHTTP(out, r)
-	out.dropPodCredentials() // the trailers are sent after this returns
+	out.dropPodHeaders() // the trailers are sent after this returns
 }
 
 type roundTripper func(*http.Request) (*http.Response, error)
@@ -350,9 +392,11 @@ type cuttable struct {
 	over, done bool     // cut; the handler has returned
 }
 
-// dropPodCredentials leaves Allow-Credentials as Vinaire set it, among the headers and the trailers.
-func (c *cuttable) dropPodCredentials() {
+// dropPodHeaders leaves Allow-Credentials as Vinaire set it and no Clear-Site-Data, among the headers and the trailers.
+func (c *cuttable) dropPodHeaders() {
 	h := c.Header()
+	delete(h, http.TrailerPrefix+clearSiteData)
+	delete(h, clearSiteData)
 	delete(h, http.TrailerPrefix+allowCredentials) // not Del: ':' is no header character
 	if c.ownCredentials == nil {
 		h.Del(allowCredentials)

@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import useSWR from "swr";
+import { getPortForwardHosts, openPortForward } from "@/lib/api/portForward";
+import { postCode } from "@/lib/handoff";
 import { useClusters } from "@/lib/hooks/useClusters";
 import { useCurrentCluster } from "@/lib/clusterStore";
 import { buildProxyUrl } from "@/lib/proxyUrl";
@@ -46,8 +49,45 @@ export function ForwardPortModal({
   const valid =
     /^\d+$/.test(portValue) && portNumber >= 1 && portNumber <= 65535;
 
+  // forwarded apps may have hosts of their own (PORTFORWARD_DOMAIN); if that
+  // can't be asked, the port opens under Vinaire's own address as before
+  const { data: hosts, error: hostsError } = useSWR(
+    "port-forward-hosts",
+    getPortForwardHosts,
+  );
+  const separate = hosts?.separateHosts === true;
+  const known = hosts !== undefined || hostsError !== undefined;
+  const [error, setError] = useState("");
+  const [opening, setOpening] = useState(false);
+
+  async function openOnOwnHost() {
+    // opened in the click itself, or the browser blocks it
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) {
+      setError("The browser blocked the new tab. Allow pop-ups for Vinaire.");
+      return;
+    }
+    tab.opener = null; // the app must not reach back into Vinaire's tab
+    setOpening(true);
+    setError("");
+    try {
+      const target = { namespace, pod, port: portNumber, https };
+      const { url, code } = await openPortForward(target);
+      postCode(tab, url, code);
+      onClose();
+    } catch (e) {
+      tab.close();
+      setError(e instanceof Error ? e.message : String(e));
+      setOpening(false);
+    }
+  }
+
   function open() {
-    if (!valid || !cluster) return;
+    if (!valid || !cluster || !known) return;
+    if (separate) {
+      void openOnOwnHost();
+      return;
+    }
     window.open(
       buildProxyUrl({ cluster, namespace, pod, port: portNumber, https }),
       "_blank",
@@ -120,12 +160,26 @@ export function ForwardPortModal({
           The pod serves HTTPS on this port
         </label>
 
-        <div className="mt-3 text-[11px] leading-relaxed text-text-faint">
-          Opens in a new tab through Vinaire&apos;s authenticated proxy (HTTP
-          only, not raw TCP). The page runs sandboxed: no cookies or local
-          storage, and apps that link to root-relative paths may not load fully.
-          Closing the tab closes the connection.
-        </div>
+        {separate ? (
+          <div className="mt-3 text-[11px] leading-relaxed text-text-faint">
+            Opens in a new tab on an address of its own, through Vinaire&apos;s
+            authenticated proxy (HTTP and WebSocket, not raw TCP). The app keeps
+            its own cookies there. It ends when you sign out of Vinaire.
+          </div>
+        ) : (
+          <div className="mt-3 text-[11px] leading-relaxed text-text-faint">
+            Opens in a new tab through Vinaire&apos;s authenticated proxy (HTTP
+            only, not raw TCP). The page runs sandboxed: no cookies or local
+            storage, and apps that link to root-relative paths may not load
+            fully. Closing the tab closes the connection.
+          </div>
+        )}
+
+        {error && (
+          <div role="alert" className="mt-3 text-xs text-error">
+            {error}
+          </div>
+        )}
 
         <div className="mt-5 flex justify-end gap-2.5">
           <button
@@ -138,7 +192,7 @@ export function ForwardPortModal({
           <button
             type="button"
             onClick={open}
-            disabled={!valid || !cluster}
+            disabled={!valid || !cluster || !known || opening}
             className="rounded-lg bg-accent px-3.5 py-2 text-[12.5px] font-semibold text-white disabled:opacity-60"
           >
             Open in new tab

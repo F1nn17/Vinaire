@@ -118,6 +118,9 @@ records what was verified and how.
   -confidence medium` and `npm audit` (the `Security` workflow does).
 - **Documentation is part of the phase** — see "Documentation in every phase" below: update what the phase changes, and check it.
 
+**Forwarded apps' own hosts (Roadmap Phase 170):** a name under `PORTFORWARD_DOMAIN` reaches only the proxy; Vinaire's
+cookies are `__Host-` then; the rules are in [docs/agents/sensitive-paths.md](docs/agents/sensitive-paths.md) (binding).
+
 ## Enterprise hardening rules (Roadmap Phase 115)
 
 Kept from the independent audit of 2026-11-30; each has a test that fails if it is lost.

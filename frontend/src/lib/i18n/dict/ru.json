@@ -1045,6 +1045,8 @@
  "Open": "Открыть",
  "Open Keycloak at the address you chose (inside the cluster: the Service {release} in {namespace}).": "Откройте Keycloak по выбранному адресу (внутри кластера: Service {release} в {namespace}).",
  "Open in new tab": "Открыть в новой вкладке",
+ "Opens in a new tab on an address of its own, through Vinaire's authenticated proxy (HTTP and WebSocket, not raw TCP). The app keeps its own cookies there. It ends when you sign out of Vinaire.": "Открывается в новой вкладке на отдельном адресе через защищённый прокси Vinaire (HTTP и WebSocket, не произвольный TCP). Там приложение хранит свои cookie. Всё заканчивается, когда вы выходите из Vinaire.",
+ "The browser blocked the new tab. Allow pop-ups for Vinaire.": "Браузер заблокировал новую вкладку. Разрешите всплывающие окна для Vinaire.",
  "Open namespace {ns}": "Открыть пространство имён {ns}",
  "Open the StatefulSet": "Открыть StatefulSet",
  "Open the metrics stack →": "Открыть Metrics stack →",

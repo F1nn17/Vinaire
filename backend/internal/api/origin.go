@@ -91,10 +91,12 @@ func WithoutNullProxyOrigin() OriginOption {
 	return func(o *originOptions) { o.refuseNullProxy = true }
 }
 
-// proxyOriginOK is requestOriginOK for /proxy/, where the opaque origin "null" of the sandboxed page is expected.
+// proxyOriginOK is requestOriginOK for /proxy/, where the opaque origin "null" of the sandboxed page is expected. Not
+// from a page the browser calls "same-site": a sandboxed page's own request is cross-site, while a page on a sibling
+// host can make its Origin "null" and still carry the session cookie (Roadmap Phase 170).
 func proxyOriginOK(r *http.Request, rule originrule.Rule, allowed map[string]bool, refuseNull bool) bool {
 	if r.Header.Get("Origin") == "null" {
-		return !refuseNull
+		return !refuseNull && r.Header.Get("Sec-Fetch-Site") != "same-site"
 	}
 	return requestOriginOK(r, rule, allowed)
 }

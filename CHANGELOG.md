@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Forwarded apps on their own addresses (Roadmap Phase 170)
+- **A forwarded app can have an address of its own**, where its cookies, sign-in and WebSocket work. Off by default: set
+  `portForward.domain` to a wildcard domain (with its DNS record and certificate; https and sign-in required). Each forwarded
+  target gets `<opaque name>.<domain>`; only the person who opened it gets in, and only while their Vinaire session lasts.
+  Use a registrable domain that nothing else uses ([ADR](./docs/adr/port-forward-hosts.md)).
+- **Upgrading with it on:** Vinaire's session cookie becomes `__Host-vinaire_session`, so everyone signs in once more, and
+  scripts that send `vinaire_session` must send the new name.
+
 ### Fixed
 - **With two or more replicas a new sign-in is no longer thrown back to the sign-in page** (Roadmap Phase 173). A replica
   that had not seen the login yet read the shared store for the first request and refused the others that arrived while it
@@ -22,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already open stays, with the refusal above it, so a terminal or a log that was closed keeps its reason on screen.
 
 ### Security
+- **A forwarded pod can no longer sign you out of Vinaire** (Roadmap Phase 170). Its `Clear-Site-Data` header is removed
+  from everything the proxy returns, under `/proxy/` and on an app's own address. An app that used it to clear its own
+  data at sign-out no longer can through Vinaire.
+- **A sandboxed frame on a sibling subdomain can no longer write through `/proxy/`** (Roadmap Phase 170): `Origin: null`
+  with `Sec-Fetch-Site: same-site` is refused (`403`), also without `portForward.domain`. The forwarded page's own
+  requests are `cross-site` and pass as before.
 - **Upgrade note (breaking for API callers): the server now asks before volume claims are deleted** (Roadmap Phase
   172). It covers every route of Vinaire's that can do it: deleting a StatefulSet, Helm uninstall, upgrade and rollback,
   scaling a StatefulSet, a YAML update of one, and GitOps "Sync now". That is a change that deletes a StatefulSet with

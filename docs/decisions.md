@@ -346,6 +346,11 @@ time. Kept in case a change reintroduces server-side Node code on that machine.
   0.37 libraries back. The owner keeps the administrator's right to bypass the `protect-main` rules.
 - A weekly check for a Helm release that supports a newer client-go is deferred until the update is possible.
 
+## Forwarded apps get hosts of their own (owner's decision of 2026-12-26, Roadmap Phase 170)
+
+- **A separate address rather than relaxing the sandbox**, one name per forwarded target, off unless the operator sets a wildcard
+  domain. Why: `allow-same-origin` would let a pod act as the person. [ADR](./adr/port-forward-hosts.md).
+
 ## A right taken away closes what is already open (owner's decision of 2026-12-26, Roadmap Phase 171)
 
 - A terminal, node terminal, log follow or forwarded connection asks the cluster again every 10 seconds, as the caller.

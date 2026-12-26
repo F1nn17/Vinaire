@@ -110,6 +110,9 @@ type StrictDeleter interface {
 type MemoryStore struct {
 	mu       sync.Mutex
 	sessions map[string]*Session
+	// codes and grants of the port-forward hosts, and the key of their labels (forwards.go)
+	forwards   map[string]Forward
+	forwardKey []byte
 }
 
 func NewMemoryStore() *MemoryStore {
@@ -146,6 +149,7 @@ func (s *MemoryStore) purgeLocked(now time.Time) {
 			delete(s.sessions, id)
 		}
 	}
+	s.purgeForwardsLocked(now)
 }
 
 // StartJanitor removes expired sessions every minute until ctx ends. Get already

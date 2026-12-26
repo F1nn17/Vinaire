@@ -1,0 +1,29 @@
+# Forwarded apps on hosts of their own (portForward in values.yaml, docs/adr/port-forward-hosts.md).
+#
+# Before installing:
+#   1. DNS: a wildcard record *.ports.example.net pointing where vinaire.example.com points.
+#   2. TLS: a certificate for *.ports.example.net in the Secret below (a wildcard from a public CA needs the DNS-01
+#      challenge), and Vinaire's own certificate in vinaire-tls.
+# Use a registrable domain of its own for the apps, as here: they are untrusted pages.
+#
+#   helm upgrade --install vinaire ./charts/vinaire -n vinaire --create-namespace \
+#     -f charts/vinaire/examples/values-port-forward-hosts.yaml
+
+ingress:
+  enabled: true
+  hosts:
+    - host: vinaire.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: vinaire-tls
+      hosts: [vinaire.example.com]
+
+portForward:
+  domain: ports.example.net
+  tlsSecretName: vinaire-ports-tls
+
+# A proxy that ends TLS must be named, by the address it connects from (see trustedProxies in values.yaml).
+# trustedProxies:
+#   - 10.42.0.15/32

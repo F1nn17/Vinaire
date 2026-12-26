@@ -141,13 +141,16 @@ type SharedStore struct {
 	mu       sync.Mutex
 	snap     map[string]*Session  // by key
 	blocks   map[string]time.Time // login blocks other replicas wrote (sharedblocks.go), by key
-	snapAt   time.Time
-	lastOK   time.Time // the last time the Secret was read successfully
-	failing  bool      // the last read failed: further reads happen in the background, never in a request
-	reading  bool      // such a background read is under way
-	forcedAt time.Time
-	forced   *forcedRead // the read for unknown cookies that is waiting its turn or under way
-	forcedN  uint64      // how many of those reads have started
+	forwards map[string]Forward   // codes and grants of the port-forward hosts (forwards.go), by key
+	// forwardKey names the apps' hosts
+	forwardKey []byte
+	snapAt     time.Time
+	lastOK     time.Time // the last time the Secret was read successfully
+	failing    bool      // the last read failed: further reads happen in the background, never in a request
+	reading    bool      // such a background read is under way
+	forcedAt   time.Time
+	forced     *forcedRead // the read for unknown cookies that is waiting its turn or under way
+	forcedN    uint64      // how many of those reads have started
 	// Reads may finish out of order: one that started before the last applied read, or before a session ended here,
 	// must not put that session back.
 	loadN   uint64               // reads started
@@ -277,7 +280,14 @@ func (s *SharedStore) load() {
 	now := time.Now()
 	next := make(map[string]*Session, len(raw))
 	nextBlocks := map[string]time.Time{}
+	nextForwards := map[string]Forward{}
 	for k, v := range raw {
+		if strings.HasPrefix(k, forwardPrefix) {
+			if f, ok := s.decodeForward(v, now); ok {
+				nextForwards[k] = f
+			}
+			continue
+		}
 		if strings.HasPrefix(k, blockPrefix) {
 			if until, ok := s.decodeBlock(v, now); ok {
 				nextBlocks[k] = until
@@ -306,6 +316,7 @@ func (s *SharedStore) load() {
 	}
 	s.snap = next
 	s.blocks = nextBlocks
+	s.forwards = nextForwards
 	s.lastOK = now
 	s.failing = false
 }
@@ -718,6 +729,12 @@ func (s *SharedStore) sweep(ctx context.Context) {
 		if strings.HasPrefix(k, blockPrefix) {
 			if _, ok := s.decodeBlock(v, now); !ok {
 				_ = s.kv.Remove(c, k) // an expired block
+			}
+			continue
+		}
+		if strings.HasPrefix(k, forwardPrefix) {
+			if _, ok := s.decodeForward(v, now); !ok {
+				_ = s.kv.Remove(c, k) // an expired code or grant
 			}
 			continue
 		}

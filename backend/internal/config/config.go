@@ -181,6 +181,10 @@ type Config struct {
 	// X-Forwarded-Proto: https is believed (Roadmap Phase 96). Empty: nobody — only Vinaire's own TLS counts.
 	TrustedProxies string
 
+	// PortForwardDomain (PORTFORWARD_DOMAIN, e.g. "ports.example.com"): the wildcard domain forwarded apps are served
+	// on, one host per target (Roadmap Phase 170). Empty: off, and ports are opened under /proxy/ only.
+	PortForwardDomain string
+
 	// MetricsAddr (METRICS_ADDR, e.g. ":9090"): where the optional Prometheus endpoint listens, on its OWN listener
 	// (never the main port; Roadmap Phase 117). Empty: off.
 	MetricsAddr string
@@ -313,6 +317,7 @@ func Load() Config {
 		SessionStaleLimitErr:     staleLimitErr,
 		TrustForwardedFor:        os.Getenv("TRUST_FORWARDED_FOR") == "true",
 		TrustedProxies:           os.Getenv("TRUSTED_PROXIES"),
+		PortForwardDomain:        strings.TrimSpace(os.Getenv("PORTFORWARD_DOMAIN")),
 		MetricsAddr:              strings.TrimSpace(os.Getenv("METRICS_ADDR")),
 		DiscoveryKubeconfigPaths: splitCSV(os.Getenv(envDiscoveryPaths)),
 	}
