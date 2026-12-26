@@ -68,7 +68,7 @@ func (s *SharedStore) ShareBlock(limiterKey string, until time.Time) {
 		now := time.Now()
 		live, size := 0, 0
 		for k, v := range cur {
-			if k == key {
+			if k == key || strings.HasPrefix(k, forwardPrefix) {
 				continue
 			}
 			size += len(k) + len(v)

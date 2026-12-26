@@ -221,6 +221,26 @@ func (b *SessionBackend) Remove(ctx context.Context, key string) error {
 	return err
 }
 
+// RemoveAll is Remove of several keys with one patch (authn.BulkKV).
+func (b *SessionBackend) RemoveAll(ctx context.Context, keys ...string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	data := make(map[string]any, len(keys))
+	for _, k := range keys {
+		data[k] = nil
+	}
+	body, err := json.Marshal(map[string]any{"data": data})
+	if err != nil {
+		return err
+	}
+	_, err = b.s.clientset.CoreV1().Secrets(b.s.namespace).Patch(ctx, sessionsSecretName, types.MergePatchType, body, metav1.PatchOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
 // A lease is a plain key "holder|unix-expiry" (nothing secret in it), taken with a merge patch that carries the Secret's
 // resourceVersion: the API server refuses it if anything in the Secret changed since it was read, so two replicas can
 // never both take the same free lease. A refused patch is re-read and tried again.

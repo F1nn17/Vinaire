@@ -212,6 +212,23 @@ redis.call('INCR', KEYS[4])
 return 0
 `)
 
+// removeAll: ARGV = fields. removeScript over several, in one call.
+var removeAllScript = redis.NewScript(`
+if redis.call('EXISTS', KEYS[4]) == 0 then return 9 end
+local changed = false
+for _, f in ipairs(ARGV) do
+  local old = redis.call('HGET', KEYS[1], f)
+  if old then
+    redis.call('HDEL', KEYS[1], f)
+    redis.call('INCRBY', KEYS[2], -(#f + #old))
+    if string.sub(f, 1, 2) == 's-' then redis.call('INCRBY', KEYS[3], -1) end
+    changed = true
+  end
+end
+if changed then redis.call('INCR', KEYS[4]) end
+return 0
+`)
+
 // claim: ARGV = field, holder, now (unix seconds), until (unix seconds). Same rule as parseLease: "holder|until".
 var claimScript = redis.NewScript(`
 if redis.call('EXISTS', KEYS[4]) == 0 then return 9 end
@@ -527,6 +544,21 @@ func (b *Backend) Put(ctx context.Context, key string, sealed []byte) error {
 func (b *Backend) Remove(ctx context.Context, key string) error {
 	if _, err := b.run(ctx, removeScript, key); err != nil {
 		return fmt.Errorf("remove session: %w", err)
+	}
+	return nil
+}
+
+// RemoveAll is Remove of several fields in one call (authn.BulkKV).
+func (b *Backend) RemoveAll(ctx context.Context, keys ...string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	args := make([]any, len(keys))
+	for i, k := range keys {
+		args[i] = k
+	}
+	if _, err := b.run(ctx, removeAllScript, args...); err != nil {
+		return fmt.Errorf("remove: %w", err)
 	}
 	return nil
 }

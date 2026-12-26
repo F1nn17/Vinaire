@@ -46,3 +46,29 @@ func TestSessionBackendRefusesWithoutAKey(t *testing.T) {
 		t.Error("sessions would be stored unsealed")
 	}
 }
+
+// Roadmap Phase 174: several keys go with one patch, the others stay, and a Secret that isn't there is not an error.
+func TestSessionBackendRemovesSeveralKeysAtOnce(t *testing.T) {
+	ctx := context.Background()
+	cs := fake.NewSimpleClientset()
+	b := &SessionBackend{s: &SecretStore{clientset: cs, namespace: "x"}}
+	if err := b.RemoveAll(ctx, "f-g-a"); err != nil {
+		t.Fatalf("no Secret yet: %v", err)
+	}
+	for _, k := range []string{"s-a", "f-g-a", "f-c-a"} {
+		if err := b.Put(ctx, k, []byte("v")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cs.ClearActions()
+	if err := b.RemoveAll(ctx, "f-g-a", "f-c-a"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(cs.Actions()); n != 1 {
+		t.Errorf("%d requests", n)
+	}
+	got, err := b.Snapshot(ctx)
+	if err != nil || len(got) != 1 || string(got["s-a"]) != "v" {
+		t.Errorf("left: %v %v", got, err)
+	}
+}

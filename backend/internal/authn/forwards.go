@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -22,10 +23,14 @@ import (
 //
 // Codes and grants are kept under the SHA-256 of the value the browser holds, never the value. In a shared store they
 // are sealed like a session: they name the session, which the browser on the app's host never learns.
+//
+// They end with their session (Roadmap Phase 174): whatever ends it removes them too, after it, and what that misses is
+// dropped before a new one is refused and by the janitor.
 
 // Forward is a code or a grant.
 type Forward struct {
-	Session   string    `json:"s"` // the session id: it stays on the server
+	Session   string    `json:"s"`           // the session id: it stays on the server
+	Owner     string    `json:"w,omitempty"` // Session.OwnerKey: whose it is, for the limit per person
 	Label     string    `json:"l"`
 	Cluster   string    `json:"c"`
 	Namespace string    `json:"n"`
@@ -49,6 +54,8 @@ type ForwardStore interface {
 	// PutGrant keeps a grant, ending the same session's earlier grant for the same label.
 	PutGrant(token string, f Forward) error
 	Grant(token string) (Forward, bool)
+	// Grants is how many grants the store holds; it says nothing about whose.
+	Grants() int
 }
 
 // ErrTooManyForwards: the store holds as many codes and grants as it takes.
@@ -59,9 +66,28 @@ const (
 	forwardKeyKey = "k-forward"
 	// forwardsPerSession codes, and as many grants, per session: the oldest goes to make room.
 	forwardsPerSession = 16
+	// forwardsPerPerson codes, and as many grants, for one person over all their sessions: the oldest goes.
+	forwardsPerPerson = 32
 	// maxMemoryForwards bounds the in-memory store.
 	maxMemoryForwards = 4 * maxSessions
+
+	// secretForwardBytes is the share of the sessions' Secret that codes and grants may take, on top of the sessions'
+	// own budget (maxSharedBytes), so that they never take room from a sign-in; together they stay under 1 MiB.
+	secretForwardBytes = 96 << 10
+	// sizedForwardBytes is that share per session of a store with limits of its own (Redis).
+	sizedForwardBytes = 2 << 10
+	// forwardSlack is how far past its share the store may get while displaced entries are still to be removed.
+	forwardSlack = 4 << 10
 )
+
+// forwardCleanupTimeout bounds removing an ended session's codes and grants: the session is already gone, and what is
+// left is refused anyway. A variable so that a test can shorten it.
+var forwardCleanupTimeout = 2 * time.Second
+
+// BulkKV is implemented by a KV that removes several keys in one request.
+type BulkKV interface {
+	RemoveAll(ctx context.Context, keys ...string) error
+}
 
 func forwardID(kind, value string) string {
 	sum := sha256.Sum256([]byte(value))
@@ -79,24 +105,39 @@ func newForwardKey() ([]byte, error) {
 	return b, nil
 }
 
-// displaced names the entries of the same kind that make way for f: the same session's grant for the same label, and
-// that session's oldest beyond the cap.
+// displaced names the entries of the same kind that make way for f: the same session's grant for the same label, that
+// session's oldest beyond its cap, and then the same person's oldest beyond theirs.
 func displaced(all map[string]Forward, id string, f Forward) []string {
 	kind := id[:len(forwardPrefix)+2]
-	var out, mine []string
+	var out, mine, theirs []string
 	for k, v := range all {
-		if k == id || !strings.HasPrefix(k, kind) || v.Session != f.Session {
+		if k == id || !strings.HasPrefix(k, kind) {
 			continue
 		}
-		if kind == forwardPrefix+"g-" && v.Label == f.Label {
+		switch {
+		case v.Session == f.Session && kind == forwardPrefix+"g-" && v.Label == f.Label:
 			out = append(out, k)
-			continue
+		case v.Session == f.Session:
+			mine = append(mine, k)
+		case f.Owner != "" && v.Owner == f.Owner:
+			theirs = append(theirs, k)
 		}
-		mine = append(mine, k)
+	}
+	oldestFirst := func(keys []string) {
+		sort.Slice(keys, func(i, j int) bool { return all[keys[i]].Issued.Before(all[keys[j]].Issued) })
 	}
 	if extra := len(mine) + 1 - forwardsPerSession; extra > 0 {
-		sort.Slice(mine, func(i, j int) bool { return all[mine[i]].Issued.Before(all[mine[j]].Issued) })
+		oldestFirst(mine)
 		out = append(out, mine[:extra]...)
+		mine = mine[extra:]
+	}
+	if f.Owner == "" {
+		return out
+	}
+	theirs = append(theirs, mine...)
+	if extra := len(theirs) + 1 - forwardsPerPerson; extra > 0 {
+		oldestFirst(theirs)
+		out = append(out, theirs[:extra]...)
 	}
 	return out
 }
@@ -127,7 +168,10 @@ func (s *MemoryStore) putForward(id string, f Forward) error {
 		delete(s.forwards, k)
 	}
 	if len(s.forwards) >= maxMemoryForwards {
-		return ErrTooManyForwards
+		s.dropDeadForwardsLocked(time.Now())
+		if len(s.forwards) >= maxMemoryForwards {
+			return ErrTooManyForwards
+		}
 	}
 	s.forwards[id] = f
 	return nil
@@ -139,6 +183,41 @@ func (s *MemoryStore) purgeForwardsLocked(now time.Time) {
 			delete(s.forwards, k)
 		}
 	}
+}
+
+// dropDeadForwardsLocked removes the entries of sessions that are not there any more (or have expired).
+func (s *MemoryStore) dropDeadForwardsLocked(now time.Time) {
+	for k, f := range s.forwards {
+		if sess, ok := s.sessions[f.Session]; !ok || now.After(sess.ExpiresAt) {
+			delete(s.forwards, k)
+		}
+	}
+}
+
+// dropForwardsOfLocked removes the codes and grants of sessions that have just ended.
+func (s *MemoryStore) dropForwardsOfLocked(ended ...string) {
+	for k, f := range s.forwards {
+		if slices.Contains(ended, f.Session) {
+			delete(s.forwards, k)
+		}
+	}
+}
+
+// Grants counts the grants that have not expired.
+func (s *MemoryStore) Grants() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return countGrants(s.forwards)
+}
+
+func countGrants(all map[string]Forward) int {
+	n, now := 0, time.Now()
+	for k, f := range all {
+		if strings.HasPrefix(k, forwardPrefix+"g-") && f.Expires.After(now) {
+			n++
+		}
+	}
+	return n
 }
 
 func (s *MemoryStore) getForward(id string) (Forward, bool) {
@@ -226,6 +305,42 @@ func (s *SharedStore) ForwardKey() ([]byte, error) {
 	return key, nil
 }
 
+// errDeadForwards stops a write that would be refused while the store still holds entries nobody can use.
+var errDeadForwards = errors.New("entries of ended sessions are in the way")
+
+// forwardBytes is the share of the store that codes and grants may take; the sessions' budget does not count them.
+func (s *SharedStore) forwardBytes() int {
+	if _, sized := s.kv.(SizedKV); sized {
+		return s.maxSessions * sizedForwardBytes
+	}
+	return secretForwardBytes
+}
+
+// deadForwards names the entries in cur that have expired, can't be opened or belong to a session cur does not hold.
+func (s *SharedStore) deadForwards(cur map[string][]byte, now time.Time) []string {
+	live := map[string]bool{}
+	var out []string
+	for k, v := range cur {
+		if !strings.HasPrefix(k, forwardPrefix) {
+			continue
+		}
+		f, ok := s.decodeForward(v, now)
+		if ok {
+			key := storeKey(f.Session)
+			alive, known := live[key]
+			if !known {
+				_, alive = s.decode(cur[key], now)
+				live[key] = alive
+			}
+			ok = alive
+		}
+		if !ok {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 func (s *SharedStore) putForward(id string, f Forward) error {
 	sealed, err := s.sealForward(f)
 	if err != nil {
@@ -233,28 +348,49 @@ func (s *SharedStore) putForward(id string, f Forward) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), storeCallTimeout)
 	defer cancel()
-	var out []string
-	err = s.kv.PutGuarded(ctx, id, func(cur map[string][]byte) ([]byte, error) {
-		now := time.Now()
-		all := map[string]Forward{}
-		size := len(id) + len(sealed)
-		for k, v := range cur {
-			if k == id {
-				continue
-			}
-			size += len(k) + len(v)
-			if strings.HasPrefix(k, forwardPrefix) {
-				if other, ok := s.decodeForward(v, now); ok {
-					all[k] = other
+	var out, dead []string
+	write := func() error {
+		return s.kv.PutGuarded(ctx, id, func(cur map[string][]byte) ([]byte, error) {
+			now := time.Now()
+			all := map[string]Forward{}
+			total := len(id) + len(sealed)
+			share := total // what codes and grants take, the new one included
+			for k, v := range cur {
+				if k == id {
+					continue
+				}
+				total += len(k) + len(v)
+				if strings.HasPrefix(k, forwardPrefix) {
+					share += len(k) + len(v)
+					if other, ok := s.decodeForward(v, now); ok {
+						all[k] = other
+					}
 				}
 			}
+			out = displaced(all, id, f)
+			freed := 0
+			for _, k := range out {
+				freed += len(k) + len(cur[k])
+			}
+			if len(all)-len(out) >= 2*s.maxSessions || share-freed > s.forwardBytes() || share > s.forwardBytes()+forwardSlack ||
+				total-freed > s.maxBytes+s.forwardBytes() {
+				if dead = s.deadForwards(cur, now); len(dead) > 0 {
+					return nil, errDeadForwards
+				}
+				return nil, ErrTooManyForwards
+			}
+			return sealed, nil
+		})
+	}
+	err = write()
+	if errors.Is(err, errDeadForwards) {
+		if rerr := s.removeForwards(ctx, dead); rerr != nil {
+			slog.Warn("shared session store: couldn't remove the port-forward grants of ended sessions", "error", rerr)
 		}
-		out = displaced(all, id, f)
-		if len(all)-len(out) >= 2*s.maxSessions || size > s.maxBytes {
-			return nil, ErrTooManyForwards
+		if err = write(); errors.Is(err, errDeadForwards) {
+			err = ErrTooManyForwards
 		}
-		return sealed, nil
-	})
+	}
 	if errors.Is(err, ErrTooManyForwards) {
 		return err
 	}
@@ -267,17 +403,73 @@ func (s *SharedStore) putForward(id string, f Forward) error {
 		s.forwards = map[string]Forward{}
 	}
 	s.forwards[id] = f
-	for _, k := range out {
-		delete(s.forwards, k)
-	}
 	s.mu.Unlock()
-	for _, k := range out { // best effort: what is left is removed at expiry
-		if err := s.kv.Remove(ctx, k); err != nil {
+	if len(out) > 0 { // best effort: what is left is removed at expiry
+		if err := s.removeForwards(ctx, out); err != nil {
 			slog.Warn("shared session store: couldn't remove a displaced port-forward grant", "error", err)
-			break
 		}
 	}
 	return nil
+}
+
+// removeForwards deletes codes and grants, in one request where the store can.
+func (s *SharedStore) removeForwards(ctx context.Context, keys []string) error {
+	s.mu.Lock()
+	for _, k := range keys {
+		delete(s.forwards, k)
+	}
+	s.mu.Unlock()
+	if b, ok := s.kv.(BulkKV); ok {
+		return b.RemoveAll(ctx, keys...)
+	}
+	for _, k := range keys {
+		if err := s.kv.Remove(ctx, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dropForwardsOf removes the codes and grants of sessions that have just ended, named by their store keys. The store is
+// read, because another replica may have made one a moment ago. It is best effort: the sessions are gone already, so a
+// failure changes no answer, and what is left admits nobody and is dropped later (putForward, sweep). Where no code was
+// ever made (the hosts' key is made before the first one) there is nothing to read for.
+func (s *SharedStore) dropForwardsOf(ended ...string) {
+	s.mu.Lock()
+	used := s.forwardsUsed || s.forwardKey != nil || len(s.forwards) > 0
+	s.mu.Unlock()
+	if !used || len(ended) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), forwardCleanupTimeout)
+	defer cancel()
+	raw, err := s.kv.Snapshot(ctx)
+	if err == nil {
+		now := time.Now()
+		var keys []string
+		for k, v := range raw {
+			if !strings.HasPrefix(k, forwardPrefix) {
+				continue
+			}
+			if f, ok := s.decodeForward(v, now); ok && slices.Contains(ended, storeKey(f.Session)) {
+				keys = append(keys, k)
+			}
+		}
+		if len(keys) > 0 {
+			err = s.removeForwards(ctx, keys)
+		}
+	}
+	if err != nil {
+		slog.Warn("shared session store: couldn't remove the port-forward grants of an ended session", "error", err)
+	}
+}
+
+// Grants counts the grants in the shared view: the same number on every replica.
+func (s *SharedStore) Grants() int {
+	s.refresh(snapshotTTL)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return countGrants(s.forwards)
 }
 
 // getForward answers from the shared view. One made a moment ago on another replica is not in it: like Get, it then
@@ -333,7 +525,7 @@ func (s *SharedStore) TakeCode(code string) (Forward, bool) {
 			return nil, ErrNoSession
 		}
 		taken = f
-		f.Used, f.Session = true, ""
+		f.Used = true // the marker keeps its session, so that it ends with it
 		return s.sealForward(f)
 	})
 	if err != nil {
@@ -342,8 +534,12 @@ func (s *SharedStore) TakeCode(code string) (Forward, bool) {
 		}
 		return Forward{}, false
 	}
+	used := taken
+	used.Used = true
 	s.mu.Lock()
-	delete(s.forwards, id)
+	if s.forwards != nil {
+		s.forwards[id] = used
+	}
 	s.mu.Unlock()
 	return taken, true
 }

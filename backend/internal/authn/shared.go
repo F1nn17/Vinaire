@@ -144,13 +144,15 @@ type SharedStore struct {
 	forwards map[string]Forward   // codes and grants of the port-forward hosts (forwards.go), by key
 	// forwardKey names the apps' hosts
 	forwardKey []byte
-	snapAt     time.Time
-	lastOK     time.Time // the last time the Secret was read successfully
-	failing    bool      // the last read failed: further reads happen in the background, never in a request
-	reading    bool      // such a background read is under way
-	forcedAt   time.Time
-	forced     *forcedRead // the read for unknown cookies that is waiting its turn or under way
-	forcedN    uint64      // how many of those reads have started
+	// forwardsUsed: the store holds the hosts' key, so a code or a grant may have been made somewhere
+	forwardsUsed bool
+	snapAt       time.Time
+	lastOK       time.Time // the last time the Secret was read successfully
+	failing      bool      // the last read failed: further reads happen in the background, never in a request
+	reading      bool      // such a background read is under way
+	forcedAt     time.Time
+	forced       *forcedRead // the read for unknown cookies that is waiting its turn or under way
+	forcedN      uint64      // how many of those reads have started
 	// Reads may finish out of order: one that started before the last applied read, or before a session ended here,
 	// must not put that session back.
 	loadN   uint64               // reads started
@@ -317,6 +319,7 @@ func (s *SharedStore) load() {
 	s.snap = next
 	s.blocks = nextBlocks
 	s.forwards = nextForwards
+	_, s.forwardsUsed = raw[forwardKeyKey]
 	s.lastOK = now
 	s.failing = false
 }
@@ -457,7 +460,7 @@ func (s *SharedStore) Update(sess *Session) error {
 	present, err := s.replaceInStore(ctx, key, sealed, func(cur map[string][]byte) ([]byte, error) {
 		size := 0
 		for k, v := range cur {
-			if k != key {
+			if k != key && !strings.HasPrefix(k, forwardPrefix) { // codes and grants have their own share (forwards.go)
 				size += len(k) + len(v)
 			}
 		}
@@ -507,7 +510,7 @@ func (s *SharedStore) Create(sess *Session) error {
 		now := time.Now()
 		live, size := 0, 0
 		for k, v := range cur {
-			if k == key {
+			if k == key || strings.HasPrefix(k, forwardPrefix) { // codes and grants have their own share (forwards.go)
 				continue
 			}
 			size += len(k) + len(v)
@@ -576,6 +579,7 @@ func (s *SharedStore) Delete(id string) {
 	s.mu.Lock()
 	s.forgetLocked(key)
 	s.mu.Unlock()
+	s.dropForwardsOf(key)
 }
 
 // DeleteStrict ends a session for every replica and returns ErrStoreUnavailable if the Secret did not take the change;
@@ -608,6 +612,7 @@ func (s *SharedStore) end(key string) error {
 	s.mu.Lock()
 	s.forgetLocked(key)
 	s.mu.Unlock()
+	s.dropForwardsOf(key)
 	if !confirmed {
 		return ErrNotReplicated
 	}
@@ -692,6 +697,7 @@ func (s *SharedStore) Evict(ref string) error {
 	s.mu.Lock()
 	s.forgetLocked(key)
 	s.mu.Unlock()
+	s.dropForwardsOf(key)
 	return nil
 }
 
@@ -732,18 +738,16 @@ func (s *SharedStore) sweep(ctx context.Context) {
 			}
 			continue
 		}
-		if strings.HasPrefix(k, forwardPrefix) {
-			if _, ok := s.decodeForward(v, now); !ok {
-				_ = s.kv.Remove(c, k) // an expired code or grant
-			}
-			continue
-		}
 		if !strings.HasPrefix(k, "s-") {
 			continue
 		}
 		if _, ok := s.decode(v, now); !ok {
 			_ = s.kv.Remove(c, k)
 		}
+	}
+	// codes and grants that expired or whose session is gone; the snapshot holds both, as of one moment
+	if dead := s.deadForwards(raw, now); len(dead) > 0 {
+		_ = s.removeForwards(c, dead)
 	}
 }
 
@@ -816,6 +820,7 @@ func (s *SharedStore) RevokeMatching(m LogoutMatch) (int, error) {
 		defer wcancel()
 		confirmed = r.ConfirmRemovals(wctx, removed...)
 	}
+	s.dropForwardsOf(removed...)
 	if failed != nil {
 		slog.Warn("shared session store: couldn't end every session at back-channel logout", "ended", len(removed), "of", len(keys), "error", failed)
 		return len(removed), ErrStoreUnavailable

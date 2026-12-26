@@ -451,6 +451,9 @@ func main() {
 			f := stream.Stats()
 			return map[string]uint64{"broadcast": f.Broadcast, "queued": f.Queued, "dropped": f.Dropped, "discarded": f.Discarded, "resync": f.Resyncs, "refused": f.Refused, "sent": f.Sent, "send_failed": f.SendFailed}, f.Clients
 		})
+		if store, ok := auth.Sessions.(authn.ForwardStore); ok && forwardDomain.Enabled() {
+			metricsApp.AddForwardGrants(store.Grants)
+		}
 		workloadsHandler.SetSearchObservers(metricsApp.AddSearch(api.SearchKindNames()))
 		safego.SetObserver(metricsApp.AddPanics(safego.Places()))
 		metricsApp.AddNodeTerminal(stream.NodeTerminalSlots, provision.TerminalRefusalReasons, stream.GuardReasons)
