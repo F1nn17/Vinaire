@@ -92,7 +92,7 @@ func TestAMessageFromTheClientDoesNotEndTheLogs(t *testing.T) {
 	reg.Add(entry)
 	mgr, header := signedIn(t, &authn.Session{K8sToken: "t", Cluster: "home"})
 	r := chi.NewRouter()
-	r.Get("/logs/{namespace}/{name}", ServeLogs(reg, mgr, originrule.Rule{}))
+	r.Get("/logs/{namespace}/{name}", ServeLogs(reg, mgr, originrule.Rule{}, nil))
 	c := dialWS(t, r, "/logs/ns/p?container=c", header)
 	read := func(want string) {
 		t.Helper()

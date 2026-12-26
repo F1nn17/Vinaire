@@ -284,6 +284,18 @@ func TestAWaitingPortForwardRequestEndsWithItsSession(t *testing.T) {
 	}
 }
 
+// A right taken away mid-way ends an open connection (Roadmap Phase 171).
+func TestAnUpgradedPortForwardEndsWhenTheRightIsTakenAway(t *testing.T) {
+	rig := newProxyRig(t)
+	_, br := rig.websocket(t)
+	rig.hs.api.mu.Lock()
+	rig.hs.api.noForward = map[string]bool{"viewer": true}
+	rig.hs.api.mu.Unlock()
+	_ = ended(t, br)
+	rig.returned(t)
+	rig.cutRecord(t, "rights-revoked")
+}
+
 // A valid session is left alone, however often it is checked, and nothing is recorded as cut.
 func TestAPortForwardOfAValidSessionIsNotCut(t *testing.T) {
 	rig := newProxyRig(t)

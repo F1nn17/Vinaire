@@ -2225,6 +2225,8 @@
  "End this session?": "Завершить этот сеанс?",
  "{who} is signed out at once, with any open terminal or live view. They can sign in again.": "{who} сразу выйдет из Vinaire, открытые терминалы и живые обновления закроются. Войти снова можно.",
  "Press Ctrl+M to leave the terminal.": "Ctrl+M — выйти из терминала клавиатурой.",
+ "Your Kubernetes rights for this were taken away, so Vinaire closed it.": "Права Kubernetes на это действие отозваны, поэтому Vinaire закрыл соединение.",
+ "The cluster could not confirm your rights several times in a row, so Vinaire closed it. Open it again once the cluster answers.": "Кластер несколько раз подряд не смог подтвердить ваши права, поэтому Vinaire закрыл соединение. Откройте заново, когда кластер будет отвечать.",
  "Not searched in time:": "Не успели просмотреть:",
  ". Try again in a few seconds.": ". Повторите через несколько секунд.",
  "the cluster did not answer in time": "кластер не ответил в отведённое время",

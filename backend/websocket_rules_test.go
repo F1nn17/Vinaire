@@ -11,8 +11,9 @@ import (
 
 // A WebSocket outlives its request, so every endpoint that accepts one watches the session (internal/stream/guard.go;
 // Roadmap Phase 162: the provisioning log did not). The rule, on the syntax tree: WebSockets are accepted only in
-// internal/stream, and a function that makes an Upgrader also calls newGuard(..., sessionAlive(...)) or
-// newGuardReason(..., streamCheck(...)). What it cannot see: that the guard's context is what stops the writing — each
+// internal/stream, and a function that makes an Upgrader also calls newStreamGuard(...), which re-asks the cluster about
+// the caller's rights (Roadmap Phase 171). Two have no right of their own and are named: the live updates check each
+// event, and watching a provisioning run needed no Kubernetes right. What it cannot see: that the guard's context is what stops the writing — each
 // endpoint's own test holds that — and upgrades that a reverse proxy passes through (/proxy/ into a pod).
 func TestEveryWebSocketEndpointHasASessionGuard(t *testing.T) {
 	endpoints := 0
@@ -51,9 +52,17 @@ func TestEveryWebSocketEndpointHasASessionGuard(t *testing.T) {
 				continue
 			}
 			endpoints++
-			if !callsWith(fn, "newGuard", "sessionAlive") && !callsWith(fn, "newGuardReason", "streamCheck") {
-				t.Errorf("%s: %s accepts a WebSocket without a session guard: it would outlive sign-out, revoke and expiry",
-					path, fn.Name.Name)
+			switch fn.Name.Name {
+			case "ServeWS", "ServeProvision":
+				if !callsWith(fn, "newGuard", "sessionAlive") && !callsWith(fn, "newGuardReason", "streamCheck") {
+					t.Errorf("%s: %s accepts a WebSocket without a session guard: it would outlive sign-out, revoke and expiry",
+						path, fn.Name.Name)
+				}
+			default:
+				if !callsWithRights(fn) {
+					t.Errorf("%s: %s accepts a WebSocket without newStreamGuard and the rights it was opened with: it would outlive the session or those rights",
+						path, fn.Name.Name)
+				}
 			}
 		}
 	}
@@ -70,6 +79,20 @@ func usesSelector(root ast.Node, pkg string, names ...string) bool {
 				for _, want := range names {
 					found = found || sel.Sel.Name == want
 				}
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// callsWithRights says whether root calls newStreamGuard with at least one right after its eight other arguments.
+func callsWithRights(root ast.Node) bool {
+	found := false
+	ast.Inspect(root, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok {
+			if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "newStreamGuard" && len(c.Args) > 8 {
+				found = true
 			}
 		}
 		return true

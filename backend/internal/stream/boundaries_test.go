@@ -367,7 +367,7 @@ func TestALogLineLongerThanTheFirstBufferArrivesWhole(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
-	r.Get("/logs/{namespace}/{name}", ServeLogs(reg, mgr, originrule.Rule{}))
+	r.Get("/logs/{namespace}/{name}", ServeLogs(reg, mgr, originrule.Rule{}, nil))
 	ui := httptest.NewServer(r)
 	t.Cleanup(ui.Close)
 	h := http.Header{"Cookie": {"vinaire_session=s"}}
