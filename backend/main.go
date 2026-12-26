@@ -408,7 +408,7 @@ func main() {
 	workloadsHandler.Catalog.Warm()
 	workloadsHandler.Releases = &helm.Releases{Catalog: workloadsHandler.Catalog}
 	workloadsHandler.InstallJobs = helm.NewJobs()
-	provisionStream := stream.ServeProvision(workloadsHandler.Provisions, auth, cfg.CORSAllowedOrigins)
+	provisionStream := stream.ServeProvision(workloadsHandler.Provisions, auth, cfg.CORSAllowedOrigins, workloadsHandler.AuditBackground)
 
 	streamHandler := unavailableWSHandler
 	logsHandler := unavailableWSHandler

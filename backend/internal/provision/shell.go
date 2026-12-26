@@ -21,6 +21,7 @@ type Shell struct {
 }
 
 // OpenShell dials with the pinned host key (see Dial) and starts a shell on a PTY whose output goes to out.
+// Stdout and stderr are written to out from two goroutines, so it must be safe for concurrent use.
 func OpenShell(ctx context.Context, address string, creds Credentials, pinnedFingerprint string, cols, rows int, out io.Writer) (*Shell, error) {
 	runner, err := Dial(ctx, address, creds, pinnedFingerprint)
 	if err != nil {

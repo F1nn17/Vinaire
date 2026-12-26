@@ -20,6 +20,7 @@ import (
 	auditlog "github.com/f1nn17/vinaire/backend/internal/audit"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/kubeclient"
 	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
@@ -134,7 +135,7 @@ func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins 
 				TTY:       true,
 			}, scheme.ParameterCodec)
 
-		executor, err := remotecommand.NewSPDYExecutor(restConfig, http.MethodPost, req.URL())
+		executor, err := kubeclient.NewSPDYExecutor(restConfig, http.MethodPost, req.URL())
 		if err != nil {
 			_ = conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
 			_ = conn.WriteMessage(websocket.TextMessage, []byte("exec setup failed: "+err.Error()+"\r\n"))

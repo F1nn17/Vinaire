@@ -48,7 +48,7 @@ func clientsetAndEntryFor(registry *clusters.Registry, auth *authn.Manager, sess
 
 // restConfigFor is clientsetFor's counterpart for callers that need the
 // *rest.Config itself (internal/stream's exec bridge, for
-// remotecommand.NewSPDYExecutor) rather than a Clientset built from it.
+// kubeclient.NewSPDYExecutor) rather than a Clientset built from it.
 func restConfigFor(registry *clusters.Registry, auth *authn.Manager, sess *authn.Session, clusterName string) (*clusters.Entry, *rest.Config, error) {
 	entry, ok := registry.Resolve(clusterName)
 	if !ok {
