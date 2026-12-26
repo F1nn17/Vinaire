@@ -125,7 +125,8 @@ check "the session reaches pod 2" 200 "$got"
 
 say "2. Redis holds the session sealed"
 DUMP=$(rcli "HGETALL vinaire:sessions")
-echo "$DUMP" | grep -q "eyJ" && bad "a JWT is readable in Redis" || ok "no JWT in what Redis holds"
+# A token's shape, not just "eyJ": the sealed values are base64, which can spell that by chance but never has a dot.
+echo "$DUMP" | grep -qE 'eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.' && bad "a JWT is readable in Redis" || ok "no JWT in what Redis holds"
 echo "$DUMP" | grep -q "chaos-viewer" && bad "a user name is readable in Redis" || ok "no user name in what Redis holds"
 echo "$DUMP" | grep -q "$C1" && bad "the cookie value is in Redis" || ok "the cookie value is not in Redis"
 check "one session field is stored" 1 "$(rcli "HLEN vinaire:sessions" | tr -d '\r\n ')"
