@@ -43,7 +43,7 @@ func testRouter(t *testing.T) (*chi.Mux, *authn.Manager, *api.WriteRateLimiter) 
 	r := newRouter(routerDeps{
 		cfg: cfg, auth: auth, h: h,
 		streamHandler: unavailableWSHandler, logsHandler: unavailableWSHandler, execHandler: unavailableWSHandler,
-		provisionStream: stream.ServeProvision(nil, auth, cfg.CORSAllowedOrigins),
+		provisionStream: stream.ServeProvision(nil, auth, cfg.CORSAllowedOrigins, nil),
 		writeLimiter:    limiter,
 	})
 	return r, auth, limiter
@@ -216,7 +216,7 @@ func TestEmptyCORSListDoesNotOpenTheAPIToOtherSites(t *testing.T) {
 	r := newRouter(routerDeps{
 		cfg: cfg, auth: auth, h: api.NewHandler(clusters.NewRegistry(), auth, api.ObservabilityConfig{}),
 		streamHandler: unavailableWSHandler, logsHandler: unavailableWSHandler, execHandler: unavailableWSHandler,
-		provisionStream: stream.ServeProvision(nil, auth, cfg.CORSAllowedOrigins),
+		provisionStream: stream.ServeProvision(nil, auth, cfg.CORSAllowedOrigins, nil),
 		writeLimiter:    api.NewWriteRateLimiter(1, 1),
 	})
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
@@ -246,7 +246,7 @@ func TestReadsAreBoundedAndSocketsAreNot(t *testing.T) {
 		cfg: cfg, auth: auth, h: api.NewHandler(clusters.NewRegistry(), auth, api.ObservabilityConfig{}),
 		streamHandler: func(_ http.ResponseWriter, req *http.Request) { _, bounded = req.Context().Deadline() },
 		logsHandler:   unavailableWSHandler, execHandler: unavailableWSHandler,
-		provisionStream: stream.ServeProvision(nil, auth, nil),
+		provisionStream: stream.ServeProvision(nil, auth, nil, nil),
 		writeLimiter:    api.NewWriteRateLimiter(1, 1),
 	})
 	for _, upgrade := range []bool{false, true} {
