@@ -270,6 +270,7 @@ cookie:
   # "none" only for a deployment where the UI and the API are on different sites —
   # and then only together with allowSameSiteNone: true (the chart refuses "none" otherwise,
   # because a cookie sent on cross-site requests leaves CSRF defence to the Origin check alone).
+  # With "none" the own WebSocket of a pod's web page opened through "Forward port" is refused too.
   sameSite: strict
   # The explicit extra step that "sameSite: none" needs. Leave false.
   allowSameSiteNone: false
