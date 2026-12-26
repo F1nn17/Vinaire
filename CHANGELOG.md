@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arrows are off. A person who may not list autoscalers is told that they could not be checked.
 
 ### Fixed
+- **Watching a provisioning run ends with the session** (Roadmap Phase 162). After a sign-out, a revoke or the session's
+  expiry the progress log of a node or cluster run stayed connected until the run ended. It now closes within about 10 s
+  with `[session closed: session-ended]`, and `provision-watch-ended` is written to the audit log. The run itself goes on.
 - **A panic in a request no longer prints its value** (Roadmap Phase 159). The router's recovery wrote it to stderr, and it
   can quote cluster data. The log now has the panic's type, the stack, the request id and the route pattern; the value only
   for Go's own runtime errors. The answer is `500` with `{"error":"internal error"}` (before, an empty body), and

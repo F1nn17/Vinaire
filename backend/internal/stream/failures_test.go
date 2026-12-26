@@ -67,7 +67,7 @@ func newStreamFixture(t *testing.T) *streamFixture {
 		defer f.mu.Unlock()
 		f.audited = append(f.audited, action+" "+name+" "+identity)
 	}))
-	r.Get("/provision/{id}", ServeProvision(provision.NewRegistry(), mgr, nil))
+	r.Get("/provision/{id}", ServeProvision(provision.NewRegistry(), mgr, nil, nil))
 	f.ui = httptest.NewServer(r)
 	t.Cleanup(f.ui.Close)
 	return f
