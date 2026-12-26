@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -125,6 +126,8 @@ func (rig *hostRig) do(t *testing.T, method, host, path, body string, header map
 
 type opened struct{ host, code string }
 
+var opaqueLabel = regexp.MustCompile(`^[a-z2-7]{32}$`)
+
 func (rig *hostRig) open(t *testing.T, pod string) opened {
 	t.Helper()
 	res, body := rig.do(t, "POST", "vinaire.example.test", "/api/v1/port-forwards",
@@ -139,7 +142,8 @@ func (rig *hostRig) open(t *testing.T, pod string) opened {
 		t.Fatalf("address: %q", out.URL)
 	}
 	label, rest, _ := strings.Cut(u.Host, ".")
-	if rest != portsDomain || strings.Contains(label, pod) || strings.Contains(label, "home") {
+	// opaque: nothing but the digest. Not "does not contain the pod's name": a random label holds "db" now and then
+	if rest != portsDomain || !opaqueLabel.MatchString(label) {
 		t.Fatalf("the host says what it is: %q", u.Host)
 	}
 	return opened{host: u.Host, code: out.Code}
