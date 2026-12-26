@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,6 +11,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	authzv1 "k8s.io/api/authorization/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
@@ -29,6 +34,8 @@ import (
 const (
 	forwardCodeTTL = time.Minute
 	forwardBodyMax = 4 << 10
+	// forwardReviewTimeout bounds the question whether the caller may forward the port.
+	forwardReviewTimeout = 5 * time.Second
 )
 
 // forwardValueLength is the length of a code or a grant (authn.NewSessionID: 256 bits, base64url).
@@ -54,7 +61,7 @@ func writeForwardJSON(w http.ResponseWriter, v any) {
 }
 
 // OpenPortForward handles POST /api/v1/port-forwards: names the app's host and issues the code the browser posts to it.
-// The pod is not asked for here; the app's host asks the API server on every connection, as the caller.
+// The pod is not dialled here; the app's host asks the API server on every connection, as the caller.
 func (h *Handler) OpenPortForward(w http.ResponseWriter, r *http.Request) {
 	store, on := h.forwardStore()
 	if !on {
@@ -91,8 +98,27 @@ func (h *Handler) OpenPortForward(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown cluster", http.StatusBadRequest)
 		return
 	}
-	if _, err := h.Auth.TokenForCluster(sess, entry.Name); err != nil {
+	token, err := h.Auth.TokenForCluster(sess, entry.Name)
+	if err != nil {
 		http.Error(w, "this session is signed in to another cluster — sign in to this cluster to use it", http.StatusForbidden)
+		return
+	}
+	// Nothing is kept for somebody who could not use it (Roadmap Phase 174): the same question, asked as the caller, that
+	// the proxy's guard asks of an open connection, and no more than the dial into the pod needs.
+	client, err := entry.ClientsetForToken(token)
+	if err != nil {
+		slog.Warn("port-forward: couldn't build the caller's client", "error", err)
+		http.Error(w, "port forwarding is not available right now", http.StatusServiceUnavailable)
+		return
+	}
+	allowed, err := mayForwardPort(r.Context(), client, req.Namespace, req.Pod)
+	if err != nil {
+		slog.Warn("port-forward: couldn't check the caller's right", "error", err)
+		http.Error(w, "couldn't check your right to forward a port of this pod — try again shortly", http.StatusServiceUnavailable)
+		return
+	}
+	if !allowed {
+		http.Error(w, "you may not forward a port of this pod (create pods/portforward)", http.StatusForbidden)
 		return
 	}
 	scheme := "http"
@@ -107,7 +133,7 @@ func (h *Handler) OpenPortForward(w http.ResponseWriter, r *http.Request) {
 	// one host per person and target: the same app keeps its own storage, two people on one browser do not share it
 	label := forwardhost.Label(key, sess.OwnerKey(), entry.Name, req.Namespace, req.Pod, scheme, strconv.Itoa(req.Port))
 	code, now := authn.NewSessionID(), time.Now()
-	err = store.PutCode(code, authn.Forward{Session: sess.ID, Label: label, Cluster: entry.Name, Namespace: req.Namespace, Pod: req.Pod,
+	err = store.PutCode(code, authn.Forward{Session: sess.ID, Owner: sess.OwnerKey(), Label: label, Cluster: entry.Name, Namespace: req.Namespace, Pod: req.Pod,
 		Scheme: scheme, Port: req.Port, Origin: origin, Issued: now, Expires: now.Add(forwardCodeTTL)})
 	if err != nil {
 		forwardStoreError(w, err)
@@ -115,6 +141,25 @@ func (h *Handler) OpenPortForward(w http.ResponseWriter, r *http.Request) {
 	}
 	h.auditLog(r, "portforward-open", req.Namespace, req.Pod, "port", req.Port, "scheme", scheme)
 	writeForwardJSON(w, map[string]any{"url": h.ForwardHosts.Origin(label) + forwardhost.HandoffPath, "code": code})
+}
+
+// mayForwardPort asks the cluster, as client's identity, whether it may `create pods/portforward` on this pod. "Not
+// allowed" together with an evaluation error and no denial is an authorizer that could not decide, not a "no".
+func mayForwardPort(ctx context.Context, client kubernetes.Interface, namespace, pod string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, forwardReviewTimeout)
+	defer cancel()
+	res, err := client.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, &authzv1.SelfSubjectAccessReview{
+		Spec: authzv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &authzv1.ResourceAttributes{
+			Verb: "create", Resource: "pods", Subresource: "portforward", Namespace: namespace, Name: pod}},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		return false, err
+	}
+	s := res.Status
+	if !s.Allowed && !s.Denied && s.EvaluationError != "" {
+		return false, errors.New("the cluster could not evaluate the right: " + s.EvaluationError)
+	}
+	return s.Allowed, nil
 }
 
 func forwardStoreError(w http.ResponseWriter, err error) {

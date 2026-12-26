@@ -136,6 +136,14 @@ func (a *App) AddLiveUpdates(fn func() (stages map[string]uint64, clients int64)
 
 var liveStages = []string{"broadcast", "queued", "dropped", "discarded", "resync", "refused", "sent", "send_failed"}
 
+// AddForwardGrants exports how many grants of the port-forward hosts the store holds (Roadmap Phase 174). One number:
+// no label says whose they are or where they lead.
+func (a *App) AddForwardGrants(count func() int) {
+	a.Reg.AddCollector(func(e *Emitter) {
+		e.Gauge("vinaire_port_forward_grants", "Forwarded apps opened on hosts of their own and not yet ended.", float64(count()))
+	})
+}
+
 // AddReadiness exports vinaire_readyz_ok from fn (true: ready). fn must be cheap (the readiness check caches).
 func (a *App) AddReadiness(fn func() bool) {
 	a.Reg.AddCollector(func(e *Emitter) {

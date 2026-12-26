@@ -24,6 +24,11 @@ request, which before would have ended the process (`where` is a fixed word: `se
 type of the panic value and the stack, never the value (except Go's own runtime errors). For a request it also has the
 request id and the matched route pattern.
 
+## Forwarded apps
+
+With `portForward.domain` set, `vinaire_port_forward_grants` is the number of forwarded apps opened on hosts of their own and not
+yet ended. It has no labels. With shared sessions every replica reports the same total: take the maximum, not the sum.
+
 ## Live updates
 
 `vinaire_search_queue_wait_seconds{limit}` is how long a list of the search waited for a slot (`person`: the person's own four,

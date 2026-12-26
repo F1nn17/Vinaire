@@ -290,3 +290,17 @@ func TestPanicsAreCountedByKnownPlaceOnly(t *testing.T) {
 		t.Error("an unknown place became a label")
 	}
 }
+
+// Roadmap Phase 174: the number of grants, with no label of any kind.
+func TestTheForwardGrantsGaugeHasNoLabels(t *testing.T) {
+	a := NewApp("v1")
+	n := 3
+	a.AddForwardGrants(func() int { return n })
+	var b strings.Builder
+	if err := a.Reg.WriteText(&b); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "\nvinaire_port_forward_grants 3\n") {
+		t.Errorf("no gauge in:\n%s", b.String())
+	}
+}
