@@ -13,7 +13,7 @@ this file, or when a test named here does not mention it.
 | Function | What the person does | Confirmation | Test |
 | --- | --- | --- | --- |
 | `deleteDeployment` | delete a Deployment, one or several | Dialog; bulk: typed number | `tests/deletes.test.tsx`, `tests/helm.test.tsx`, `tests/workloads.test.tsx`, `tests/deploymentRestart.test.tsx` |
-| `deleteStatefulSet` | delete a StatefulSet | Dialog; bulk: typed number | `tests/workloads.test.tsx`, `tests/helm.test.tsx` |
+| `deleteStatefulSet` | delete a StatefulSet | Dialog; bulk: typed number; if volume claims would be deleted, a second Dialog | `tests/workloads.test.tsx`, `tests/helm.test.tsx` |
 | `deleteDaemonSet` | delete a DaemonSet | Dialog; bulk: typed number | `tests/workloads.test.tsx` |
 | `deleteJob` | delete a Job | Dialog; bulk: typed number | `tests/workloads.test.tsx` |
 | `deleteService` | delete Services | Typed number | `tests/workloads.test.tsx` |
@@ -23,7 +23,7 @@ this file, or when a test named here does not mention it.
 | `deletePVC` | delete a volume claim | Typed name; in an instance's delete, ticked by name | `tests/deletes.test.tsx`, `tests/helm.test.tsx` |
 | `deleteSecret` | delete a Secret | Typed name | `tests/deletes.test.tsx` |
 | `deleteNode` | delete a Node object | Typed name | `tests/nodes.test.tsx` |
-| `uninstallRelease` | uninstall a Helm release, the metrics or the logs stack | Typed name or phrase | `tests/helm.test.tsx` |
+| `uninstallRelease` | uninstall a Helm release, the metrics or the logs stack | Typed name or phrase; if volume claims would be deleted, a second Dialog | `tests/helm.test.tsx` |
 | `removeCluster` | forget a cluster | Dialog | `tests/admin.test.tsx` |
 | `removeGitSource` | remove a git source | Dialog | `tests/gitops.test.tsx` |
 | `deleteBackup` | delete a backup Job, schedule or snapshot | Snapshot: typed name; schedule or Job: Dialog | `tests/admin.test.tsx` |
@@ -75,14 +75,14 @@ this file, or when a test named here does not mention it.
 | `startInstallJob` | install a chart, a stack or an exporter | Button after the preflight | `tests/helm.test.tsx`, `tests/install.test.tsx` |
 | `cancelInstallJob` | cancel an install and roll it back | Button | `tests/helm.test.tsx` |
 | `installChart` | install a chart directly | not used by any screen | none |
-| `upgradeRelease` | upgrade a release | Dialog, then Upgrade | `tests/helm.test.tsx`, `tests/install.test.tsx` |
-| `rollbackRelease` | roll a release back | Dialog with a picked revision | `tests/helm.test.tsx` |
+| `upgradeRelease` | upgrade a release | Dialog, then Upgrade; if volume claims would be deleted, a second Dialog | `tests/helm.test.tsx`, `tests/install.test.tsx` |
+| `rollbackRelease` | roll a release back | Dialog with a picked revision; if volume claims would be deleted, a second Dialog | `tests/helm.test.tsx` |
 | `createResource` | create objects (YAML editor, image install, publish a Service, Keycloak install) | Review dialog in the editor; a button on the forms | `tests/yaml.test.tsx`, `tests/install.test.tsx`, `tests/setup.test.tsx` |
 | `updateResource` | change an object (YAML editor, theme mount) | Review dialog with the diff in the editor | `tests/yaml.test.tsx`, `tests/install.test.tsx` |
 | `setGitOpsMode` | switch the GitOps mode | Button | `tests/gitops.test.tsx` |
 | `addGitSource` | add a git source | Dialog, then its button | `tests/gitops.test.tsx` |
-| `syncGitSource` | sync a source now | Button | `tests/gitops.test.tsx` |
-| `syncArgoApplication` | sync an Argo CD application | Button | `tests/gitops.test.tsx` |
+| `syncGitSource` | sync a source now | Button; if volume claims would be deleted, a Dialog | `tests/gitops.test.tsx` |
+| `syncArgoApplication` | sync an Argo CD application | Button; if volume claims may be deleted, a Dialog | `tests/gitops.test.tsx` |
 | `createBackup` | back up an instance | Button | `tests/admin.test.tsx` |
 | `restoreDump` | load a dump into an instance | Typed name | `tests/admin.test.tsx` |
 | `restoreSnapshot` | restore a snapshot to a new claim | The new claim's name asked | `tests/admin.test.tsx` |
@@ -118,7 +118,8 @@ this file, or when a test named here does not mention it.
 ## Without a second question today
 
 `uncordonNode`, `pauseDeploymentRollout`, `resumeDeploymentRollout`, `setGitOpsMode`, `syncGitSource` and
-`syncArgoApplication` act on one click, and so do the arrows of the ring of pods (`scaleDeployment` and
+`syncArgoApplication` act on one click (unless the server says volume claims are or may be deleted, as it does for any
+delete, uninstall, scale or update that would), and so do the arrows of the ring of pods (`scaleDeployment` and
 `scaleStatefulSet`, except to 0, and except a StatefulSet whose removed pods' volume claims would be deleted; owner's
 decision of 2026-12-25). Whether any of them should ask first is the owner's decision; the tests only hold
 that nothing happens without the click.

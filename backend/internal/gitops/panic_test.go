@@ -13,7 +13,7 @@ import (
 
 type panickingApplier struct{ fakeApplier }
 
-func (panickingApplier) Apply(context.Context, *unstructured.Unstructured) error {
+func (panickingApplier) Apply(context.Context, *unstructured.Unstructured, bool) error {
 	panic("manifest-SECRET")
 }
 

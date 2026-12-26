@@ -267,6 +267,7 @@ describe("a StatefulSet", () => {
         "app",
         "web",
         to,
+        true,
       );
     },
   );

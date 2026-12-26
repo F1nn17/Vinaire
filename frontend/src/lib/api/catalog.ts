@@ -179,6 +179,8 @@ export type UpgradeRequest = {
   values: string;
   nodeName?: string;
   wait?: boolean;
+  // "yes, delete the volume claims" — only after the person was asked (claims.ts)
+  confirmClaimDeletion?: boolean;
 };
 
 export function upgradeRelease(
@@ -196,10 +198,15 @@ export async function rollbackRelease(
   namespace: string,
   name: string,
   revision: number,
+  confirmClaimDeletion?: boolean,
 ): Promise<void> {
   await apiFetch(
     `/api/v1/catalog/releases/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/rollback`,
-    { method: "POST", headers: json, body: JSON.stringify({ revision }) },
+    {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ revision, confirmClaimDeletion }),
+    },
   );
 }
 
@@ -207,13 +214,14 @@ export async function rollbackRelease(
 export async function uninstallRelease(
   namespace: string,
   name: string,
+  confirmClaimDeletion?: boolean,
 ): Promise<{ leftovers?: string[] }> {
   return apiFetch(
     `/api/v1/catalog/releases/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`,
     {
       method: "DELETE",
       headers: json,
-      body: JSON.stringify({ confirmName: name }),
+      body: JSON.stringify({ confirmName: name, confirmClaimDeletion }),
     },
   );
 }

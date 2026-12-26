@@ -12,6 +12,7 @@ import {
 } from "@/lib/hooks/useCatalog";
 import { useNamespaces } from "@/lib/hooks/useNamespaces";
 import { uninstallRelease, type HelmRelease } from "@/lib/api/catalog";
+import { useClaimGuard } from "@/components/workloads/useClaimGuard";
 import { friendlyErrorMessage } from "@/lib/api/errors";
 import { applyErrorMessage } from "@/components/editor/useYamlApply";
 import { PillTabs } from "@/components/ui/Tabs";
@@ -333,6 +334,7 @@ function InstalledTab() {
   const [removing, setRemoving] = useState<HelmRelease | null>(null);
   const [busy, setBusy] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const { guard, claimDialog } = useClaimGuard();
   // volume claims Helm left behind by the last uninstall (Roadmap Phase 59)
   const [left, setLeft] = useState<{
     release: string;
@@ -346,7 +348,13 @@ function InstalledTab() {
     setBusy(true);
     setRemoveError(null);
     try {
-      const res = await uninstallRelease(removing.namespace, removing.name);
+      let res: Awaited<ReturnType<typeof uninstallRelease>> | undefined;
+      const done = await guard("Uninstall", async (yes) => {
+        res = yes
+          ? await uninstallRelease(removing.namespace, removing.name, true)
+          : await uninstallRelease(removing.namespace, removing.name);
+      });
+      if (!done) return;
       setLeft(
         res?.leftovers && res.leftovers.length > 0
           ? {
@@ -562,7 +570,7 @@ function InstalledTab() {
         <TypeToConfirmModal
           title={t("Uninstall {name}", { name: removing.name })}
           message={t(
-            "Removes release {name} and the resources its chart created in namespace {ns}. Volume claims that a StatefulSet created stay and are listed afterwards. This can't be undone.",
+            "Removes release {name} and the resources its chart created in namespace {ns}. Volume claims that a StatefulSet created stay and are listed afterwards, unless its retention policy deletes them (you are asked first). This can't be undone.",
             { name: removing.name, ns: removing.namespace },
           )}
           expected={removing.name}
@@ -573,6 +581,7 @@ function InstalledTab() {
           onCancel={() => setRemoving(null)}
         />
       )}
+      {claimDialog}
     </>
   );
 }

@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n/translate";
 import { ActionButton } from "@/components/ui/ActionBar";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { TrashIcon } from "@/components/icons";
+import { useClaimGuard } from "./useClaimGuard";
 import { friendlyErrorMessage } from "@/lib/api/errors";
 import {
   deleteDaemonSet,
@@ -16,11 +17,21 @@ import {
 // The Delete button of a StatefulSet, DaemonSet or Job page (the owner's decision of 2026-10-09,
 // next to the multi-select in the lists): a plain delete as the caller, with its pods removed in
 // the background, then back to the list.
-const info = {
+type Run = (
+  namespace: string,
+  name: string,
+  // StatefulSets only: the person agreed to the volume claims being deleted
+  confirmClaimDeletion?: boolean,
+) => Promise<void>;
+
+const info: Record<
+  "statefulsets" | "daemonsets" | "jobs",
+  { label: string; run: Run; note: string }
+> = {
   statefulsets: {
     label: "StatefulSet",
     run: deleteStatefulSet,
-    note: "Its pods are deleted too; the volume claims it created stay. This can't be undone.",
+    note: "Its pods are deleted too; the volume claims it created stay, unless its retention policy deletes them (you are asked first). This can't be undone.",
   },
   daemonsets: {
     label: "DaemonSet",
@@ -32,7 +43,7 @@ const info = {
     run: deleteJob,
     note: "Its pods and their logs are deleted too. This can't be undone.",
   },
-} as const;
+};
 
 export function DeleteWorkloadAction({
   kind,
@@ -48,13 +59,17 @@ export function DeleteWorkloadAction({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const i = info[kind];
+  const { guard, claimDialog } = useClaimGuard();
 
   async function confirm() {
     setBusy(true);
     setError(null);
     try {
-      await i.run(namespace, name);
-      router.push("/workloads");
+      const done = await guard("Delete", (yes) =>
+        yes ? i.run(namespace, name, true) : i.run(namespace, name),
+      );
+      if (done) router.push("/workloads");
+      else setOpen(false);
     } catch (e) {
       setError(friendlyErrorMessage(e));
     } finally {
@@ -84,6 +99,7 @@ export function DeleteWorkloadAction({
         onConfirm={() => void confirm()}
         onCancel={() => setOpen(false)}
       />
+      {claimDialog}
     </>
   );
 }

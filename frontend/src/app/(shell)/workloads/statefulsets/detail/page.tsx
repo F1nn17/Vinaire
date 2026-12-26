@@ -11,6 +11,7 @@ import { StatusDot } from "@/components/ui/StatusDot";
 import { WorkloadOverview } from "@/components/workloads/WorkloadOverview";
 import { PodScaler } from "@/components/workloads/PodScaler";
 import { scaleDownMessage } from "@/components/workloads/scaleDownMessage";
+import { useClaimGuard } from "@/components/workloads/useClaimGuard";
 import { DeleteWorkloadAction } from "@/components/workloads/DeleteWorkloadAction";
 import { UnderlineTabs } from "@/components/ui/Tabs";
 import { YamlPanel } from "@/components/editor/YamlPanel";
@@ -59,6 +60,7 @@ function StatefulSetDetailPage() {
   const [tab, setTab] = useState<Tab>("overview");
   const [scaleOpen, setScaleOpen] = useState(false);
   const [scaleBusy, setScaleBusy] = useState(false);
+  const { guard, claimDialog } = useClaimGuard();
   // a reduction that would delete volume claims and waits for a yes; only for the object it was asked for
   const cluster = useCurrentCluster();
   const object = `${cluster}/${namespace}/${name}`;
@@ -108,11 +110,19 @@ function StatefulSetDetailPage() {
     await handleScale(replicas);
   }
 
-  async function handleScale(replicas: number) {
+  // confirmed: the person was already asked about the volume claims
+  async function handleScale(replicas: number, confirmed = false) {
     setScaleBusy(true);
     try {
-      await scaleStatefulSet(namespace, name, replicas);
-      reportScaled(replicas);
+      let done = true;
+      if (confirmed) await scaleStatefulSet(namespace, name, replicas, true);
+      else
+        done = await guard(t("Scale to {n}", { n: replicas }), (yes) =>
+          yes
+            ? scaleStatefulSet(namespace, name, replicas, true)
+            : scaleStatefulSet(namespace, name, replicas),
+        );
+      if (done) reportScaled(replicas);
       setScaleOpen(false);
       setPending(null);
       await mutate();
@@ -253,9 +263,10 @@ function StatefulSetDetailPage() {
         confirmLabel={t("Scale to {n}", { n: asked ?? 0 })}
         danger
         busy={scaleBusy}
-        onConfirm={() => asked !== null && void handleScale(asked)}
+        onConfirm={() => asked !== null && void handleScale(asked, true)}
         onCancel={() => setPending(null)}
       />
+      {claimDialog}
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );

@@ -33,6 +33,7 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/leader"
 	"github.com/f1nn17/vinaire/backend/internal/metrics"
 	"github.com/f1nn17/vinaire/backend/internal/netguard"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 	"github.com/f1nn17/vinaire/backend/internal/redisstore"
 	"github.com/f1nn17/vinaire/backend/internal/safego"
@@ -332,6 +333,7 @@ func main() {
 		slog.Warn("TRUST_FORWARDED_FOR is on but TRUSTED_PROXIES is empty: X-Forwarded-For is ignored and logins are counted per connection address. List your proxy in trustedProxies.")
 	}
 	workloadsHandler.Install = installationFacts(cfg, proxies)
+	workloadsHandler.UnlistedProxy = &originrule.Sighting{}
 	workloadsHandler.Version = versionFromEnv()
 	if os.Getenv("OIDC_ALLOW_HTTP_PRIVATE_NETWORK") == "true" {
 		workloadsHandler.OIDCAllowHTTPPrivate = true

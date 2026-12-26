@@ -143,3 +143,12 @@ func TestTheNodeTerminalIsReportedWithItsLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestAnUnlistedTLSProxyIsWarnedAbout(t *testing.T) {
+	for seen, want := range map[bool]Status{true: Fail, false: Pass} {
+		rs := RunAll(instSnap(&Installation{AuthMode: "token", UnlistedProxy: seen}))
+		if r := find(rs, "inst-proxy-unlisted"); r.Status != want {
+			t.Errorf("seen=%v: %s", seen, r.Status)
+		}
+	}
+}

@@ -29,7 +29,7 @@ var allowedImports = map[string][]string{
 	"cmd/vinaire-loadtest":     {},
 
 	"api": {"api/backups", "api/catalog", "api/clusteradmin", "api/nodes", "api/respond", "api/signin", "apps", "audit", "authn", "backup", "clusters", "diagnose", "forwardhost", "gitops", "helm", "k8s",
-		"logging", "metricsstack", "originrule", "provision", "rows", "safego", "securitychecks", "trustedproxy"},
+		"logging", "metricsstack", "originrule", "provision", "rows", "safego", "scaledown", "securitychecks", "trustedproxy"},
 	// an area of the REST layer (docs/adr/split-api-by-area.md): it never imports api, and learns of the caller only through
 	// the Host it is given. An area is allowed authn or clusters only where what it manages is Vinaire's own configuration
 	// (signin, clusteradmin)
@@ -44,15 +44,15 @@ var allowedImports = map[string][]string{
 
 	"authn":      {"safego", "trustedproxy"},
 	"clusters":   {"keyprovider", "kubeclient", "netguard", "safego"},
-	"gitops":     {"clusters", "safego"},
-	"helm":       {"netguard", "safego"},
+	"gitops":     {"clusters", "safego", "scaledown"},
+	"helm":       {"netguard", "safego", "scaledown"},
 	"imagetags":  {"netguard"},
 	"k8s":        {"backup", "kubeclient", "safego"},
 	"oidcbroker": {"authn"},
 
 	"apps": {}, "audit": {}, "backup": {}, "config": {}, "diagnose": {}, "forwardhost": {}, "instances": {}, "keycloak": {}, "keyprovider": {},
 	"kubeclient": {"netguard"}, "leader": {}, "logging": {}, "metrics": {}, "metricsstack": {}, "netguard": {}, "provision": {"safego"},
-	"originrule": {"trustedproxy"}, "redisstore": {}, "rows": {}, "safego": {}, "securitychecks": {}, "tracing": {}, "trustedproxy": {},
+	"originrule": {"trustedproxy"}, "redisstore": {}, "rows": {}, "safego": {}, "scaledown": {}, "securitychecks": {}, "tracing": {}, "trustedproxy": {},
 }
 
 func TestPackagesImportOnlyWhatTheyMay(t *testing.T) {

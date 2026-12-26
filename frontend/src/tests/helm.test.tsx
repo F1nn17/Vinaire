@@ -17,6 +17,7 @@ import {
 } from "@/lib/api/catalog";
 import { deletePVC } from "@/lib/api/storage";
 import { deleteStatefulSet } from "@/lib/api/workloadDelete";
+import { ApiError } from "@/lib/api/http";
 import { button, click, fill, lastButton } from "./helpers";
 
 const release = {
@@ -294,5 +295,106 @@ describe("deleting an instance", () => {
     expect(deleteStatefulSet).toHaveBeenCalledExactlyOnceWith("app", "db");
     expect(deletePVC).toHaveBeenCalledExactlyOnceWith("app", "data-db-0");
     expect(uninstallRelease).not.toHaveBeenCalled();
+  });
+});
+
+// A change the server refuses because it deletes volume claims is sent again
+// only after the person said yes.
+const claimRefusal = () =>
+  new ApiError(409, "refused", {
+    claimDeletion: {
+      statefulSets: [{ namespace: "app", name: "db", replicas: 1 }],
+    },
+  });
+
+describe("a Helm change that deletes volume claims", () => {
+  it("upgrades only after a yes", async () => {
+    vi.mocked(upgradeRelease).mockRejectedValueOnce(claimRefusal());
+    render(
+      <UpgradeModal release={release} onClose={() => {}} onDone={() => {}} />,
+    );
+    await act(async () => {});
+    await click(button("Upgrade"));
+    expect(screen.getByText(/will be deleted/)).toBeTruthy();
+    await click(button("Cancel"));
+    expect(upgradeRelease).toHaveBeenCalledOnce();
+    expect(vi.mocked(upgradeRelease).mock.calls[0][2]).not.toHaveProperty(
+      "confirmClaimDeletion",
+    );
+    vi.mocked(upgradeRelease).mockRejectedValueOnce(claimRefusal());
+    await click(button("Upgrade"));
+    await click(button("Upgrade and delete the claims"));
+    expect(vi.mocked(upgradeRelease).mock.calls.at(-1)?.[2]).toMatchObject({
+      confirmClaimDeletion: true,
+    });
+  });
+
+  it("rolls back only after a yes", async () => {
+    vi.mocked(rollbackRelease).mockRejectedValueOnce(claimRefusal());
+    render(
+      <RollbackModal release={release} onClose={() => {}} onDone={() => {}} />,
+    );
+    await click(screen.getByRole("radio"));
+    await click(button("Roll back"));
+    expect(rollbackRelease).toHaveBeenCalledExactlyOnceWith("app", "db", 1);
+    await click(button("Roll back and delete the claims"));
+    expect(rollbackRelease).toHaveBeenLastCalledWith("app", "db", 1, true);
+  });
+});
+
+// Phase 172: a delete the server refuses because volume claims go with it.
+describe("removing what takes its volume claims along", () => {
+  const refusal = () =>
+    new ApiError(409, "refused", {
+      claimDeletion: {
+        statefulSets: [
+          { namespace: "app", name: "db", replicas: 1, removed: true },
+        ],
+      },
+    });
+
+  it("uninstalls a release only after a second yes", async () => {
+    vi.mocked(uninstallRelease).mockRejectedValueOnce(refusal());
+    render(<MarketplacePage />);
+    await click(button("Installed"));
+    await click(button("Uninstall"));
+    fill(/to confirm/i, "db");
+    await click(lastButton("Uninstall"));
+    expect(screen.getByText(/whenDeleted: Delete/)).toBeTruthy();
+    expect(uninstallRelease).toHaveBeenCalledExactlyOnceWith("app", "db");
+    await click(lastButton("Uninstall"));
+    expect(uninstallRelease).toHaveBeenLastCalledWith("app", "db", true);
+  });
+
+  it("deletes nothing, claims included, after a no", async () => {
+    vi.mocked(deleteStatefulSet).mockRejectedValueOnce(refusal());
+    render(
+      <DeleteInstanceModal
+        instance={{
+          namespace: "app",
+          name: "db",
+          origin: "image" as const,
+          system: false,
+          stays: 1,
+          parts: [
+            { kind: "StatefulSet", name: "db", fate: "removed" as const },
+            {
+              kind: "PersistentVolumeClaim",
+              name: "data-db-0",
+              fate: "stays" as const,
+            },
+          ],
+        }}
+        onClose={() => {}}
+        onDone={() => {}}
+      />,
+    );
+    await click(screen.getAllByRole("checkbox")[0]);
+    fill(/to confirm/i, "db");
+    await click(button("Delete"));
+    expect(screen.getByText(/whenDeleted: Delete/)).toBeTruthy();
+    await click(lastButton("Cancel"));
+    expect(deleteStatefulSet).toHaveBeenCalledExactlyOnceWith("app", "db");
+    expect(deletePVC).not.toHaveBeenCalled();
   });
 });

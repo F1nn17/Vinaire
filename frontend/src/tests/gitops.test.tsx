@@ -9,6 +9,7 @@ import {
   syncArgoApplication,
   syncGitSource,
 } from "@/lib/api/gitops";
+import { ApiError } from "@/lib/api/http";
 import { button, click, fill, lastButton } from "./helpers";
 
 let mode = "native";
@@ -114,5 +115,50 @@ describe("GitOps", () => {
       applyToken: "canary-apply-token",
     });
     expect((secret as HTMLInputElement).value).toBe("");
+  });
+});
+
+// Both "Sync now" buttons: a refusal for volume claims is asked about, and only
+// a yes sends the sync again.
+const refusal = (claimDeletion: object) =>
+  new ApiError(409, "refused", { claimDeletion });
+
+describe("a sync that deletes volume claims", () => {
+  it("native: confirms the very commit that was shown", async () => {
+    vi.mocked(syncGitSource).mockRejectedValueOnce(
+      refusal({
+        revision: "abc123",
+        statefulSets: [{ namespace: "app", name: "db", replicas: 1 }],
+      }),
+    );
+    render(<GitOpsPage />);
+    await click(button("Sync now"));
+    await click(button("Cancel"));
+    expect(syncGitSource).toHaveBeenCalledExactlyOnceWith("s1");
+    vi.mocked(syncGitSource).mockRejectedValueOnce(
+      refusal({
+        revision: "abc123",
+        statefulSets: [{ namespace: "app", name: "db", replicas: 1 }],
+      }),
+    );
+    await click(button("Sync now"));
+    await click(button("Sync and delete the claims"));
+    expect(syncGitSource).toHaveBeenLastCalledWith("s1", "abc123");
+  });
+
+  it("Argo CD: syncs again only after a yes", async () => {
+    mode = "argocd";
+    vi.mocked(syncArgoApplication).mockRejectedValueOnce(
+      refusal({ statefulSets: [], unchecked: "other-cluster" }),
+    );
+    render(<GitOpsPage />);
+    await click(button("Sync now"));
+    expect(screen.getByText(/another cluster/)).toBeTruthy();
+    expect(syncArgoApplication).toHaveBeenCalledExactlyOnceWith(
+      "argocd",
+      "web",
+    );
+    await click(button("Sync anyway"));
+    expect(syncArgoApplication).toHaveBeenLastCalledWith("argocd", "web", true);
   });
 });

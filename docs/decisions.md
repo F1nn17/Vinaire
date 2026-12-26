@@ -262,6 +262,20 @@ not a figure. More than 200 namespaces. The memory of a namespace informer on it
 `get` on the `kube-system` namespace only, so a namespace informer needs `list`/`watch` on namespaces (nodes are already granted), and the node list's health has to be observed as the pod informer's is. A right taken away would stop
 showing within 10 s, as for pods. **Secrets and ConfigMaps are not to be moved into a cache, whatever the figures** (owner, 2026-12-24).
 
+## Volume claims and Helm/GitOps (owner's decision, Roadmap Phase 172)
+
+A person who runs a Helm upgrade or rollback or a GitOps "Sync now" that would delete volume claims is shown it and
+asked; automatic sync does not apply such a change and waits for a person. The server enforces both. Argo CD's own
+automatic sync stays Argo CD's: Vinaire says so instead of pretending to guard it.
+
+Later the same phase: ask everywhere volume claims can go (deleting a StatefulSet, Helm uninstall, a change that drops
+one, `whenDeleted: Delete` as well as `whenScaled: Delete`); move the Scale button's and the YAML editor's check to the
+server, so API callers confirm too; and take `automated` out of Vinaire's own Argo CD Application template, leaving
+existing Applications alone.
+
+For an `https` page on a plain-http request behind a proxy that is not in `trustedProxies`: warn, do not refuse. Refusing
+would break installations that work today.
+
 ## Working with agents
 
 - Work through phases one after another in a session until the context fills, then continue in a new one. Each phase ends with a commit, a CHANGELOG.md entry and a short summary (done / checked / left).

@@ -25,6 +25,7 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/gitops"
 	"github.com/f1nn17/vinaire/backend/internal/helm"
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 	"github.com/f1nn17/vinaire/backend/internal/securitychecks"
 	"github.com/f1nn17/vinaire/backend/internal/trustedproxy"
@@ -56,6 +57,8 @@ type Handler struct {
 	// Install is what Vinaire knows about its own installation (Roadmap Phase 86), for the "This installation"
 	// security checks. Nil: not known.
 	Install *securitychecks.Installation
+	// UnlistedProxy remembers an https page seen on a plain-http request (Roadmap Phase 172); nil: nothing is kept.
+	UnlistedProxy *originrule.Sighting
 
 	// search keeps each identity's object names for a few seconds (searchcache.go); the zero value is ready.
 	search searchCache

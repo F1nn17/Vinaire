@@ -6,6 +6,8 @@ import { YamlDiff } from "./YamlEditor";
 import { Dialog } from "@/components/ui/Dialog";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { scaleDownMessage } from "@/components/workloads/scaleDownMessage";
+import { ClaimDeletionConfirm } from "@/components/workloads/ClaimDeletionConfirm";
+import type { ClaimDeletion } from "@/lib/api/claims";
 import { t } from "@/lib/i18n/translate";
 import { claimDeletingScaleDown } from "./claimDeletingScaleDown";
 
@@ -14,6 +16,8 @@ export function ApplyPreviewModal({
   mode,
   busy,
   error,
+  claims = null,
+  onDeclineClaims,
   onConfirm,
   onCancel,
 }: {
@@ -21,7 +25,10 @@ export function ApplyPreviewModal({
   mode: "create" | "update";
   busy: boolean;
   error: string | null;
-  onConfirm: () => void;
+  // what the server refused to do without a yes
+  claims?: ClaimDeletion | null;
+  onDeclineClaims?: () => void;
+  onConfirm: (confirmClaimDeletion?: boolean) => void;
   onCancel: () => void;
 }) {
   const unchanged = mode === "update" && result.before === result.after;
@@ -47,9 +54,19 @@ export function ApplyPreviewModal({
         danger
         onConfirm={() => {
           setAsking(false);
-          onConfirm();
+          onConfirm(true);
         }}
         onCancel={() => setAsking(false)}
+      />
+    );
+
+  if (claims)
+    return (
+      <ClaimDeletionConfirm
+        claims={claims}
+        confirmLabel="Confirm apply"
+        onConfirm={() => onConfirm(true)}
+        onCancel={() => onDeclineClaims?.()}
       />
     );
 
@@ -99,7 +116,9 @@ export function ApplyPreviewModal({
           </button>
           <button
             type="button"
-            onClick={claimsTarget === null ? onConfirm : () => setAsking(true)}
+            onClick={
+              claimsTarget === null ? () => onConfirm() : () => setAsking(true)
+            }
             disabled={busy || unchanged}
             className="rounded-lg bg-accent px-3.5 py-2 text-[12.5px] font-semibold text-white disabled:opacity-60"
           >

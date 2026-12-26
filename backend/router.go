@@ -51,6 +51,17 @@ func originRule(cfg config.Config, proxies trustedproxy.Set, mode authn.Mode) or
 	}
 }
 
+// observeOrigin notes an https Origin on a plain-http request, for the "This installation" checks. It sits behind the
+// session, so that someone who is not signed in cannot raise the warning, and it refuses nothing.
+func observeOrigin(s *originrule.Sighting, rule originrule.Rule) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			s.Observe(rule, r)
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 func newRouter(d routerDeps) *chi.Mux {
 	cfg, auth, workloadsHandler := d.cfg, d.auth, d.h
 	streamHandler, logsHandler, execHandler, provisionStream, writeLimiter := d.streamHandler, d.logsHandler, d.execHandler, d.provisionStream, d.writeLimiter
@@ -129,6 +140,7 @@ func newRouter(d routerDeps) *chi.Mux {
 	registry := workloadsHandler.ClusterAdmin()
 	r.Route("/api/v1", func(protected chi.Router) {
 		protected.Use(auth.Middleware)
+		protected.Use(observeOrigin(d.h.UnlistedProxy, originRule(cfg, d.h.TrustedProxies, auth.Mode)))
 		protected.Use(api.ReadDeadline(api.ClusterReadTimeout))
 
 		protected.Get("/search", workloadsHandler.Search)

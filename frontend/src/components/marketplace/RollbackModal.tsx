@@ -6,6 +6,9 @@ import { useReleaseHistory } from "@/lib/hooks/useCatalog";
 import { friendlyErrorMessage } from "@/lib/api/errors";
 import { applyErrorMessage } from "@/components/editor/useYamlApply";
 import { Dialog } from "@/components/ui/Dialog";
+import { ClaimDeletionConfirm } from "@/components/workloads/ClaimDeletionConfirm";
+import { claimDeletionOf, type ClaimDeletion } from "@/lib/api/claims";
+import { t } from "@/lib/i18n/translate";
 
 // Roll a release back to an earlier revision. Helm records the rollback as a
 // new revision with the old one's content, so history is never rewritten.
@@ -29,20 +32,37 @@ export function RollbackModal({
 
   const earlier = (data ?? []).filter((r) => r.revision !== release.revision);
 
-  async function submit() {
+  const [claims, setClaims] = useState<ClaimDeletion | null>(null);
+
+  async function submit(confirmed = false) {
     if (revision === null) return;
+    setClaims(null);
     setBusy(true);
     setError(null);
     try {
-      await rollbackRelease(release.namespace, release.name, revision);
+      if (confirmed)
+        await rollbackRelease(release.namespace, release.name, revision, true);
+      else await rollbackRelease(release.namespace, release.name, revision);
       setDone(true);
       onDone();
     } catch (err) {
-      setError(applyErrorMessage(err));
+      const refused = claimDeletionOf(err);
+      if (refused) setClaims(refused);
+      else setError(applyErrorMessage(err));
     } finally {
       setBusy(false);
     }
   }
+
+  if (claims)
+    return (
+      <ClaimDeletionConfirm
+        claims={claims}
+        confirmLabel={t("Roll back and delete the claims")}
+        onConfirm={() => void submit(true)}
+        onCancel={() => setClaims(null)}
+      />
+    );
 
   return (
     <Dialog

@@ -198,7 +198,7 @@ func clusterChanges(t *testing.T) map[string]change {
 		},
 		"sync an Argo CD application": {
 			handler: func(h *Handler) http.HandlerFunc { return h.GitOpsArgoSync }, params: map[string]string{"namespace": "argocd", "name": "shop"},
-			canned: map[string]any{"/apis/argoproj.io/v1alpha1/namespaces/argocd/applications/shop": kind("argoproj.io/v1alpha1", "Application", object("shop", map[string]any{})),
+			canned: map[string]any{"/apis/argoproj.io/v1alpha1/namespaces/argocd/applications/shop": kind("argoproj.io/v1alpha1", "Application", object("shop", map[string]any{"status": map[string]any{"sync": map[string]any{"status": "Synced"}}})),
 				"PATCH /apis/argoproj.io/v1alpha1/namespaces/argocd/applications/shop": kind("argoproj.io/v1alpha1", "Application", object("shop", map[string]any{}))},
 			record: "gitops-argocd-sync", name: "shop",
 		},

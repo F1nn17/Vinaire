@@ -82,6 +82,7 @@ type runtime struct {
 	status   Status
 	lastKeys map[string]ObjectRef
 	warnings []string
+	heldSeen string // what was last put on record as waiting for a person
 }
 
 // NewManager builds a manager. store may be nil, in which case every write

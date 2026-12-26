@@ -293,10 +293,8 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: default
-  syncPolicy:
-    automated:
-      prune: false
-      selfHeal: true
+  # No "automated" policy: Argo CD waits for "Sync now", where Vinaire asks before
+  # volume claims can be deleted. Automatic sync can't be asked.
 `,
 };
 

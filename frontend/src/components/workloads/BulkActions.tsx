@@ -20,6 +20,7 @@ import {
   deleteService,
   deleteStatefulSet,
 } from "@/lib/api/workloadDelete";
+import { useClaimGuard } from "./useClaimGuard";
 import { Dialog } from "@/components/ui/Dialog";
 
 // Roadmap Phase 58: the bar above a list that has rows ticked, and the window that runs the
@@ -99,13 +100,25 @@ export function BulkBar({
   );
 }
 
-function run(kind: BulkKind, action: Action, item: BulkItem): Promise<void> {
+// a StatefulSet's delete goes through `guard`, which asks when volume claims would go with it
+function run(
+  kind: BulkKind,
+  action: Action,
+  item: BulkItem,
+  guard: ReturnType<typeof useClaimGuard>["guard"],
+): Promise<void> {
   if (action === "restart") return restartDeployment(item.namespace, item.name);
   switch (kind) {
     case "deployments":
       return deleteDeployment(item.namespace, item.name);
     case "statefulsets":
-      return deleteStatefulSet(item.namespace, item.name);
+      return guard("Delete", (yes) =>
+        yes
+          ? deleteStatefulSet(item.namespace, item.name, true)
+          : deleteStatefulSet(item.namespace, item.name),
+      ).then((done) => {
+        if (!done) throw new Error(t("Kept: you didn't confirm"));
+      });
     case "daemonsets":
       return deleteDaemonSet(item.namespace, item.name);
     case "jobs":
@@ -135,7 +148,7 @@ function deleteNote(kind: BulkKind): string {
     case "deployments":
       return "Each deployment is deleted with its pods. This can't be undone.";
     case "statefulsets":
-      return "Each StatefulSet is deleted with its pods; the volume claims it created stay. This can't be undone.";
+      return "Each StatefulSet is deleted with its pods; the volume claims it created stay, unless its retention policy deletes them (you are asked first). This can't be undone.";
     case "daemonsets":
       return "Each DaemonSet is deleted with its pods on every node. This can't be undone.";
     case "jobs":
@@ -164,6 +177,7 @@ function BulkModal({
   const [results, setResults] = useState<BulkResult[]>([]);
   const [typed, setTyped] = useState("");
   const stop = useRef<AbortController | null>(null);
+  const { guard, claimDialog } = useClaimGuard();
   const destructive = action === "delete";
   // deleting needs the count typed, so a reflex "Enter" can't remove a pile of objects
   const confirmed = !destructive || typed.trim() === String(items.length);
@@ -174,7 +188,12 @@ function BulkModal({
     const ctl = new AbortController();
     stop.current = ctl;
     setPhase("running");
-    await runBulk(items, (i) => run(kind, action, i), setResults, ctl.signal);
+    await runBulk(
+      items,
+      (i) => run(kind, action, i, guard),
+      setResults,
+      ctl.signal,
+    );
     setPhase("done");
   }
 
@@ -310,6 +329,7 @@ function BulkModal({
           </>
         )}
       </div>
+      {claimDialog}
     </Dialog>
   );
 }
