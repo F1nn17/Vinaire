@@ -16,6 +16,8 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/remotecommand"
 	utilexec "k8s.io/client-go/util/exec"
+
+	"github.com/f1nn17/vinaire/backend/internal/kubeclient"
 )
 
 // Measuring how full a volume claim is when the kubelet doesn't say (local-path and the like): `du` in a pod
@@ -112,7 +114,7 @@ func MeasureMount(ctx context.Context, clientset kubernetes.Interface, cfg *rest
 	return measureWith(ctx, m.Path, func(ctx context.Context, command []string) (string, error) {
 		req := clientset.CoreV1().RESTClient().Post().Resource("pods").Namespace(namespace).Name(m.Pod).SubResource("exec").
 			VersionedParams(&corev1.PodExecOptions{Container: m.Container, Command: command, Stdout: true, Stderr: true}, scheme.ParameterCodec)
-		executor, err := remotecommand.NewSPDYExecutor(cfg, http.MethodPost, req.URL())
+		executor, err := kubeclient.NewSPDYExecutor(cfg, http.MethodPost, req.URL())
 		if err != nil {
 			return "", err
 		}

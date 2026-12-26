@@ -158,7 +158,13 @@ func IsPrivate(ip net.IP) bool {
 // allowed when allowLoopback is set: a Kubernetes API on 127.0.0.1 is a normal
 // thing (k3d, kind), while link-local, multicast and unspecified never are.
 func DialContext(allowLoopback bool) func(ctx context.Context, network, address string) (net.Conn, error) {
-	d := &net.Dialer{
+	return Dialer(allowLoopback).DialContext
+}
+
+// Dialer is DialContext for a transport that takes a *net.Dialer and not a function (client-go's SPDY round
+// tripper, through internal/kubeclient).
+func Dialer(allowLoopback bool) *net.Dialer {
+	return &net.Dialer{
 		Timeout: 10 * time.Second,
 		Control: func(_, address string, _ syscall.RawConn) error {
 			host, _, err := net.SplitHostPort(address)
@@ -175,7 +181,6 @@ func DialContext(allowLoopback bool) func(ctx context.Context, network, address 
 			return nil
 		},
 	}
-	return d.DialContext
 }
 
 // Client returns an HTTP client with the guard. The check runs in the dialer's

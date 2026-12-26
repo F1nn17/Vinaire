@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arrows are off. A person who may not list autoscalers is told that they could not be checked.
 
 ### Fixed
+- **Terminals and port-forwards of an added cluster go through the dial guard** (Roadmap Phase 163). Vinaire refuses to
+  connect an added cluster to link-local (cloud metadata), multicast and unspecified addresses, but pod terminals,
+  volume measurements and port-forwards did not pass that check: client-go's SPDY transport does not use it. They do now;
+  TLS verification and the use of an HTTP proxy are as before.
 - **A panic in a request no longer prints its value** (Roadmap Phase 159). The router's recovery wrote it to stderr, and it
   can quote cluster data. The log now has the panic's type, the stack, the request id and the route pattern; the value only
   for Go's own runtime errors. The answer is `500` with `{"error":"internal error"}` (before, an empty body), and

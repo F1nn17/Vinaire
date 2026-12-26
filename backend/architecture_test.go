@@ -40,7 +40,7 @@ var allowedImports = map[string][]string{
 	"api/machine":      {"api/respond", "provision"},
 	"api/clusteradmin": {"api/machine", "api/respond", "clusters", "provision", "safego"},
 	"api/signin":       {"api/respond", "authn", "clusters", "keycloak", "netguard", "oidcbroker", "trustedproxy"},
-	"stream":           {"audit", "authn", "clusters", "k8s", "provision", "rows", "safego"},
+	"stream":           {"audit", "authn", "clusters", "k8s", "kubeclient", "provision", "rows", "safego"},
 
 	"authn":      {"safego", "trustedproxy"},
 	"clusters":   {"keyprovider", "kubeclient", "netguard", "safego"},
@@ -51,7 +51,7 @@ var allowedImports = map[string][]string{
 	"oidcbroker": {"authn"},
 
 	"apps": {}, "audit": {}, "backup": {}, "config": {}, "diagnose": {}, "instances": {}, "keycloak": {}, "keyprovider": {},
-	"kubeclient": {}, "leader": {}, "logging": {}, "metrics": {}, "metricsstack": {}, "netguard": {}, "provision": {"safego"},
+	"kubeclient": {"netguard"}, "leader": {}, "logging": {}, "metrics": {}, "metricsstack": {}, "netguard": {}, "provision": {"safego"},
 	"redisstore": {}, "rows": {}, "safego": {}, "securitychecks": {}, "tracing": {}, "trustedproxy": {},
 }
 

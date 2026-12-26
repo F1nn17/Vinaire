@@ -74,7 +74,7 @@ func (e *Entry) SetType(t string) {
 // auth field is cleared first so the caller's token is the only credential
 // in effect. Exposed separately from ClientsetForToken because
 // internal/stream's exec bridge needs the *rest.Config itself (for
-// remotecommand.NewSPDYExecutor), not just a Clientset built from it.
+// kubeclient.NewSPDYExecutor), not just a Clientset built from it.
 func (e *Entry) RESTConfigForToken(token string) *rest.Config {
 	cfg := rest.CopyConfig(e.RESTConfig)
 	cfg.BearerToken = token

@@ -20,6 +20,7 @@ import (
 	"k8s.io/client-go/tools/portforward"
 	"k8s.io/client-go/transport/spdy"
 
+	"github.com/f1nn17/vinaire/backend/internal/kubeclient"
 	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
 
@@ -47,7 +48,7 @@ func DialPodPort(ctx context.Context, clientset *kubernetes.Clientset, cfg *rest
 		Name(pod).
 		SubResource("portforward")
 
-	rt, upgrader, err := spdy.RoundTripperFor(cfg)
+	rt, upgrader, err := kubeclient.SPDYRoundTripper(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("port-forward transport: %w", err)
 	}
