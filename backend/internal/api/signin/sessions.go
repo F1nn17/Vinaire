@@ -1,4 +1,4 @@
-package api
+package signin
 
 import (
 	"errors"
@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 )
 
@@ -27,35 +28,35 @@ type sessionRow struct {
 
 // Sessions handles GET /api/v1/auth/sessions.
 func (h *Handler) Sessions(w http.ResponseWriter, r *http.Request) {
-	if !h.requireVinaireRight(w, r, "auth", "get") {
+	if !h.host.RequireRight(w, r, "auth", "get") {
 		return
 	}
-	lister, ok := h.Auth.Sessions.(authn.Lister)
-	if !ok || h.Auth.Mode == authn.ModeDisabled {
-		respondJSON(w, map[string]any{"sessions": []sessionRow{}, "shared": false})
+	lister, ok := h.cfg.Auth.Sessions.(authn.Lister)
+	if !ok || h.cfg.Auth.Mode == authn.ModeDisabled {
+		respond.JSON(w, map[string]any{"sessions": []sessionRow{}, "shared": false})
 		return
 	}
 	cur := ""
 	if sess, ok := authn.FromContext(r.Context()); ok {
 		cur = authn.Ref(sess.ID)
 	}
-	_, shared := h.Auth.Sessions.(*authn.SharedStore)
+	_, shared := h.cfg.Auth.Sessions.(*authn.SharedStore)
 	rows := []sessionRow{}
 	for _, s := range lister.List() {
 		rows = append(rows, sessionRow{Ref: s.Ref, Owner: s.Owner, Username: s.Username, ExpiresAt: s.ExpiresAt, Current: s.Ref == cur})
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ExpiresAt.After(rows[j].ExpiresAt) })
-	respondJSON(w, map[string]any{"sessions": rows, "shared": shared})
+	respond.JSON(w, map[string]any{"sessions": rows, "shared": shared})
 }
 
 // RevokeSession handles DELETE /api/v1/auth/sessions/{ref}.
 func (h *Handler) RevokeSession(w http.ResponseWriter, r *http.Request) {
-	if !h.requireVinaireRight(w, r, "auth", "delete") {
+	if !h.host.RequireRight(w, r, "auth", "delete") {
 		return
 	}
-	lister, ok := h.Auth.Sessions.(authn.Lister)
-	if !ok || h.Auth.Mode == authn.ModeDisabled {
-		respondError(w, http.StatusConflict, "there are no sessions to end")
+	lister, ok := h.cfg.Auth.Sessions.(authn.Lister)
+	if !ok || h.cfg.Auth.Mode == authn.ModeDisabled {
+		respond.Error(w, http.StatusConflict, "there are no sessions to end")
 		return
 	}
 	ref := chi.URLParam(r, "ref")
@@ -66,23 +67,23 @@ func (h *Handler) RevokeSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(ref) < 8 || len(ref) > 16 {
-		respondError(w, http.StatusNotFound, "no such session")
+		respond.Error(w, http.StatusNotFound, "no such session")
 		return
 	}
 	found, err := lister.Revoke(ref)
 	if errors.Is(err, authn.ErrNotReplicated) {
-		h.auditLog(r, "session-revoke", "", ref, "owner", owner, "username", who, "replica_confirmed", false)
-		respondJSON(w, map[string]string{"status": authn.StatusUnconfirmed})
+		h.host.Audit(r, "session-revoke", "", ref, "owner", owner, "username", who, "replica_confirmed", false)
+		respond.JSON(w, map[string]string{"status": authn.StatusUnconfirmed})
 		return
 	}
 	if err != nil {
-		respondError(w, http.StatusServiceUnavailable, "the session could not be ended — the shared session store did not accept the change; it is still valid, try again")
+		respond.Error(w, http.StatusServiceUnavailable, "the session could not be ended — the shared session store did not accept the change; it is still valid, try again")
 		return
 	}
 	if !found {
-		respondError(w, http.StatusNotFound, "no such session")
+		respond.Error(w, http.StatusNotFound, "no such session")
 		return
 	}
-	h.auditLog(r, "session-revoke", "", ref, "owner", owner, "username", who)
-	respondJSON(w, map[string]string{"status": "ok"})
+	h.host.Audit(r, "session-revoke", "", ref, "owner", owner, "username", who)
+	respond.JSON(w, map[string]string{"status": "ok"})
 }

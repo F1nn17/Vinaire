@@ -42,7 +42,7 @@ func TestCoverageGateIsWiredIn(t *testing.T) {
 	if baseline.Go <= 0 || baseline.Frontend <= 0 || baseline.Screens <= 0 {
 		t.Errorf("the coverage baseline must hold the three numbers: %+v", baseline)
 	}
-	for _, pkg := range []string{"internal/api", "internal/api/backups", "internal/authn", "internal/clusters", "internal/gitops", "internal/oidcbroker", "internal/stream"} {
+	for _, pkg := range []string{"internal/api", "internal/api/backups", "internal/api/catalog", "internal/api/clusteradmin", "internal/api/machine", "internal/api/signin", "internal/authn", "internal/clusters", "internal/gitops", "internal/oidcbroker", "internal/stream"} {
 		if baseline.GoPackages[pkg] <= 0 {
 			t.Errorf("no coverage minimum for %s (a loss there could be paid for elsewhere)", pkg)
 		}

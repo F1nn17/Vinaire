@@ -1,4 +1,4 @@
-package api
+package clusteradmin
 
 import (
 	"context"
@@ -8,7 +8,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/f1nn17/vinaire/backend/internal/api/nodes"
+	"github.com/f1nn17/vinaire/backend/internal/api/machine"
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 )
@@ -22,9 +23,9 @@ import (
 // without secrets. See internal/api/nodes/provision.go.
 
 type clusterSSHRequest struct {
-	Provider string          `json:"provider"`
-	Name     string          `json:"name"`
-	Node     nodes.SSHTarget `json:"node"`
+	Provider string            `json:"provider"`
+	Name     string            `json:"name"`
+	Node     machine.SSHTarget `json:"node"`
 	// Address is how the cluster will be reached (and what its certificate must
 	// cover); defaults to the SSH host. ServerURL overrides the whole API URL.
 	Address   string `json:"address"`
@@ -32,7 +33,7 @@ type clusterSSHRequest struct {
 	Version   string `json:"version"`
 	Type      string `json:"type"`
 	// Kubeadm configures a kubeadm install (create mode); ignored for k3s.
-	Kubeadm nodes.KubeadmRequest `json:"kubeadm"`
+	Kubeadm machine.KubeadmRequest `json:"kubeadm"`
 }
 
 // ClusterSSHStart returns the handler for POST /api/v1/clusters/{import,create}-ssh.
@@ -40,85 +41,85 @@ func (h *Handler) ClusterSSHStart(mode string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		// it adds a cluster to Vinaire's registry as well as running code on a server
-		if !h.requireVinaireRight(w, r, "clusters", "create") {
+		if !h.host.RequireRight(w, r, "clusters", "create") {
 			return
 		}
-		if !nodes.ProvisioningEnabled(w, h.Provisions) || !h.requireSecureTransport(w, r) {
+		if !machine.ProvisioningEnabled(w, h.cfg.Provisions) || !h.host.SecureTransport(w, r) {
 			return
 		}
-		if h.ClusterStore == nil {
-			respondError(w, http.StatusServiceUnavailable, "cluster management is unavailable here: run Vinaire in a cluster, or set VINAIRE_DATA_DIR so there is somewhere to keep the encrypted registry")
+		if h.cfg.Store == nil {
+			respond.Error(w, http.StatusServiceUnavailable, "cluster management is unavailable here: run Vinaire in a cluster, or set VINAIRE_DATA_DIR so there is somewhere to keep the encrypted registry")
 			return
 		}
-		_, clientset, ok := h.resolveCluster(w, r)
-		if !ok || !nodes.RequireNodeCreate(r.Context(), w, clientset) {
+		clientset, ok := h.host.Clientset(w, r)
+		if !ok || !machine.RequireNodeCreate(r.Context(), w, clientset) {
 			return
 		}
 
 		var req clusterSSHRequest
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, nodes.MaxProvisionBody))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, machine.MaxProvisionBody))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&req); err != nil {
-			respondError(w, http.StatusBadRequest, "invalid request body")
+			respond.Error(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
 
 		provider, err := provision.ProviderByName(req.Provider)
 		if err != nil {
-			respondError(w, http.StatusBadRequest, err.Error())
+			respond.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		node, err := req.Node.ToTarget("server")
 		if err != nil {
-			respondError(w, http.StatusBadRequest, err.Error())
+			respond.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		name := strings.TrimSpace(req.Name)
 		if !clusterNameRe.MatchString(name) {
-			respondError(w, http.StatusBadRequest, "cluster name must be 1-63 letters, digits, '.', '_' or '-'")
+			respond.Error(w, http.StatusBadRequest, "cluster name must be 1-63 letters, digits, '.', '_' or '-'")
 			return
 		}
 		// Fail before touching the server if the name is taken — otherwise a
 		// fresh install would succeed and then fail to register.
-		if _, exists := h.Clusters.Get(name); exists {
-			respondError(w, http.StatusConflict, "a cluster named "+name+" is already configured")
+		if _, exists := h.cfg.Registry.Get(name); exists {
+			respond.Error(w, http.StatusConflict, "a cluster named "+name+" is already configured")
 			return
 		}
 		if req.Address != "" && net.ParseIP(req.Address) == nil && !validHostname(req.Address) {
-			respondError(w, http.StatusBadRequest, "address must be an IP address or a hostname")
+			respond.Error(w, http.StatusBadRequest, "address must be an IP address or a hostname")
 			return
 		}
 		if req.ServerURL != "" {
 			if err := provision.ValidateServerURL(req.ServerURL); err != nil {
-				respondError(w, http.StatusBadRequest, err.Error())
+				respond.Error(w, http.StatusBadRequest, err.Error())
 				return
 			}
 		}
 		var kubeadmOpts provision.KubeadmOptions
 		if provider.Name() == "k3s" {
 			if err := provision.ValidateVersion(req.Version); err != nil {
-				respondError(w, http.StatusBadRequest, err.Error())
+				respond.Error(w, http.StatusBadRequest, err.Error())
 				return
 			}
 		} else if mode == provision.ModeCreate {
 			var err error
 			if kubeadmOpts, err = req.Kubeadm.Options(); err != nil {
-				respondError(w, http.StatusBadRequest, err.Error())
+				respond.Error(w, http.StatusBadRequest, err.Error())
 				return
 			}
 		}
 		if req.Type != "" && !clusters.ValidType(req.Type) {
-			respondError(w, http.StatusBadRequest, "unknown cluster type")
+			respond.Error(w, http.StatusBadRequest, "unknown cluster type")
 			return
 		}
 
-		job, err := h.Provisions.New(ownerKey(r), provider.Name(), req.Node.Host)
+		job, err := h.cfg.Provisions.New(h.host.Owner(r), provider.Name(), req.Node.Host)
 		if err != nil {
 			if errors.Is(err, provision.ErrTooManyJobs) {
-				respondError(w, http.StatusTooManyRequests, err.Error())
+				respond.Error(w, http.StatusTooManyRequests, err.Error())
 				return
 			}
-			respondError(w, http.StatusInternalServerError, "couldn't start the run")
+			respond.Error(w, http.StatusInternalServerError, "couldn't start the run")
 			return
 		}
 
@@ -140,13 +141,13 @@ func (h *Handler) ClusterSSHStart(mode string) http.HandlerFunc {
 			"mode", mode, "provider", provider.Name(), "host", node.Host, "port", node.Port,
 			"username", node.Creds.Username, "authType", req.Node.Auth.Type, "cluster", name, "job", job.ID,
 		}
-		h.auditLog(r, "provision-cluster", "", name, auditExtra...)
+		h.host.Audit(r, "provision-cluster", "", name, auditExtra...)
 
 		job.Step("Starting")
 		provision.StartCluster(job, provision.ClusterRequest{
 			Provider: provider.Name(), Mode: mode, Node: node,
 			Address: req.Address, ServerURL: req.ServerURL, Version: req.Version,
-			Kubeadm: kubeadmOpts, Dial: h.SSHDial,
+			Kubeadm: kubeadmOpts, Dial: h.cfg.SSHDial,
 		}, provision.ClusterHooks{
 			Register: func(ctx context.Context, kubeconfig provision.Secret, serverURL string, log provision.LogFunc) (string, error) {
 				info, err := clusters.ParseKubeconfig([]byte(kubeconfig.Reveal()), clusters.ParseOptions{ServerOverride: serverURL})
@@ -168,12 +169,12 @@ func (h *Handler) ClusterSSHStart(mode string) http.HandlerFunc {
 					result = "failed"
 					extra = append(extra, "error", err.Error())
 				}
-				h.auditLog(r, "provision-cluster-"+result, "", name, extra...)
+				h.host.Audit(r, "provision-cluster-"+result, "", name, extra...)
 			},
 		})
 
 		w.WriteHeader(http.StatusAccepted)
-		respondJSON(w, nodes.Started{JobID: job.ID})
+		respond.JSON(w, machine.Started{JobID: job.ID})
 	}
 }
 

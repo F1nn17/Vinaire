@@ -179,7 +179,7 @@ func clusterChanges(t *testing.T) map[string]change {
 			bad: []badRequest{{why: "system namespace", params: system, body: `{}`}, {why: "not JSON", body: `{`}},
 		},
 		"upgrade an instance": {
-			handler: func(h *Handler) http.HandlerFunc { return h.UpgradeInstance }, params: db, body: `{"tag":"16.2","confirmName":"db"}`,
+			handler: func(h *Handler) http.HandlerFunc { return h.Marketplace().UpgradeInstance }, params: db, body: `{"tag":"16.2","confirmName":"db"}`,
 			canned: map[string]any{"/apis/apps/v1/namespaces/app/statefulsets": databases(),
 				"PATCH /apis/apps/v1/namespaces/app/statefulsets/db": kind("apps/v1", "StatefulSet", object("db", map[string]any{}))},
 			record: "instance-upgrade", name: "db",
@@ -187,12 +187,12 @@ func clusterChanges(t *testing.T) map[string]change {
 				{why: "system namespace", params: system, body: `{"tag":"16.2","confirmName":"db"}`}},
 		},
 		"uninstall a release": {
-			handler: func(h *Handler) http.HandlerFunc { return h.CatalogUninstall }, params: web, body: `{"confirmName":"web"}`,
+			handler: func(h *Handler) http.HandlerFunc { return h.Marketplace().CatalogUninstall }, params: web, body: `{"confirmName":"web"}`,
 			canned: helmStore, record: "helm-uninstall", name: "web",
 			bad: []badRequest{{why: "wrong confirmation", body: `{"confirmName":"other"}`}},
 		},
 		"roll a release back": {
-			handler: func(h *Handler) http.HandlerFunc { return h.CatalogRollback }, params: web, body: `{"revision":1}`,
+			handler: func(h *Handler) http.HandlerFunc { return h.Marketplace().CatalogRollback }, params: web, body: `{"revision":1}`,
 			canned: helmStore, record: "helm-rollback", name: "web",
 			bad: []badRequest{{why: "no revision", body: `{}`}, {why: "unknown field", body: `{"revision":1,"force":true}`}},
 		},

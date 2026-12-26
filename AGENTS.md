@@ -137,7 +137,7 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 
 ## Phase 116 rules (audit of 2026-12-10)
 
-- **Settings are reconciled from the sealed Secret** (`internal/api/configsync.go`, `gitops.Manager.Sync`): the registry, Keycloak sign-in and GitOps sources are re-read every `CONFIG_SYNC_INTERVAL` on every replica. A change handler persists first (version-checked read-modify-write: `clusters.UpdateRegistry`/`UpdateDocument`) and the loop applies; an unreadable Secret keeps the last state; a cluster with `Removable=false` is never touched. A new piece of runtime configuration joins this loop.
+- **Settings are reconciled from the sealed Secret** (`internal/api/configsync.go` with the halves in `internal/api/clusteradmin/reconcile.go` and `internal/api/signin/reconcile.go`, `gitops.Manager.Sync`): the registry, Keycloak sign-in and GitOps sources are re-read every `CONFIG_SYNC_INTERVAL` on every replica. A change handler persists first (version-checked read-modify-write: `clusters.UpdateRegistry`/`UpdateDocument`) and the loop applies; an unreadable Secret keeps the last state; a cluster with `Removable=false` is never touched. A new piece of runtime configuration joins this loop.
 - **`AUTH_ALLOW_INSECURE_TOKEN_LOGIN` relaxes token sign-in only**; `requireSecureTransport` never reads it. Don't widen it.
 - **`/readyz` is the one probe that uses Vinaire's own identity** (`GET /version`, no data returned). Nothing else may.
 - **A session renewal goes through `KV.ReplaceGuarded`** (size limits, never re-creates a key).

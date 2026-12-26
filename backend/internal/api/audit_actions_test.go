@@ -266,14 +266,14 @@ const installDemo = `{"repo":"fake","chart":"demo","version":"1.0.0","namespace"
 
 func TestACatalogInstallAndUpgradeAreOnRecordWithoutTheValues(t *testing.T) {
 	hs, subject := catalogHarness(t)
-	if w := hs.act(hs.h.CatalogInstall, nil, installDemo); w.Code != http.StatusCreated {
+	if w := hs.act(hs.h.Marketplace().CatalogInstall, nil, installDemo); w.Code != http.StatusCreated {
 		t.Fatalf("install: %d %s", w.Code, w.Body)
 	}
 	e := hs.recorded(t, subject, "helm-install", "app", "web", "HELM-VALUE-SECRET")
 	if e.Detail["chart"] != "demo" || e.Detail["repo"] != "fake" || e.Detail["version"] != "1.0.0" {
 		t.Errorf("detail: %+v", e.Detail)
 	}
-	w := hs.act(hs.h.CatalogUpgrade, map[string]string{"namespace": "app", "name": "web"},
+	w := hs.act(hs.h.Marketplace().CatalogUpgrade, map[string]string{"namespace": "app", "name": "web"},
 		`{"repo":"fake","chart":"demo","version":"1.1.0","values":"password: HELM-VALUE-SECRET"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("upgrade: %d %s", w.Code, w.Body)
@@ -287,7 +287,7 @@ func TestACatalogInstallAndUpgradeAreOnRecordWithoutTheValues(t *testing.T) {
 // The UI installs through a background job: the record is written when it ends, still in the person's name.
 func TestABackgroundCatalogInstallIsOnRecord(t *testing.T) {
 	hs, subject := catalogHarness(t)
-	if w := hs.act(hs.h.CatalogStartInstallJob, nil, installDemo); w.Code != http.StatusAccepted {
+	if w := hs.act(hs.h.Marketplace().CatalogStartInstallJob, nil, installDemo); w.Code != http.StatusAccepted {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	hs.recorded(t, subject, "helm-install", "app", "web", "HELM-VALUE-SECRET")
@@ -342,7 +342,7 @@ func TestAClusterMadeOverSSHIsOnRecordFromStartToEnd(t *testing.T) {
 			// the kubeconfig on a server names its loopback; the address given to the run replaces it
 			kubeconfig = strings.Replace(kubeconfig, edge.srv.URL, "https://127.0.0.1:6443", 1)
 			body := fmt.Sprintf(`{"provider":"k3s","name":"edge","serverUrl":%q,"node":%s}`, edge.srv.URL, sshNode)
-			if w := hs.act(hs.h.ClusterSSHStart(mode), nil, body); w.Code != http.StatusAccepted {
+			if w := hs.act(hs.h.ClusterAdmin().ClusterSSHStart(mode), nil, body); w.Code != http.StatusAccepted {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
 			secrets := []string{"SSH-PASSWORD-VALUE", "KUBECONFIG-TOKEN-SECRET"}
@@ -366,7 +366,7 @@ func TestAnImportedKubeconfigIsOnRecord(t *testing.T) {
 	hs, subject := clusterHarness(t)
 	_, kubeconfig := secondCluster(t, hs)
 	body, _ := json.Marshal(map[string]string{"name": "edge", "kubeconfig": kubeconfig})
-	if w := hs.act(hs.h.ImportKubeconfig, nil, string(body)); w.Code != http.StatusOK {
+	if w := hs.act(hs.h.ClusterAdmin().ImportKubeconfig, nil, string(body)); w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	e := hs.recorded(t, subject, "add_cluster", "", "edge", "KUBECONFIG-TOKEN-SECRET")
@@ -392,7 +392,7 @@ func TestADiscoveredClusterIsOnRecord(t *testing.T) {
 	var found struct {
 		Candidates []struct{ ID, Server string }
 	}
-	if w := hs.act(hs.h.DiscoverClusters, nil, ""); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &found) != nil {
+	if w := hs.act(hs.h.ClusterAdmin().DiscoverClusters, nil, ""); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &found) != nil {
 		t.Fatalf("discover: %d %s", w.Code, w.Body)
 	}
 	for _, c := range found.Candidates {
@@ -400,7 +400,7 @@ func TestADiscoveredClusterIsOnRecord(t *testing.T) {
 			continue
 		}
 		body, _ := json.Marshal(map[string]string{"id": c.ID, "name": "edge"})
-		if w := hs.act(hs.h.AddDiscoveredCluster, nil, string(body)); w.Code != http.StatusOK {
+		if w := hs.act(hs.h.ClusterAdmin().AddDiscoveredCluster, nil, string(body)); w.Code != http.StatusOK {
 			t.Fatalf("add: %d %s", w.Code, w.Body)
 		}
 		e := hs.recorded(t, subject, "add_cluster", "", "edge", "KUBECONFIG-TOKEN-SECRET")
@@ -437,16 +437,16 @@ func TestTheKeycloakThemeChangeIsOnRecordWithoutThePassword(t *testing.T) {
 	subject := hs.signIn(t)
 	hs.api.grant("viewer", allVinaireRights...)
 	docs := newFakeDocs(true)
-	raw, _ := json.Marshal(storedOIDC{KeycloakURL: kc.URL, Realm: "vinaire", Issuer: kc.URL + "/realms/vinaire", ClientID: "vinaire"})
-	_ = docs.SaveDoc(context.Background(), authDocName, raw)
+	raw, _ := json.Marshal(map[string]string{"keycloakUrl": kc.URL, "realm": "vinaire", "issuer": kc.URL + "/realms/vinaire", "clientId": "vinaire"})
+	_ = docs.SaveDoc(context.Background(), "auth-oidc", raw)
 	hs.h.AuthDocs, hs.h.OIDCAllowInsecure, hs.h.ProvisionAllowInsecure = docs, true, true
 	secrets := []string{"kc-admin-pass", "KC-ACCESS-TOKEN", "WRONG-ADMIN-PASS"}
 
-	if w := hs.act(hs.h.KeycloakLoginTheme, nil, `{"adminUser":"admin","adminPassword":"WRONG-ADMIN-PASS"}`); w.Code != http.StatusUnauthorized {
+	if w := hs.act(hs.h.SignIn().KeycloakLoginTheme, nil, `{"adminUser":"admin","adminPassword":"WRONG-ADMIN-PASS"}`); w.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong password: %d %s", w.Code, w.Body)
 	}
 	hs.recorded(t, subject, "keycloak-login-theme-failed", "", "vinaire", secrets...)
-	if w := hs.act(hs.h.KeycloakLoginTheme, nil, `{"adminUser":"admin","adminPassword":"kc-admin-pass"}`); w.Code != http.StatusOK {
+	if w := hs.act(hs.h.SignIn().KeycloakLoginTheme, nil, `{"adminUser":"admin","adminPassword":"kc-admin-pass"}`); w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	if e := hs.recorded(t, subject, "keycloak-login-theme", "", "vinaire", secrets...); e.Detail["result"] != "updated" {

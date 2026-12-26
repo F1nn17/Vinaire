@@ -38,7 +38,8 @@ a server outside the cluster and runs the k3s installer there **as root**.
 It is not a Kubernetes write, but it is the highest-risk thing Vinaire does —
 a compromised Vinaire could use it to run code on any machine whose
 credentials a user types in. Code: `internal/provision` (SSH, `ClusterProvisioner`,
-k3s provider, jobs), `internal/api/nodes/provision.go`, `internal/api/transport.go` (the HTTPS rule),
+k3s provider, jobs), `internal/api/nodes/provision.go`, `internal/api/machine` (how a request names a machine, the `create nodes` check),
+`internal/api/clusteradmin/ssh.go` (a cluster over SSH), `internal/api/transport.go` (the HTTPS rule),
 `internal/stream/provision.go`.
 Keep every one of these rules when touching it:
 

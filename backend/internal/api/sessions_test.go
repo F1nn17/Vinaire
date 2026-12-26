@@ -20,7 +20,7 @@ func (hs *harness) revoke(token, ref string) *httptest.ResponseRecorder {
 	r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx))
 	r.AddCookie(&http.Cookie{Name: "vinaire_session", Value: "sess-" + token})
 	w := httptest.NewRecorder()
-	hs.mgr.Middleware(http.HandlerFunc(hs.h.RevokeSession)).ServeHTTP(w, r)
+	hs.mgr.Middleware(http.HandlerFunc(hs.h.SignIn().RevokeSession)).ServeHTTP(w, r)
 	return w
 }
 
@@ -29,10 +29,10 @@ func TestSessionsListAndRevoke(t *testing.T) {
 	hs.api.grant("admin", "vinaire.io/auth/get", "vinaire.io/auth/delete")
 	hs.api.grant("viewer", "/pods/list")
 
-	if w := hs.get(hs.h.Sessions, "/x", "viewer"); w.Code != http.StatusForbidden {
+	if w := hs.get(hs.h.SignIn().Sessions, "/x", "viewer"); w.Code != http.StatusForbidden {
 		t.Errorf("an ordinary user: %d", w.Code)
 	}
-	w := hs.get(hs.h.Sessions, "/x", "admin")
+	w := hs.get(hs.h.SignIn().Sessions, "/x", "admin")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"current":true`) || !strings.Contains(w.Body.String(), authn.Ref("sess-viewer")) {
 		t.Fatalf("list: %d %s", w.Code, w.Body)
 	}

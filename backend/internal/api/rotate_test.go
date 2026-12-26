@@ -43,7 +43,7 @@ func (hs *harness) rotate(token, cluster string, body any) *httptest.ResponseRec
 	r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx))
 	r.AddCookie(&http.Cookie{Name: "vinaire_session", Value: "sess-" + token})
 	w := httptest.NewRecorder()
-	hs.mgr.Middleware(http.HandlerFunc(hs.h.RotateClusterCredentials)).ServeHTTP(w, r)
+	hs.mgr.Middleware(http.HandlerFunc(hs.h.ClusterAdmin().RotateClusterCredentials)).ServeHTTP(w, r)
 	return w
 }
 

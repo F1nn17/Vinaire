@@ -1,4 +1,4 @@
-package api
+package catalog
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/helm"
 	"github.com/f1nn17/vinaire/backend/internal/imagetags"
 )
@@ -28,8 +29,8 @@ import (
 const maxCatalogBody = 1 << 20
 
 func (h *Handler) catalogAvailable(w http.ResponseWriter) bool {
-	if h.Catalog == nil || h.Releases == nil {
-		respondError(w, http.StatusServiceUnavailable, "the application catalog is not configured")
+	if h.cfg.Catalog == nil || h.cfg.Releases == nil {
+		respond.Error(w, http.StatusServiceUnavailable, "the application catalog is not configured")
 		return false
 	}
 	return true
@@ -40,19 +41,19 @@ func respondHelmError(w http.ResponseWriter, err error) {
 	var status apierrors.APIStatus
 	switch {
 	case errors.Is(err, helm.ErrInvalid):
-		respondError(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, helm.ErrNotFound):
-		respondError(w, http.StatusNotFound, err.Error())
+		respond.Error(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, helm.ErrConflict):
-		respondError(w, http.StatusConflict, err.Error())
+		respond.Error(w, http.StatusConflict, err.Error())
 	case errors.Is(err, helm.ErrForbidden):
-		respondError(w, http.StatusForbidden, err.Error())
+		respond.Error(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, context.DeadlineExceeded):
-		respondError(w, http.StatusGatewayTimeout, "the operation timed out: "+err.Error())
+		respond.Error(w, http.StatusGatewayTimeout, "the operation timed out: "+err.Error())
 	case errors.As(err, &status):
-		respondK8sError(w, err)
+		respond.K8sError(w, err)
 	default:
-		respondError(w, http.StatusBadGateway, err.Error())
+		respond.Error(w, http.StatusBadGateway, err.Error())
 	}
 }
 
@@ -73,10 +74,10 @@ func (h *Handler) CatalogRepos(w http.ResponseWriter, _ *http.Request) {
 		Unmaintained bool   `json:"unmaintained,omitempty"`
 	}
 	var repos []repoView
-	for _, r := range h.Catalog.Repos() {
+	for _, r := range h.cfg.Catalog.Repos() {
 		repos = append(repos, repoView{r.Name, r.URL, r.Description, r.Category, r.IsOCI(), r.Unmaintained})
 	}
-	respondJSON(w, map[string]any{"repos": repos})
+	respond.JSON(w, map[string]any{"repos": repos})
 }
 
 // CatalogSearch handles GET /api/v1/catalog/charts?search=&repo=&category=.
@@ -86,10 +87,10 @@ func (h *Handler) CatalogSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("search"))
 	if len(q) > 100 {
-		respondError(w, http.StatusBadRequest, "search is too long")
+		respond.Error(w, http.StatusBadRequest, "search is too long")
 		return
 	}
-	respondJSON(w, h.Catalog.SearchOpts(r.Context(), q, r.URL.Query().Get("repo"), r.URL.Query().Get("category"),
+	respond.JSON(w, h.cfg.Catalog.SearchOpts(r.Context(), q, r.URL.Query().Get("repo"), r.URL.Query().Get("category"),
 		helm.SearchOptions{
 			IncludeDeprecated:   r.URL.Query().Get("deprecated") == "true",
 			IncludeUnmaintained: r.URL.Query().Get("unmaintained") == "true",
@@ -102,12 +103,12 @@ func (h *Handler) CatalogChart(w http.ResponseWriter, r *http.Request) {
 	if !h.catalogAvailable(w) {
 		return
 	}
-	d, err := h.Catalog.Details(r.Context(), chi.URLParam(r, "repo"), chi.URLParam(r, "chart"), r.URL.Query().Get("version"))
+	d, err := h.cfg.Catalog.Details(r.Context(), chi.URLParam(r, "repo"), chi.URLParam(r, "chart"), r.URL.Query().Get("version"))
 	if err != nil {
 		respondHelmError(w, err)
 		return
 	}
-	respondJSON(w, d)
+	respond.JSON(w, d)
 }
 
 // CatalogIcon handles GET /api/v1/catalog/icons/{repo}/{chart}: a chart's icon,
@@ -117,7 +118,7 @@ func (h *Handler) CatalogIcon(w http.ResponseWriter, r *http.Request) {
 	if !h.catalogAvailable(w) {
 		return
 	}
-	icon, err := h.Catalog.Icon(r.Context(), chi.URLParam(r, "repo"), chi.URLParam(r, "chart"))
+	icon, err := h.cfg.Catalog.Icon(r.Context(), chi.URLParam(r, "repo"), chi.URLParam(r, "chart"))
 	if err != nil {
 		if errors.Is(err, helm.ErrNotFound) {
 			http.NotFound(w, r)
@@ -141,16 +142,16 @@ func (h *Handler) CatalogReleases(w http.ResponseWriter, r *http.Request) {
 	if !h.catalogAvailable(w) {
 		return
 	}
-	_, cfg, ok := h.resolveRESTConfig(w, r)
+	cfg, ok := h.host.RESTConfig(w, r)
 	if !ok {
 		return
 	}
-	rels, err := h.Releases.List(r.Context(), cfg, r.URL.Query().Get("namespace"))
+	rels, err := h.cfg.Releases.List(r.Context(), cfg, r.URL.Query().Get("namespace"))
 	if err != nil {
 		respondHelmError(w, err)
 		return
 	}
-	respondJSON(w, map[string]any{"releases": rels})
+	respond.JSON(w, map[string]any{"releases": rels})
 }
 
 // CatalogReleaseHistory handles GET /api/v1/catalog/releases/{namespace}/{name}/history.
@@ -158,16 +159,16 @@ func (h *Handler) CatalogReleaseHistory(w http.ResponseWriter, r *http.Request) 
 	if !h.catalogAvailable(w) {
 		return
 	}
-	_, cfg, ok := h.resolveRESTConfig(w, r)
+	cfg, ok := h.host.RESTConfig(w, r)
 	if !ok {
 		return
 	}
-	rels, err := h.Releases.History(r.Context(), cfg, chi.URLParam(r, "namespace"), chi.URLParam(r, "name"))
+	rels, err := h.cfg.Releases.History(r.Context(), cfg, chi.URLParam(r, "namespace"), chi.URLParam(r, "name"))
 	if err != nil {
 		respondHelmError(w, err)
 		return
 	}
-	respondJSON(w, map[string]any{"revisions": rels})
+	respond.JSON(w, map[string]any{"revisions": rels})
 }
 
 // CatalogReleaseValues handles GET /api/v1/catalog/releases/{namespace}/{name}/values:
@@ -178,18 +179,18 @@ func (h *Handler) CatalogReleaseValues(w http.ResponseWriter, r *http.Request) {
 	if !h.catalogAvailable(w) {
 		return
 	}
-	_, cfg, ok := h.resolveRESTConfig(w, r)
+	cfg, ok := h.host.RESTConfig(w, r)
 	if !ok {
 		return
 	}
 	ns, name := chi.URLParam(r, "namespace"), chi.URLParam(r, "name")
-	vals, err := h.Releases.Values(r.Context(), cfg, ns, name)
+	vals, err := h.cfg.Releases.Values(r.Context(), cfg, ns, name)
 	if err != nil {
 		respondHelmError(w, err)
 		return
 	}
-	h.auditLog(r, "helm-reveal-values", ns, name)
-	respondJSON(w, map[string]string{"values": vals})
+	h.host.Audit(r, "helm-reveal-values", ns, name)
+	respond.JSON(w, map[string]string{"values": vals})
 }
 
 // ---- releases (write) ---------------------------------------------------------
@@ -212,7 +213,7 @@ func decodeCatalogBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCatalogBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		respondError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		respond.Error(w, http.StatusBadRequest, "invalid request body: "+err.Error())
 		return false
 	}
 	return true
@@ -230,7 +231,7 @@ func (h *Handler) auditHelm(r *http.Request, action, namespace, release string, 
 		action += "-failed"
 		extra = append(extra, "error", msg)
 	}
-	h.auditLog(r, action, namespace, release, extra...)
+	h.host.Audit(r, action, namespace, release, extra...)
 }
 
 // CatalogInstall handles POST /api/v1/catalog/install.
@@ -238,7 +239,7 @@ func (h *Handler) CatalogInstall(w http.ResponseWriter, r *http.Request) {
 	if !h.catalogAvailable(w) {
 		return
 	}
-	_, cfg, ok := h.resolveRESTConfig(w, r)
+	cfg, ok := h.host.RESTConfig(w, r)
 	if !ok {
 		return
 	}
@@ -253,15 +254,15 @@ func (h *Handler) CatalogInstall(w http.ResponseWriter, r *http.Request) {
 	// Refuse to start an install the caller's rights can't finish: it would fail
 	// halfway, with some objects already created. (A failure of the check itself
 	// doesn't block — the cluster's RBAC still decides during the install.)
-	if pf, perr := h.Releases.Preflight(r.Context(), cfg, req); perr == nil && !pf.OK() {
-		h.auditLog(r, "helm-install-refused", b.Namespace, b.Release, "repo", b.Repo, "chart", b.Chart)
+	if pf, perr := h.cfg.Releases.Preflight(r.Context(), cfg, req); perr == nil && !pf.OK() {
+		h.host.Audit(r, "helm-install-refused", b.Namespace, b.Release, "repo", b.Repo, "chart", b.Chart)
 		respondInstallForbidden(w, pf)
 		return
 	} else if perr != nil && errors.Is(perr, helm.ErrInvalid) && !errors.Is(perr, helm.ErrRender) {
 		respondHelmError(w, perr)
 		return
 	}
-	res, err := h.Releases.Install(r.Context(), cfg, req)
+	res, err := h.cfg.Releases.Install(r.Context(), cfg, req)
 	if err != nil {
 		if !errors.Is(err, helm.ErrInvalid) { // a rejected request touched nothing
 			h.auditHelm(r, "helm-install", b.Namespace, b.Release, err, "repo", b.Repo, "chart", b.Chart, "version", b.Version)
@@ -272,7 +273,7 @@ func (h *Handler) CatalogInstall(w http.ResponseWriter, r *http.Request) {
 	h.auditHelm(r, "helm-install", b.Namespace, b.Release, nil,
 		"repo", b.Repo, "chart", b.Chart, "version", res.Release.ChartVersion, "node", b.NodeName, "createNamespace", b.CreateNamespace)
 	w.WriteHeader(http.StatusCreated)
-	respondJSON(w, res)
+	respond.JSON(w, res)
 }
 
 type upgradeBody struct {
@@ -289,7 +290,7 @@ func (h *Handler) CatalogUpgrade(w http.ResponseWriter, r *http.Request) {
 	if !h.catalogAvailable(w) {
 		return
 	}
-	_, cfg, ok := h.resolveRESTConfig(w, r)
+	cfg, ok := h.host.RESTConfig(w, r)
 	if !ok {
 		return
 	}
@@ -298,7 +299,7 @@ func (h *Handler) CatalogUpgrade(w http.ResponseWriter, r *http.Request) {
 	if !decodeCatalogBody(w, r, &b) {
 		return
 	}
-	res, err := h.Releases.Upgrade(r.Context(), cfg, helm.UpgradeRequest{
+	res, err := h.cfg.Releases.Upgrade(r.Context(), cfg, helm.UpgradeRequest{
 		Repo: b.Repo, Chart: b.Chart, Version: b.Version, Namespace: ns, Release: name,
 		ValuesYAML: b.Values, NodeName: b.NodeName, Wait: b.Wait,
 	})
@@ -311,7 +312,7 @@ func (h *Handler) CatalogUpgrade(w http.ResponseWriter, r *http.Request) {
 	}
 	h.auditHelm(r, "helm-upgrade", ns, name, nil,
 		"repo", b.Repo, "chart", b.Chart, "version", res.Release.ChartVersion, "revision", res.Release.Revision)
-	respondJSON(w, res)
+	respond.JSON(w, res)
 }
 
 type rollbackBody struct {
@@ -323,7 +324,7 @@ func (h *Handler) CatalogRollback(w http.ResponseWriter, r *http.Request) {
 	if !h.catalogAvailable(w) {
 		return
 	}
-	_, cfg, ok := h.resolveRESTConfig(w, r)
+	cfg, ok := h.host.RESTConfig(w, r)
 	if !ok {
 		return
 	}
@@ -332,7 +333,7 @@ func (h *Handler) CatalogRollback(w http.ResponseWriter, r *http.Request) {
 	if !decodeCatalogBody(w, r, &b) {
 		return
 	}
-	if err := h.Releases.Rollback(r.Context(), cfg, ns, name, b.Revision); err != nil {
+	if err := h.cfg.Releases.Rollback(r.Context(), cfg, ns, name, b.Revision); err != nil {
 		if !errors.Is(err, helm.ErrInvalid) {
 			h.auditHelm(r, "helm-rollback", ns, name, err, "toRevision", strconv.Itoa(b.Revision))
 		}
@@ -340,7 +341,7 @@ func (h *Handler) CatalogRollback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.auditHelm(r, "helm-rollback", ns, name, nil, "toRevision", strconv.Itoa(b.Revision))
-	respondJSON(w, map[string]string{"status": "ok"})
+	respond.JSON(w, map[string]string{"status": "ok"})
 }
 
 type uninstallBody struct {
@@ -353,17 +354,17 @@ func (h *Handler) CatalogUninstall(w http.ResponseWriter, r *http.Request) {
 	if !h.catalogAvailable(w) {
 		return
 	}
-	_, cfg, ok := h.resolveRESTConfig(w, r)
+	cfg, ok := h.host.RESTConfig(w, r)
 	if !ok {
 		return
 	}
 	ns, name := chi.URLParam(r, "namespace"), chi.URLParam(r, "name")
 	var b uninstallBody
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&b); err != nil || b.ConfirmName != name {
-		respondError(w, http.StatusBadRequest, `request body must be {"confirmName": "<the release's name>"}`)
+		respond.Error(w, http.StatusBadRequest, `request body must be {"confirmName": "<the release's name>"}`)
 		return
 	}
-	if err := h.Releases.Uninstall(r.Context(), cfg, ns, name); err != nil {
+	if err := h.cfg.Releases.Uninstall(r.Context(), cfg, ns, name); err != nil {
 		if !errors.Is(err, helm.ErrInvalid) {
 			h.auditHelm(r, "helm-uninstall", ns, name, err)
 		}
@@ -373,7 +374,7 @@ func (h *Handler) CatalogUninstall(w http.ResponseWriter, r *http.Request) {
 	h.auditHelm(r, "helm-uninstall", ns, name, nil)
 	// Roadmap Phase 59: Helm leaves a StatefulSet's volume claims (and any a chart marks to be
 	// kept) behind. Say which, so the data left in the namespace isn't a surprise.
-	respondJSON(w, map[string]any{"status": "ok", "leftovers": helm.LeftoverClaims(r.Context(), cfg, ns, name)})
+	respond.JSON(w, map[string]any{"status": "ok", "leftovers": helm.LeftoverClaims(r.Context(), cfg, ns, name)})
 }
 
 // respondInstallForbidden answers an install the caller lacks rights for: the
@@ -395,7 +396,7 @@ func (h *Handler) CatalogInstallPreflight(w http.ResponseWriter, r *http.Request
 	if !h.catalogAvailable(w) {
 		return
 	}
-	_, cfg, ok := h.resolveRESTConfig(w, r)
+	cfg, ok := h.host.RESTConfig(w, r)
 	if !ok {
 		return
 	}
@@ -403,7 +404,7 @@ func (h *Handler) CatalogInstallPreflight(w http.ResponseWriter, r *http.Request
 	if !decodeCatalogBody(w, r, &b) {
 		return
 	}
-	pf, err := h.Releases.Preflight(r.Context(), cfg, helm.InstallRequest{
+	pf, err := h.cfg.Releases.Preflight(r.Context(), cfg, helm.InstallRequest{
 		Repo: b.Repo, Chart: b.Chart, Version: b.Version, Namespace: b.Namespace, Release: b.Release,
 		ValuesYAML: b.Values, NodeName: b.NodeName, CreateNamespace: b.CreateNamespace, AllowDeprecated: b.AllowDeprecated,
 	})
@@ -412,7 +413,7 @@ func (h *Handler) CatalogInstallPreflight(w http.ResponseWriter, r *http.Request
 		// not a failure — say which values, so the install page can ask for them before installing.
 		var problem *helm.RenderProblem
 		if errors.As(err, &problem) {
-			respondJSON(w, map[string]any{
+			respond.JSON(w, map[string]any{
 				"objects": 0, "missing": []any{}, "created": []any{}, "volumes": []any{}, "warnings": []any{},
 				"problem": problem,
 			})
@@ -421,7 +422,7 @@ func (h *Handler) CatalogInstallPreflight(w http.ResponseWriter, r *http.Request
 		respondHelmError(w, err)
 		return
 	}
-	respondJSON(w, pf)
+	respond.JSON(w, pf)
 }
 
 // CatalogInstallManifest handles POST /api/v1/catalog/install/manifest: the YAML this install would
@@ -431,7 +432,7 @@ func (h *Handler) CatalogInstallManifest(w http.ResponseWriter, r *http.Request)
 	if !h.catalogAvailable(w) {
 		return
 	}
-	_, cfg, ok := h.resolveRESTConfig(w, r)
+	cfg, ok := h.host.RESTConfig(w, r)
 	if !ok {
 		return
 	}
@@ -439,7 +440,7 @@ func (h *Handler) CatalogInstallManifest(w http.ResponseWriter, r *http.Request)
 	if !decodeCatalogBody(w, r, &b) {
 		return
 	}
-	manifest, truncated, err := h.Releases.RenderManifest(r.Context(), cfg, helm.InstallRequest{
+	manifest, truncated, err := h.cfg.Releases.RenderManifest(r.Context(), cfg, helm.InstallRequest{
 		Repo: b.Repo, Chart: b.Chart, Version: b.Version, Namespace: b.Namespace, Release: b.Release,
 		ValuesYAML: b.Values, NodeName: b.NodeName, CreateNamespace: b.CreateNamespace, AllowDeprecated: b.AllowDeprecated,
 	})
@@ -447,7 +448,7 @@ func (h *Handler) CatalogInstallManifest(w http.ResponseWriter, r *http.Request)
 		respondHelmError(w, err)
 		return
 	}
-	respondJSON(w, map[string]any{"manifest": manifest, "truncated": truncated})
+	respond.JSON(w, map[string]any{"manifest": manifest, "truncated": truncated})
 }
 
 // ---- install jobs (progress) ----------------------------------------------------
@@ -456,8 +457,8 @@ func (h *Handler) installJobsAvailable(w http.ResponseWriter) bool {
 	if !h.catalogAvailable(w) {
 		return false
 	}
-	if h.InstallJobs == nil {
-		respondError(w, http.StatusServiceUnavailable, "background installs are not configured")
+	if h.cfg.Jobs == nil {
+		respond.Error(w, http.StatusServiceUnavailable, "background installs are not configured")
 		return false
 	}
 	return true
@@ -471,7 +472,7 @@ func (h *Handler) CatalogStartInstallJob(w http.ResponseWriter, r *http.Request)
 	if !h.installJobsAvailable(w) {
 		return
 	}
-	_, cfg, ok := h.resolveRESTConfig(w, r)
+	cfg, ok := h.host.RESTConfig(w, r)
 	if !ok {
 		return
 	}
@@ -486,15 +487,15 @@ func (h *Handler) CatalogStartInstallJob(w http.ResponseWriter, r *http.Request)
 	// The job outlives this request, but it must keep the caller's identity for
 	// the audit line it writes when it ends.
 	detached := r.Clone(context.WithoutCancel(r.Context()))
-	job, err := h.InstallJobs.StartInstall(h.Releases, cfg, ownerKey(r), req, func(res *helm.InstallResult, err error) {
+	job, err := h.cfg.Jobs.StartInstall(h.cfg.Releases, cfg, h.host.Owner(r), req, func(res *helm.InstallResult, err error) {
 		switch {
 		case err == nil:
 			h.auditHelm(detached, "helm-install", b.Namespace, b.Release, nil,
 				"repo", b.Repo, "chart", b.Chart, "version", res.Release.ChartVersion, "node", b.NodeName, "createNamespace", b.CreateNamespace)
 		case errors.Is(err, helm.ErrForbidden) && strings.Contains(err.Error(), "permissions this chart needs"):
-			h.auditLog(detached, "helm-install-refused", b.Namespace, b.Release, "repo", b.Repo, "chart", b.Chart)
+			h.host.Audit(detached, "helm-install-refused", b.Namespace, b.Release, "repo", b.Repo, "chart", b.Chart)
 		case errors.Is(err, context.Canceled):
-			h.auditLog(detached, "helm-install-cancelled", b.Namespace, b.Release, "repo", b.Repo, "chart", b.Chart)
+			h.host.Audit(detached, "helm-install-cancelled", b.Namespace, b.Release, "repo", b.Repo, "chart", b.Chart)
 		case errors.Is(err, helm.ErrInvalid):
 			// a rejected request touched nothing
 		default:
@@ -507,14 +508,14 @@ func (h *Handler) CatalogStartInstallJob(w http.ResponseWriter, r *http.Request)
 	}))
 	if err != nil {
 		if errors.Is(err, helm.ErrTooManyJobs) {
-			respondError(w, http.StatusTooManyRequests, err.Error())
+			respond.Error(w, http.StatusTooManyRequests, err.Error())
 			return
 		}
 		respondHelmError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
-	respondJSON(w, map[string]string{"id": job.ID})
+	respond.JSON(w, map[string]string{"id": job.ID})
 }
 
 type installPod struct {
@@ -532,21 +533,21 @@ func (h *Handler) CatalogInstallJob(w http.ResponseWriter, r *http.Request) {
 	if !h.installJobsAvailable(w) {
 		return
 	}
-	job, ok := h.InstallJobs.Get(chi.URLParam(r, "id"), ownerKey(r))
+	job, ok := h.cfg.Jobs.Get(chi.URLParam(r, "id"), h.host.Owner(r))
 	if !ok {
-		respondError(w, http.StatusNotFound, "no such install")
+		respond.Error(w, http.StatusNotFound, "no such install")
 		return
 	}
 	snap := job.Snapshot()
 	out := map[string]any{"job": snap}
 	if snap.Stage == helm.StageInstalling || snap.Stage == helm.StageDone {
-		if _, cfg, ok := h.resolveRESTConfig(w, r); ok {
+		if cfg, ok := h.host.RESTConfig(w, r); ok {
 			out["pods"] = installPods(r.Context(), cfg, snap.Namespace, snap.Release)
 		} else {
 			return
 		}
 	}
-	respondJSON(w, out)
+	respond.JSON(w, out)
 }
 
 func installPods(ctx context.Context, cfg *rest.Config, namespace, release string) []installPod {
@@ -589,24 +590,24 @@ func (h *Handler) CatalogCancelInstallJob(w http.ResponseWriter, r *http.Request
 	if !h.installJobsAvailable(w) {
 		return
 	}
-	job, ok := h.InstallJobs.Get(chi.URLParam(r, "id"), ownerKey(r))
+	job, ok := h.cfg.Jobs.Get(chi.URLParam(r, "id"), h.host.Owner(r))
 	if !ok {
-		respondError(w, http.StatusNotFound, "no such install")
+		respond.Error(w, http.StatusNotFound, "no such install")
 		return
 	}
 	if job.Cancel() {
-		respondJSON(w, map[string]bool{"cancelled": true})
+		respond.JSON(w, map[string]bool{"cancelled": true})
 		return
 	}
-	_, cfg, ok := h.resolveRESTConfig(w, r)
+	cfg, ok := h.host.RESTConfig(w, r)
 	if !ok {
 		return
 	}
-	if h.InstallJobs.RollbackFailed(h.Releases, cfg, job) {
-		respondJSON(w, map[string]bool{"rollingBack": true})
+	if h.cfg.Jobs.RollbackFailed(h.cfg.Releases, cfg, job) {
+		respond.JSON(w, map[string]bool{"rollingBack": true})
 		return
 	}
-	respondError(w, http.StatusConflict, "this install isn't running and has nothing to roll back")
+	respond.Error(w, http.StatusConflict, "this install isn't running and has nothing to roll back")
 }
 
 var imageTags = imagetags.New()
@@ -618,11 +619,11 @@ func (h *Handler) ImageTags(w http.ResponseWriter, r *http.Request) {
 	res, err := imageTags.Tags(r.Context(), r.URL.Query().Get("image"))
 	if err != nil {
 		if errors.Is(err, imagetags.ErrUnsupported) {
-			respondJSON(w, imagetags.Result{Tags: []imagetags.Tag{}})
+			respond.JSON(w, imagetags.Result{Tags: []imagetags.Tag{}})
 			return
 		}
-		respondError(w, http.StatusBadGateway, err.Error())
+		respond.Error(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	respondJSON(w, res)
+	respond.JSON(w, res)
 }

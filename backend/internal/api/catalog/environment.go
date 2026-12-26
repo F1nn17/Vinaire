@@ -1,11 +1,11 @@
-package api
+package catalog
 
 import (
+	"context"
 	"net/http"
 	"time"
 
-	"context"
-
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/helm"
 )
 
@@ -15,11 +15,11 @@ import (
 // objects (no Helm render to read warnings from), so it asks here before the person presses Install.
 // All reads, as the caller; a part the caller may not read comes back as "not known".
 func (h *Handler) InstallEnvironment(w http.ResponseWriter, r *http.Request) {
-	_, clientset, ok := h.resolveCluster(w, r)
+	clientset, ok := h.host.Clientset(w, r)
 	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	respondJSON(w, helm.ReadEnvironment(ctx, clientset))
+	respond.JSON(w, helm.ReadEnvironment(ctx, clientset))
 }

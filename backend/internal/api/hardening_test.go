@@ -65,9 +65,9 @@ func TestAddingAClusterNeedsTLS(t *testing.T) {
 	hs := newHarness(t, "token")
 	hs.api.grant("admin", "vinaire.io/clusters/create")
 	for name, h := range map[string]http.HandlerFunc{
-		"add cluster":    hs.h.AddCluster,
-		"import":         hs.h.ImportKubeconfig,
-		"preview import": hs.h.PreviewKubeconfig,
+		"add cluster":    hs.h.ClusterAdmin().AddCluster,
+		"import":         hs.h.ClusterAdmin().ImportKubeconfig,
+		"preview import": hs.h.ClusterAdmin().PreviewKubeconfig,
 	} {
 		w := hs.call(h, http.MethodPost, "admin")
 		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "HTTPS") {
@@ -75,7 +75,7 @@ func TestAddingAClusterNeedsTLS(t *testing.T) {
 		}
 	}
 	hs.h.ProvisionAllowInsecure = true // past the transport rule the request is judged on its content
-	if w := hs.call(hs.h.AddCluster, http.MethodPost, "admin"); strings.Contains(w.Body.String(), "HTTPS") {
+	if w := hs.call(hs.h.ClusterAdmin().AddCluster, http.MethodPost, "admin"); strings.Contains(w.Body.String(), "HTTPS") {
 		t.Errorf("the opt-out is ignored: %d %s", w.Code, w.Body)
 	}
 }
