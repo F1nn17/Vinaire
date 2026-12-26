@@ -207,7 +207,10 @@ say "3. the NetworkPolicy is enforced"
 k create namespace ingress-nginx > /dev/null 2>&1
 # The probe runs where Redis already runs: its image is there, and nothing is pulled from Docker Hub, whose anonymous limit
 # (429) failed this step.
-ON_REDIS_NODE="{\"apiVersion\":\"v1\",\"spec\":{\"nodeName\":\"$(k -n $RNS get pod redis-0 -o jsonpath='{.spec.nodeName}')\"}}"
+# The Redis pods belong to Deployments, so they are found by label: there is no pod named redis-0.
+REDIS_NODE=$(k -n $RNS get pod -l app=redis,instance=0 -o jsonpath='{.items[0].spec.nodeName}')
+[ -n "$REDIS_NODE" ] || die "no node found for redis-0"
+ON_REDIS_NODE="{\"apiVersion\":\"v1\",\"spec\":{\"nodeName\":\"$REDIS_NODE\"}}"
 probe() { # probe <namespace> - "reached" or "blocked" (redis-cli gets an HTTP error from Vinaire, or cannot connect at all)
   # Not `kubectl run --rm -i`: it gives the pod one minute to start (an image pull can take longer) and, attached, can lose
   # the output of a short command. An empty answer prints the pod's events, so that the next failure says why.
