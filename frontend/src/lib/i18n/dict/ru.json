@@ -581,6 +581,7 @@
  "Failed to load node:": "Не удалось загрузить ноду:",
  "Failed to load nodes:": "Не удалось загрузить ноды:",
  "Failed to load pod:": "Не удалось загрузить под:",
+ "Could not refresh this pod, so what is shown may be out of date.": "Не удалось обновить под, поэтому показанное может быть устаревшим.",
  "Failed to load projects:": "Не удалось загрузить проекты:",
  "Failed to load releases:": "Не удалось загрузить релизы:",
  "Failed to load statefulset:": "Не удалось загрузить statefulset:",

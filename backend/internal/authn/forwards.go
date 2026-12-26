@@ -8,10 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"maps"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -282,101 +280,40 @@ func (s *SharedStore) putForward(id string, f Forward) error {
 	return nil
 }
 
-// getForward answers from the shared view. One made a moment ago on another replica is not in it: the caller then waits
-// for a read of the store that starts after it asked. One already under way may be older than what it looks for, and
-// "not found" from it would be wrong. Such reads are shared by all who wait and start at most once a missRefreshGap,
-// however many unknown cookies arrive. Past the stale limit the view admits nothing, as for sessions.
+// getForward answers from the shared view. One made a moment ago on another replica is not in it: like Get, it then
+// waits for a read of the store that started after it asked. Those reads are the ones Get shares with everyone waiting
+// for an unknown cookie (joinForcedRead). Past the stale limit the view admits nothing, as for sessions.
 func (s *SharedStore) getForward(id string) (Forward, bool) {
-	s.refresh(snapshotTTL)
-	now := time.Now()
-	s.mu.Lock()
-	f, ok := s.forwards[id]
-	ok = ok && !(s.staleLimit > 0 && now.Sub(s.lastOK) > s.staleLimit)
-	failing := s.failing
-	s.mu.Unlock()
-	if !ok {
-		// a store that can't be read is read in the background (refresh): no request waits for it
-		if failing {
+	look := func() (Forward, bool) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		f, ok := s.forwards[id]
+		if !ok || f.Used || !f.Expires.After(time.Now()) || (s.staleLimit > 0 && time.Since(s.lastOK) > s.staleLimit) {
 			return Forward{}, false
 		}
-		f, ok = s.lookAgain()[id]
+		return f, true
 	}
-	if !ok || f.Used || !f.Expires.After(time.Now()) {
-		return Forward{}, false
-	}
-	return f, true
-}
-
-// forwardLooks holds each store's *forwardGate (a store is one per process).
-var forwardLooks sync.Map
-
-type forwardGate struct {
-	mu   sync.Mutex
-	next *forwardLook // the read not started yet, which a caller may still join
-	run  sync.Mutex   // held by the read under way
-}
-
-type forwardLook struct {
-	done chan struct{}
-	got  map[string]Forward // what the read found; set before done is closed
-}
-
-// lookAgain returns the codes and grants as a read of the store that started after this call found them.
-func (s *SharedStore) lookAgain() map[string]Forward {
-	v, _ := forwardLooks.LoadOrStore(s, &forwardGate{})
-	g := v.(*forwardGate)
-	g.mu.Lock()
-	look := g.next
-	first := look == nil
-	if first {
-		look = &forwardLook{done: make(chan struct{})}
-		g.next = look
-	}
-	g.mu.Unlock()
-	if !first {
-		<-look.done
-		return look.got
-	}
-	defer close(look.done) // also if the read panics: nobody is left waiting
-	g.run.Lock()
-	defer g.run.Unlock()
 	s.mu.Lock()
-	wait := missRefreshGap - time.Since(s.forwardForced)
+	arrived := s.forcedN
 	s.mu.Unlock()
-	time.Sleep(wait) // nothing when the last one is long enough ago
-	g.mu.Lock()
-	g.next = nil // from here on a caller needs a later read
-	g.mu.Unlock()
-	look.got = s.readForwards()
-	return look.got
-}
-
-// readForwards reads the codes and grants itself rather than through load: a read of the whole view that started
-// earlier may finish later and put its older answer back, and the callers waiting here must not get that one.
-func (s *SharedStore) readForwards() map[string]Forward {
-	now := time.Now()
-	s.mu.Lock()
-	s.forwardForced = now
-	s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), storeCallTimeout)
-	defer cancel()
-	raw, err := s.kv.Snapshot(ctx)
-	if err != nil {
-		slog.Warn("shared session store: couldn't read the port-forward grants", "error", err)
-		return nil
-	}
-	found := map[string]Forward{}
-	for k, v := range raw {
-		if strings.HasPrefix(k, forwardPrefix) {
-			if f, ok := s.decodeForward(v, now); ok {
-				found[k] = f
-			}
+	s.refresh(snapshotTTL)
+	for {
+		if f, ok := look(); ok {
+			return f, true
+		}
+		r, lead, wait := s.joinForcedRead()
+		if r == nil {
+			return look()
+		}
+		if lead {
+			s.runForcedRead(r, wait)
+		} else {
+			<-r.done
+		}
+		if r.n > arrived { // it started after this request came: its answer is final
+			return look()
 		}
 	}
-	s.mu.Lock()
-	s.forwards = maps.Clone(found) // the view is written to; what the waiters read is not
-	s.mu.Unlock()
-	return found
 }
 
 func (s *SharedStore) PutCode(code string, f Forward) error   { return s.putForward(codeID(code), f) }

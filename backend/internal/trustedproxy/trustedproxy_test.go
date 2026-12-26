@@ -116,9 +116,11 @@ func TestTheListIsValidatedAndTooWideEntriesAreNamed(t *testing.T) {
 // What the parser must never accept: a list that trusts everything, and an address outside the list.
 func FuzzParseTrustedProxies(f *testing.F) {
 	for _, s := range []string{"", "10.0.0.1", "10.0.0.0/8,192.168.1.0/24", "::1", "fd00::/8", "0.0.0.0/0", "1.2.3.4/0", "a,b", "[::ffff:1.2.3.4]"} {
-		f.Add(s, "8.8.8.8:80")
+		for _, proto := range []string{"https", "wss", "ws", "http, wss", "wss, http"} {
+			f.Add(s, "8.8.8.8:80", proto)
+		}
 	}
-	f.Fuzz(func(t *testing.T, list, remote string) {
+	f.Fuzz(func(t *testing.T, list, remote, proto string) {
 		set, _, err := Parse(list)
 		if err != nil {
 			return
@@ -126,6 +128,14 @@ func FuzzParseTrustedProxies(f *testing.F) {
 		for _, p := range set.Strings() {
 			if strings.HasSuffix(p, "/0") {
 				t.Fatalf("a /0 was accepted: %q", p)
+			}
+		}
+		// the forwarded scheme counts only from a listed address, and only as its last entry says
+		if set.IsHTTPS(req(remote, proto)) {
+			last := proto[strings.LastIndex(proto, ",")+1:]
+			last = strings.ToLower(strings.TrimSpace(last))
+			if !set.Contains(remote) || (last != "https" && last != "wss") {
+				t.Fatalf("%q from %q was taken as https by %v", proto, remote, set.Strings())
 			}
 		}
 		// an address the list doesn't contain is never believed

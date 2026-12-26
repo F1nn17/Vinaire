@@ -89,7 +89,7 @@ func (h *Handler) PodDetail(w http.ResponseWriter, r *http.Request) {
 
 	pod, err := k8s.GetPod(r.Context(), clientset, namespace, name)
 	if err != nil {
-		respondError(w, http.StatusNotFound, err.Error())
+		respondK8sError(w, err)
 		return
 	}
 

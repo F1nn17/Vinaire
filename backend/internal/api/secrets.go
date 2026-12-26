@@ -100,7 +100,7 @@ func (h *Handler) RevealSecretKey(w http.ResponseWriter, r *http.Request) {
 
 	secret, err := k8s.GetSecret(r.Context(), clientset, namespace, name)
 	if err != nil {
-		respondError(w, http.StatusNotFound, err.Error())
+		respondK8sError(w, err)
 		return
 	}
 

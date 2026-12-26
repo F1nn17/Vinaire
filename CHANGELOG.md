@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Upgrading with it on:** Vinaire's session cookie becomes `__Host-vinaire_session`, so everyone signs in once more, and
   scripts that send `vinaire_session` must send the new name.
 
+### Fixed
+- **With two or more replicas a new sign-in is no longer thrown back to the sign-in page** (Roadmap Phase 173). A replica
+  that had not seen the login yet read the shared store for the first request and refused the others that arrived while it
+  was reading. They now wait for a read that started after they arrived; unknown cookies still cost at most one such read
+  per half second, and a request with one may wait up to about that long before its `401`. A read that started before a
+  session ended on a replica no longer puts it back into that replica's view.
+- **WebSockets behind Traefik count as https** (Roadmap Phase 173). Traefik writes `X-Forwarded-Proto: wss` (or `ws`) on a
+  WebSocket, and only `https` was read: with the proxy in `trustedProxies` the node terminal still answered `400`
+  ("may only be sent over HTTPS"), and a WebSocket's `Origin` was not judged by scheme on that header. `wss` from a listed
+  proxy now counts as `https`.
+- **A refused pod or Secret is reported as refused, not as missing** (Roadmap Phase 173). The pod page and the Secret
+  reveal answered `404` to every error; they now answer what the cluster said (`403`, `404`, ...). A pod page that is
+  already open stays, with the refusal above it, so a terminal or a log that was closed keeps its reason on screen.
+
 ### Security
 - **A forwarded pod can no longer sign you out of Vinaire** (Roadmap Phase 170). Its `Clear-Site-Data` header is removed
   from everything the proxy returns, under `/proxy/` and on an app's own address. An app that used it to clear its own
