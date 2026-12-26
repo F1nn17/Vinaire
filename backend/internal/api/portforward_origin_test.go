@@ -53,6 +53,12 @@ func TestAPortForwardUpgradeChecksTheOrigin(t *testing.T) {
 		"the same origin":    {headers: func(h string) string { return wsHeaders + "Origin: http://" + h + "\r\n" }, want: 101},
 		"no Origin (a tool)": {headers: func(string) string { return wsHeaders }, want: 101},
 		"the sandboxed page": {headers: func(string) string { return wsHeaders + "Origin: null\r\n" }, want: 101},
+		"the sandboxed page, with fetch metadata": {
+			headers: func(string) string { return wsHeaders + "Origin: null\r\nSec-Fetch-Site: cross-site\r\n" }, want: 101,
+		},
+		"a sibling's sandboxed frame": {
+			headers: func(string) string { return wsHeaders + "Origin: null\r\nSec-Fetch-Site: same-site\r\n" }, want: 403,
+		},
 		"null with a cross-site cookie": {
 			opts:    []OriginOption{WithoutNullProxyOrigin()},
 			headers: func(string) string { return wsHeaders + "Origin: null\r\n" }, want: 403,

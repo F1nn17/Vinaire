@@ -49,11 +49,11 @@ worker запрещены: он встал бы между браузером и
 
 **Что проходит.** В под: cookie приложения и `Authorization`, `Host` = публичное имя (чтобы работала собственная проверка Origin),
 `X-Forwarded-Proto: https`. Cookie с именами Vinaire не передаются никогда. В браузер: cookie пода без `Domain`; cookie без имени или с
-именем Vinaire отбрасывается; `Clear-Site-Data` отбрасывается.
+именем Vinaire отбрасывается; `Clear-Site-Data` отбрасывается (и под `/proxy/`, включая трейлеры).
 
 **Собственные cookie Vinaire** становятся `__Host-vinaire_session` и `__Host-vinaire_oidc_pending` и читаются только когда такая ровно
 одна: приложение на соседнем имени может ставить cookie с `Domain=`, но не `__Host-`. При включении или выключении функции все входят
-заново. `Origin: null` от страницы `same-site` на `/proxy/` отклоняется.
+заново. `Origin: null` от страницы `same-site` на `/proxy/` отклоняется, включена функция или нет.
 
 **Отказ при старте** (и в чарте): `COOKIE_SECURE=false`, `AUTH_MODE=disabled`, адрес самого Vinaire под этим доменом.
 

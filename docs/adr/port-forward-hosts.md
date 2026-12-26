@@ -49,11 +49,11 @@ own. Service workers are refused: one would stand between the browser and the ne
 
 **What passes.** To the pod: the app's cookies and `Authorization`, `Host` = the public name (so the app's own Origin check holds),
 `X-Forwarded-Proto: https`. Never a cookie whose name is Vinaire's. To the browser: the pod's cookies without `Domain`; a cookie with no
-name or one of Vinaire's names is dropped; `Clear-Site-Data` is dropped.
+name or one of Vinaire's names is dropped; `Clear-Site-Data` is dropped (under `/proxy/` too, trailers included).
 
 **Vinaire's own cookies** become `__Host-vinaire_session` and `__Host-vinaire_oidc_pending`, and are read only when there is exactly
 one: an app on a sibling name can set `Domain=` cookies, but not `__Host-` ones. Everyone signs in once more when the feature is turned
-on or off. `Origin: null` from a `same-site` page is refused on `/proxy/`.
+on or off. `Origin: null` from a `same-site` page is refused on `/proxy/`, with the feature on or off.
 
 **Refused at startup** (and by the chart): `COOKIE_SECURE=false`, `AUTH_MODE=disabled`, an address of Vinaire's under the domain.
 

@@ -82,9 +82,6 @@ func newRouter(d routerDeps) *chi.Mux {
 		// the session cookie rides on cross-site requests: a sandboxed pod page's "Origin: null" can't be told from a hostile frame
 		originOpts = append(originOpts, api.WithoutNullProxyOrigin())
 	}
-	if workloadsHandler.ForwardHosts.Enabled() {
-		originOpts = append(originOpts, api.WithoutSiblingNullOrigin())
-	}
 	r.Use(api.OriginGuard(originRule(cfg, d.h.TrustedProxies, auth.Mode), originOpts...))
 	// With no allowed origins the API is same-origin only and needs no CORS at all. The middleware must
 	// not be installed then: go-chi/cors treats an empty list as "*", which with credentials would

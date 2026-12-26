@@ -54,6 +54,11 @@ func appPod(w http.ResponseWriter, r *http.Request) bool {
 				_, _ = io.Copy(s, br)
 				return
 			}
+			if req.URL.Path == "/trailers" {
+				_, _ = io.WriteString(s, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: Clear-Site-Data\r\n\r\n"+
+					"2\r\nhi\r\n0\r\nClear-Site-Data: \"cookies\"\r\n\r\n")
+				return
+			}
 			body, _ := json.Marshal(map[string]any{"host": req.Host, "uri": req.RequestURI, "header": req.Header})
 			_, _ = fmt.Fprintf(s, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n"+
 				"Set-Cookie: app=1; Path=/; Domain=example.test\r\nSet-Cookie: __Host-vinaire_session=evil; Path=/; Secure\r\n"+
@@ -198,6 +203,10 @@ func TestAForwardedAppOnItsOwnHost(t *testing.T) {
 	}
 	if res.Header.Get("Location") != "/next" {
 		t.Errorf("Location: %q", res.Header.Get("Location"))
+	}
+	trailed, _ := rig.do(t, "GET", host, "/trailers", "", map[string]string{"Cookie": cookie})
+	if v := trailed.Trailer.Get("Clear-Site-Data"); trailed.StatusCode != 200 || v != "" {
+		t.Errorf("trailers: %d %q", trailed.StatusCode, v)
 	}
 	rig.hs.assertRecorded(t, "portforward-open", "web")
 	rig.hs.assertRecorded(t, "portforward-signin", "web")

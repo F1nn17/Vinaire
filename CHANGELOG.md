@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scripts that send `vinaire_session` must send the new name.
 
 ### Security
+- **A forwarded pod can no longer sign you out of Vinaire** (Roadmap Phase 170). Its `Clear-Site-Data` header is removed
+  from everything the proxy returns, under `/proxy/` and on an app's own address. An app that used it to clear its own
+  data at sign-out no longer can through Vinaire.
+- **A sandboxed frame on a sibling subdomain can no longer write through `/proxy/`** (Roadmap Phase 170): `Origin: null`
+  with `Sec-Fetch-Site: same-site` is refused (`403`), also without `portForward.domain`. The forwarded page's own
+  requests are `cross-site` and pass as before.
 - **The `http` address of an `https` installation is no longer accepted as Vinaire itself** (Roadmap Phase 169). `Origin`
   was compared by host alone, so a page served at `http://<host>` passed the cross-site check for changes, for
   WebSockets and for upgrades under `/proxy/`. It is now refused (`403`) when the request came over TLS (Vinaire's own,

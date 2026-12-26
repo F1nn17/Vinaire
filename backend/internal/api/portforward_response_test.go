@@ -155,6 +155,37 @@ func TestAPortForwardDropsThePodsAllowCredentials(t *testing.T) {
 	}
 }
 
+// A pod's Clear-Site-Data would sign the person out of Vinaire: it goes, wherever the pod puts it (Roadmap Phase 170).
+func TestAPortForwardDropsThePodsClearSiteData(t *testing.T) {
+	const ok = "HTTP/1.1 200 OK\r\nConnection: close\r\n"
+	const wipe = "clear-SITE-data: \"cookies\"\r\nCLEAR-SITE-DATA: \"*\"\r\nX-App: kept\r\n"
+	for name, c := range map[string]struct{ asked, answer string }{
+		"a page":       {answer: ok + wipe + "Content-Length: 2\r\n\r\nhi"},
+		"an error":     {answer: "HTTP/1.1 500 Oops\r\n" + wipe + "Content-Length: 2\r\n\r\nhi"},
+		"a switch":     {asked: wsHeaders, answer: "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" + wipe + "\r\n"},
+		"a trailer":    {answer: ok + wipe + "Transfer-Encoding: chunked\r\nTrailer: Clear-Site-Data\r\n\r\n2\r\nhi\r\n0\r\nClear-Site-Data: \"cookies\"\r\n\r\n"},
+		"a late trail": {answer: ok + wipe + "Transfer-Encoding: chunked\r\n\r\n2\r\nhi\r\n0\r\nclear-site-data: \"cookies\"\r\n\r\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newProxyRig(t)
+			res, _ := exchange(t, rig, "GET", c.asked, c.answer)
+			if res.StatusCode == http.StatusBadGateway {
+				t.Fatal("the answer did not come through")
+			}
+			for where, h := range map[string]http.Header{"the answer": res.Header, "the trailer": res.Trailer} {
+				for k, v := range h {
+					if len(v) > 0 && strings.EqualFold(k, "Clear-Site-Data") { // an announced trailer has no value
+						t.Errorf("%s carries %s: %q", where, k, v)
+					}
+				}
+			}
+			if res.Header.Get("X-App") != "kept" {
+				t.Errorf("headers: %v", res.Header)
+			}
+		})
+	}
+}
+
 // What Vinaire's own CORS middleware says stays, once, whatever the pod says.
 func TestAPortForwardKeepsVinairesAllowCredentials(t *testing.T) {
 	const origin = "https://ui.example.com"

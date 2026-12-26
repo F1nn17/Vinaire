@@ -54,6 +54,9 @@ import (
 // The pod also doesn't get to say that another origin may read its answers with the user's cookie: its
 // Access-Control-Allow-Credentials is dropped, or a page on a sibling subdomain could (Roadmap Phase 167).
 //
+// Nor does the pod clear the browser's data: its Clear-Site-Data is dropped, or it could sign the person out of
+// Vinaire (Roadmap Phase 170).
+//
 // A pod's interim (1xx) answers are read and dropped (Roadmap Phase 168): none of the above would apply to them. An
 // upload that sends Expect: 100-continue is answered by Vinaire's own server.
 
@@ -62,6 +65,8 @@ const (
 	proxyResponseTimeout = 60 * time.Second
 	// allowCredentials is the header a proxied answer never takes from the pod.
 	allowCredentials = "Access-Control-Allow-Credentials"
+	// clearSiteData clears cookies of the whole registrable domain: never taken from the pod either.
+	clearSiteData = "Clear-Site-Data"
 	// auditWindow dedupes the audit trail: a page load is many requests, but
 	// one "this user reached this pod port" entry per window is what matters.
 	auditWindow = time.Minute
@@ -290,6 +295,7 @@ func (h *Handler) proxyToPod(w http.ResponseWriter, r *http.Request, t proxyTarg
 		ModifyResponse: func(resp *http.Response) error {
 			fromPod = true
 			resp.Header.Del(allowCredentials)
+			resp.Header.Del(clearSiteData)
 			if hosted {
 				hostedResponse(resp)
 				if loc := resp.Header.Get("Location"); loc != "" {
@@ -326,7 +332,7 @@ func (h *Handler) proxyToPod(w http.ResponseWriter, r *http.Request, t proxyTarg
 		},
 	}
 	proxy.ServeHTTP(out, r)
-	out.dropPodCredentials() // the trailers are sent after this returns
+	out.dropPodHeaders() // the trailers are sent after this returns
 }
 
 type roundTripper func(*http.Request) (*http.Response, error)
@@ -375,9 +381,11 @@ type cuttable struct {
 	over, done bool     // cut; the handler has returned
 }
 
-// dropPodCredentials leaves Allow-Credentials as Vinaire set it, among the headers and the trailers.
-func (c *cuttable) dropPodCredentials() {
+// dropPodHeaders leaves Allow-Credentials as Vinaire set it and no Clear-Site-Data, among the headers and the trailers.
+func (c *cuttable) dropPodHeaders() {
 	h := c.Header()
+	delete(h, http.TrailerPrefix+clearSiteData)
+	delete(h, clearSiteData)
 	delete(h, http.TrailerPrefix+allowCredentials) // not Del: ':' is no header character
 	if c.ownCredentials == nil {
 		h.Del(allowCredentials)

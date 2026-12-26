@@ -362,3 +362,32 @@ func TestOriginGuardRefusesNullProxyOriginWhenTheCookieIsSameSiteNone(t *testing
 		t.Fatalf("status %d, want 403", w.Code)
 	}
 }
+
+// "Origin: null" on /proxy/ from a sibling subdomain's frame is refused, with or without forwarded apps on their own
+// hosts (Roadmap Phase 170). The sandboxed proxied page's own requests are "cross-site" to the browser and still pass.
+func TestOriginGuardRefusesASiblingsNullOriginOnProxy(t *testing.T) {
+	h := OriginGuard(originrule.Rule{SecureCookie: true})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	for name, c := range map[string]struct {
+		method, site string
+		want         int
+	}{
+		"a sibling's form":                  {"POST", "same-site", 403},
+		"a sibling's delete":                {"DELETE", "same-site", 403},
+		"the sandboxed page's form":         {"POST", "cross-site", 200},
+		"the sandboxed page's preflight":    {"OPTIONS", "cross-site", 200},
+		"the sandboxed page's write":        {"PUT", "cross-site", 200},
+		"a browser without fetch metadata":  {"POST", "", 200},
+		"same-origin with no referrer sent": {"POST", "same-origin", 200},
+	} {
+		r := httptest.NewRequest(c.method, "/proxy/c/ns/pod/8080/save", nil)
+		r.Header.Set("Origin", "null")
+		if c.site != "" {
+			r.Header.Set("Sec-Fetch-Site", c.site)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("%s: status %d, want %d", name, w.Code, c.want)
+		}
+	}
+}

@@ -50,7 +50,7 @@ func OriginGuard(rule originrule.Rule, opts ...OriginOption) func(http.Handler) 
 			}
 			ok := false
 			if proxied {
-				ok = proxyOriginOK(r, rule, allowed, cfg.refuseNullProxy || (cfg.refuseSiblingNull && r.Header.Get("Sec-Fetch-Site") == "same-site"))
+				ok = proxyOriginOK(r, rule, allowed, cfg.refuseNullProxy)
 			} else {
 				ok = requestOriginOK(r, rule, allowed)
 			}
@@ -80,7 +80,7 @@ func asksToUpgrade(r *http.Request) bool {
 	return false
 }
 
-type originOptions struct{ refuseNullProxy, refuseSiblingNull bool }
+type originOptions struct{ refuseNullProxy bool }
 
 // OriginOption tunes OriginGuard.
 type OriginOption func(*originOptions)
@@ -91,17 +91,12 @@ func WithoutNullProxyOrigin() OriginOption {
 	return func(o *originOptions) { o.refuseNullProxy = true }
 }
 
-// WithoutSiblingNullOrigin refuses "Origin: null" on /proxy/ from a page of the same site: a sandboxed page's own request
-// is cross-site, while a page on a sibling host can make its Origin "null" and still carry the session cookie (Roadmap
-// Phase 170, where forwarded apps may live on such hosts).
-func WithoutSiblingNullOrigin() OriginOption {
-	return func(o *originOptions) { o.refuseSiblingNull = true }
-}
-
-// proxyOriginOK is requestOriginOK for /proxy/, where the opaque origin "null" of the sandboxed page is expected.
+// proxyOriginOK is requestOriginOK for /proxy/, where the opaque origin "null" of the sandboxed page is expected. Not
+// from a page the browser calls "same-site": a sandboxed page's own request is cross-site, while a page on a sibling
+// host can make its Origin "null" and still carry the session cookie (Roadmap Phase 170).
 func proxyOriginOK(r *http.Request, rule originrule.Rule, allowed map[string]bool, refuseNull bool) bool {
 	if r.Header.Get("Origin") == "null" {
-		return !refuseNull
+		return !refuseNull && r.Header.Get("Sec-Fetch-Site") != "same-site"
 	}
 	return requestOriginOK(r, rule, allowed)
 }

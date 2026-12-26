@@ -36,6 +36,8 @@ so its guard rails live in `internal/api/portforward.go` and
   overwrite Vinaire's own cookie). Don't relax these to make a pod UI "just
   work" — apps that need cookies/localStorage or root-relative asset paths
   are a known, documented limitation.
+- The pod's `Clear-Site-Data` is removed from headers and trailers (it would clear Vinaire's cookies too), and
+  `Origin: null` with `Sec-Fetch-Site: same-site` is refused for writes and upgrades under `/proxy/`.
 - Each distinct (user, pod, port) reach is audited as `portforward` (deduped
   per minute — a page load is many requests). "User" is the stable identity
   (`Session.OwnerKey`), never the display name, which may be empty or shared.

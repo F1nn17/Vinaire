@@ -250,8 +250,7 @@ func hostedRequest(pr *httputil.ProxyRequest, publicHost string) {
 	pr.Out.Header.Set("X-Forwarded-Proto", "https")
 }
 
-// hostedResponse keeps the app's cookies on its own host. Clear-Site-Data is dropped: it clears cookies of the whole
-// registrable domain, which may be Vinaire's too.
+// hostedResponse keeps the app's cookies on its own host.
 func hostedResponse(resp *http.Response) {
 	lines := resp.Header.Values("Set-Cookie")
 	resp.Header.Del("Set-Cookie")
@@ -260,7 +259,6 @@ func hostedResponse(resp *http.Response) {
 			resp.Header.Add("Set-Cookie", kept)
 		}
 	}
-	resp.Header.Del("Clear-Site-Data")
 	// an app's host is https only; its subdomains are not Vinaire's to speak for
 	resp.Header.Set("Strict-Transport-Security", appHSTS)
 }
