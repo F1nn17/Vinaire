@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+
+	"github.com/f1nn17/vinaire/backend/internal/scaledown"
 )
 
 // AddRequest is a new source as the user filled it in.
@@ -264,6 +266,9 @@ func (m *Manager) Source(id string) (SourceView, error) {
 type Caller struct {
 	Name   string
 	Detail map[string]any
+	// ConfirmedRevision is the commit whose volume claim deletions this person confirmed; "" confirms nothing. A newer
+	// commit is not covered by it.
+	ConfirmedRevision string
 }
 
 // SyncNow asks a source's worker to sync immediately, applying whatever is out
@@ -285,6 +290,55 @@ func (m *Manager) SyncNow(id string, by Caller) (SourceView, error) {
 	default: // one is already queued
 	}
 	return rt.view(), nil
+}
+
+// PreviewClaims says what a "Sync now" of the source would delete volume claims of, at which commit, so the person can
+// be asked before anything is written. It reads git and the cluster as the source's ServiceAccount, like a sync, and
+// writes nothing. The worker applies the same rule by itself, so a failure here lets nothing through.
+func (m *Manager) PreviewClaims(ctx context.Context, id string) (revision string, held []scaledown.StatefulSet, err error) {
+	m.mu.Lock()
+	rt, ok := m.srcs[id]
+	running := ok && rt.cancel != nil
+	m.mu.Unlock()
+	if !running {
+		return "", nil, nil // SyncNow says why
+	}
+	select {
+	case m.sem <- struct{}{}:
+		defer func() { <-m.sem }()
+	case <-ctx.Done():
+		return "", nil, ctx.Err()
+	}
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	rt.mu.Lock()
+	src := rt.src
+	rt.mu.Unlock()
+	entry, ok := m.registry.Get(src.Cluster)
+	if !ok {
+		return "", nil, fmt.Errorf("cluster: %w", ErrNotFound)
+	}
+	snap, err := m.fetcher.Fetch(ctx, src)
+	if err != nil {
+		return "", nil, err
+	}
+	objs, err := ParseManifests(snap.Files)
+	if err != nil {
+		return "", nil, err
+	}
+	ap, err := m.newApplier(entry.RESTConfigForToken(src.ApplyToken.Reveal()), src)
+	if err != nil {
+		return "", nil, err
+	}
+	for _, o := range objs {
+		if !isStatefulSet(o) {
+			continue
+		}
+		if st := ap.Check(ctx, o); st.DeletesClaimsAt != nil {
+			held = append(held, scaledown.StatefulSet{Namespace: st.Namespace, Name: st.Name, Replicas: *st.DeletesClaimsAt})
+		}
+	}
+	return snap.Commit, held, nil
 }
 
 // ---- workers ----------------------------------------------------------------

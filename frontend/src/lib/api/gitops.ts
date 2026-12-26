@@ -18,7 +18,13 @@ export type ObjectRef = {
   name: string;
 };
 
-export type ObjectStatus = ObjectRef & { state: ObjectState; message?: string };
+export type ObjectStatus = ObjectRef & {
+  state: ObjectState;
+  message?: string;
+  // a StatefulSet that waits for a person: applying would leave it this many
+  // replicas and delete the volume claims of the pods taken away
+  deletesClaimsAt?: number;
+};
 
 export type SourceStatus = {
   phase: Phase;
@@ -123,9 +129,17 @@ export async function removeGitSource(id: string): Promise<void> {
   });
 }
 
-export async function syncGitSource(id: string): Promise<void> {
+// `confirmed` is the commit whose volume claim deletions the person said yes to.
+export async function syncGitSource(
+  id: string,
+  confirmed?: string,
+): Promise<void> {
   await apiFetch(`/api/v1/gitops/sources/${encodeURIComponent(id)}/sync`, {
     method: "POST",
+    headers: json,
+    body: confirmed
+      ? JSON.stringify({ confirmClaimDeletion: true, revision: confirmed })
+      : undefined,
   });
 }
 
@@ -139,9 +153,16 @@ export function getArgoApplications(): Promise<{
 export async function syncArgoApplication(
   namespace: string,
   name: string,
+  confirmClaimDeletion?: boolean,
 ): Promise<void> {
   await apiFetch(
     `/api/v1/gitops/argocd/applications/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/sync`,
-    { method: "POST" },
+    {
+      method: "POST",
+      headers: json,
+      body: confirmClaimDeletion
+        ? JSON.stringify({ confirmClaimDeletion })
+        : undefined,
+    },
   );
 }

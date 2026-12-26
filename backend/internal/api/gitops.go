@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -305,14 +306,52 @@ func (h *Handler) GitOpsSyncSource(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	got, err := h.GitOps.SyncNow(v.ID, syncCaller(r))
+	// The body is optional: {"confirmClaimDeletion": true, "revision": "<commit>"} is the person's yes to what the
+	// refusal below listed.
+	var b struct {
+		ConfirmClaimDeletion bool   `json:"confirmClaimDeletion"`
+		Revision             string `json:"revision"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&b); err != nil && !errors.Is(err, io.EOF) {
+		respondError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		return
+	}
+	by := syncCaller(r)
+	if b.ConfirmClaimDeletion {
+		if b.Revision == "" {
+			respondError(w, http.StatusBadRequest, "confirmClaimDeletion needs the revision that was confirmed")
+			return
+		}
+		by.ConfirmedRevision = b.Revision
+	}
+	// A failure of the preview is not an answer: the sync runs and, by itself, applies nothing that deletes claims.
+	if revision, held, err := h.GitOps.PreviewClaims(r.Context(), v.ID); err == nil && len(held) > 0 && revision != by.ConfirmedRevision {
+		h.auditLog(r, "gitops-sync-refused", "", v.Name, "cluster", v.Cluster, "revision", revision)
+		respondClaimDeletion(w, "this sync removes pods of a StatefulSet and their volume claims (PVC) would be deleted: nothing was changed; confirm to go on",
+			map[string]any{"statefulSets": held, "revision": revision})
+		return
+	}
+	got, err := h.GitOps.SyncNow(v.ID, by)
 	if err != nil {
 		respondGitOpsError(w, err)
 		return
 	}
-	h.auditLog(r, "gitops-sync-now", "", v.Name, "cluster", v.Cluster)
+	if b.ConfirmClaimDeletion {
+		h.auditLog(r, "gitops-sync-now", "", v.Name, "cluster", v.Cluster, "confirmedClaimDeletion", true, "revision", b.Revision)
+	} else {
+		h.auditLog(r, "gitops-sync-now", "", v.Name, "cluster", v.Cluster)
+	}
 	w.WriteHeader(http.StatusAccepted)
 	respondJSON(w, got)
+}
+
+// respondClaimDeletion is the 409 of a change that needs a yes to deleting volume claims (Roadmap Phase 172).
+func respondClaimDeletion(w http.ResponseWriter, message string, what any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": message, "claimDeletion": what})
 }
 
 // ---- Argo CD ------------------------------------------------------------------
@@ -360,13 +399,42 @@ func (h *Handler) GitOpsArgoSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ns, name := chi.URLParam(r, "namespace"), chi.URLParam(r, "name")
+	var b struct {
+		ConfirmClaimDeletion bool `json:"confirmClaimDeletion"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&b); err != nil && !errors.Is(err, io.EOF) {
+		respondError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
+	if !b.ConfirmClaimDeletion {
+		_, kube, ok := h.resolveCluster(w, r)
+		if !ok {
+			return
+		}
+		risk, err := gitops.ApplicationClaimRisk(ctx, dyn, kube, ns, name)
+		if err != nil {
+			respondGitOpsError(w, err)
+			return
+		}
+		if len(risk.StatefulSets) > 0 || risk.Unchecked != "" {
+			h.auditLog(r, "gitops-argocd-sync-refused", ns, name, "cluster", entry.Name)
+			respondClaimDeletion(w, "Vinaire can't see what Argo CD will apply, and this sync may delete volume claims (PVC) of a StatefulSet: nothing was changed; confirm to go on", risk)
+			return
+		}
+	}
 	if err := gitops.SyncApplication(ctx, dyn, ns, name); err != nil {
 		respondGitOpsError(w, err)
 		return
 	}
-	h.auditLog(r, "gitops-argocd-sync", ns, name, "cluster", entry.Name)
+	if b.ConfirmClaimDeletion {
+		h.auditLog(r, "gitops-argocd-sync", ns, name, "cluster", entry.Name, "confirmedClaimDeletion", true)
+	} else {
+		h.auditLog(r, "gitops-argocd-sync", ns, name, "cluster", entry.Name)
+	}
 	w.WriteHeader(http.StatusAccepted)
 	respondJSON(w, map[string]string{"status": "requested"})
 }

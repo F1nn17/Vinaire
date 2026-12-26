@@ -2,6 +2,7 @@ package originrule
 
 import (
 	"crypto/tls"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -53,5 +54,46 @@ func TestSameSite(t *testing.T) {
 		if got := c.rule.SameSite(r, c.origin); got != c.want {
 			t.Errorf("%s: SameSite(%q) = %v, want %v", c.name, c.origin, got, c.want)
 		}
+	}
+}
+
+func TestASightingIsAnHTTPSOriginOnARequestSeenAsHTTP(t *testing.T) {
+	proxies, _, err := trustedproxy.Parse("10.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := func(origin, remote, proto string) *http.Request {
+		r := httptest.NewRequest("POST", "http://vinaire.example/api/v1/x", nil)
+		r.RemoteAddr = remote
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		if proto != "" {
+			r.Header.Set("X-Forwarded-Proto", proto)
+		}
+		return r
+	}
+	for name, c := range map[string]struct {
+		rule Rule
+		r    *http.Request
+		want bool
+	}{
+		"an unlisted TLS proxy":    {Rule{}, req("https://vinaire.example", "10.9.9.9:1", "https"), true},
+		"a listed proxy":           {Rule{Proxies: proxies}, req("https://vinaire.example", "10.0.0.1:1", "https"), false},
+		"the Secure cookie judges": {Rule{SecureCookie: true}, req("https://vinaire.example", "10.9.9.9:1", ""), false},
+		"an http page":             {Rule{}, req("http://vinaire.example", "10.9.9.9:1", ""), false},
+		"another host":             {Rule{}, req("https://evil.example", "10.9.9.9:1", ""), false},
+		"no origin":                {Rule{}, req("", "10.9.9.9:1", ""), false},
+	} {
+		var s Sighting
+		s.Observe(c.rule, c.r)
+		if s.Seen() != c.want {
+			t.Errorf("%s: %v", name, s.Seen())
+		}
+	}
+	var none *Sighting
+	none.Observe(Rule{}, req("https://vinaire.example", "10.9.9.9:1", ""))
+	if none.Seen() {
+		t.Error("a nil sighting saw something")
 	}
 }

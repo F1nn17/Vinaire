@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"time"
 
@@ -14,6 +15,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/kubernetes"
+
+	"github.com/f1nn17/vinaire/backend/internal/scaledown"
 )
 
 // Argo CD mode is a window onto an Argo CD that already runs in the cluster: it
@@ -21,6 +25,9 @@ import (
 // through the generic YAML apply (Roadmap Phase 25, with a template) rather than
 // an endpoint of its own. Everything here runs as the *caller* — the cluster's
 // RBAC decides, as for any other page.
+
+// objectNameRe is a Kubernetes object name: the Application's status is outside text and goes into a request path.
+var objectNameRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$`)
 
 var applicationGVR = schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"}
 
@@ -132,4 +139,73 @@ func SyncApplication(ctx context.Context, dyn dynamic.Interface, namespace, name
 		return fmt.Errorf("application: %w", ErrNotFound)
 	}
 	return err
+}
+
+// Why ApplicationClaimRisk could not look. The UI says each in the person's language.
+const (
+	riskOtherCluster = "other-cluster"
+	riskNotCompared  = "not-compared"
+	riskUnreadable   = "unreadable"
+	riskTooMany      = "too-many"
+
+	maxRiskReads = 50
+)
+
+// ClaimRisk is what a sync of an Application might delete volume claims of.
+type ClaimRisk struct {
+	// StatefulSets the sync changes that have volume claims; Replicas is what each has now.
+	StatefulSets []scaledown.StatefulSet `json:"statefulSets"`
+	// Unchecked says why nothing can be said ("" when it could).
+	Unchecked string `json:"unchecked,omitempty"`
+}
+
+// ApplicationClaimRisk looks, as the caller, at the StatefulSets Argo CD reports as out of sync. Vinaire cannot render
+// what Argo CD will apply, so it cannot tell whether replicas go down or whenScaled is switched to Delete: any such
+// StatefulSet with volume claim templates and pods counts. It relies on Argo CD's last comparison, and it has no say
+// over Argo CD's automatic sync.
+func ApplicationClaimRisk(ctx context.Context, dyn dynamic.Interface, kube kubernetes.Interface, namespace, name string) (ClaimRisk, error) {
+	risk := ClaimRisk{StatefulSets: []scaledown.StatefulSet{}}
+	app, err := dyn.Resource(applicationGVR).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return risk, err
+	}
+	if st := str(app.Object, "status", "sync", "status"); st != "Synced" && st != "OutOfSync" {
+		risk.Unchecked = riskNotCompared
+		return risk, nil
+	}
+	server, destName := str(app.Object, "spec", "destination", "server"), str(app.Object, "spec", "destination", "name")
+	here := server == "https://kubernetes.default.svc" || (server == "" && destName == "in-cluster")
+	resources, _, _ := unstructured.NestedSlice(app.Object, "status", "resources")
+	reads := 0
+	for _, raw := range resources {
+		res, ok := raw.(map[string]any)
+		if !ok || str(res, "group") != "apps" || str(res, "kind") != "StatefulSet" || str(res, "status") == "Synced" {
+			continue
+		}
+		if !here {
+			risk.Unchecked = riskOtherCluster
+			return risk, nil
+		}
+		ns, n := str(res, "namespace"), str(res, "name")
+		if reads++; reads > maxRiskReads {
+			risk.Unchecked = riskTooMany
+			return risk, nil
+		}
+		if !nsRe.MatchString(ns) || !objectNameRe.MatchString(n) {
+			risk.Unchecked = riskUnreadable
+			return risk, nil
+		}
+		live, err := kube.AppsV1().StatefulSets(ns).Get(ctx, n, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			risk.Unchecked = riskUnreadable
+			return risk, nil
+		}
+		if len(live.Spec.VolumeClaimTemplates) > 0 && scaledown.Count(live) > 0 {
+			risk.StatefulSets = append(risk.StatefulSets, scaledown.StatefulSet{Namespace: ns, Name: n, Replicas: scaledown.Count(live)})
+		}
+	}
+	return risk, nil
 }

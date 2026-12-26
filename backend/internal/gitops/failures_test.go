@@ -134,7 +134,7 @@ func TestApplyReportsAConflictAndDoesNotForceUnlessAsked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = a.Apply(context.Background(), manifest("new"))
+	err = a.Apply(context.Background(), manifest("new"), false)
 	if err == nil || !strings.Contains(err.Error(), "conflict with helm") || !strings.Contains(err.Error(), "take over") {
 		t.Errorf("%v", err)
 	}
@@ -143,7 +143,7 @@ func TestApplyReportsAConflictAndDoesNotForceUnlessAsked(t *testing.T) {
 		t.Errorf("sent %v", s.patches)
 	}
 	forced, _ := NewApplier(s.cfg, Source{ID: "src-1", Force: true})
-	if err := forced.Apply(context.Background(), manifest("new")); err == nil || strings.Contains(err.Error(), "take over") {
+	if err := forced.Apply(context.Background(), manifest("new"), false); err == nil || strings.Contains(err.Error(), "take over") {
 		t.Errorf("with take over on: %v", err)
 	}
 }
@@ -159,7 +159,7 @@ func TestAKindTheClusterDoesNotServeIsAnErrorNotAWrite(t *testing.T) {
 	if st := a.Check(context.Background(), unknown); st.State != StateError || !strings.Contains(st.Message, "doesn't serve") {
 		t.Errorf("check: %+v", st)
 	}
-	if err := a.Apply(context.Background(), unknown); err == nil {
+	if err := a.Apply(context.Background(), unknown, false); err == nil {
 		t.Error("applied a kind that does not exist")
 	}
 	if len(s.patches) != 0 {
@@ -175,7 +175,7 @@ func TestAClusterScopedObjectLosesItsNamespace(t *testing.T) {
 	}
 	a, _ := NewApplier(s.cfg, Source{ID: "src-1", Namespace: "apps"})
 	ns := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": "n", "namespace": "apps"}}}
-	if err := a.Apply(context.Background(), ns); err != nil {
+	if err := a.Apply(context.Background(), ns, false); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.patches) != 1 || !strings.HasPrefix(s.patches[0], "/api/v1/namespaces/n?") {

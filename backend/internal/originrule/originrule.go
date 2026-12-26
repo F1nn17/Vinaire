@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 
 	"github.com/f1nn17/vinaire/backend/internal/trustedproxy"
 )
@@ -44,6 +45,25 @@ func (p Rule) downgraded(r *http.Request, u *url.URL) bool {
 		return false
 	}
 	return p.Proxies.IsHTTPS(r) || (p.SecureCookie && !loopback(u.Hostname()))
+}
+
+// Sighting remembers that a browser showed an https page of this host on a request Vinaire saw as plain http: a TLS
+// proxy stands in front that is not among the trusted ones (Roadmap Phase 172). It is a single yes or no, per process
+// since start, and nothing from the request is kept. A nil Sighting remembers nothing.
+type Sighting struct{ seen atomic.Bool }
+
+// Seen says whether it has happened.
+func (s *Sighting) Seen() bool { return s != nil && s.seen.Load() }
+
+// Observe looks at one request. Only where the rule cannot refuse the http twin of the site: with a Secure cookie it
+// already does. It changes no decision.
+func (s *Sighting) Observe(p Rule, r *http.Request) {
+	if s == nil || p.SecureCookie || r.TLS != nil || p.Proxies.IsHTTPS(r) {
+		return
+	}
+	if u, err := url.Parse(r.Header.Get("Origin")); err == nil && u.Scheme == "https" && u.Host != "" && u.Host == r.Host {
+		s.seen.Store(true)
+	}
 }
 
 func loopback(host string) bool {

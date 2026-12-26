@@ -455,7 +455,8 @@ trustedProxies:
 
 List the proxy's own address (a `/32`, or a small subnet nobody else is in) — not a whole pod network or a private `/16`:
 every address in the list can claim https. The proxy must overwrite `X-Forwarded-Proto`, not pass the client's value through.
-Settings → Security warns about wide ranges. Without Helm: `TRUSTED_PROXIES=10.42.0.15/32`. `0.0.0.0/0` is refused at start.
+Settings → Security warns about wide ranges, and — with `cookie.secure=false` or no sign-in — when it sees an `https` page arrive as
+plain http, which means a proxy is missing from the list (per replica, since its start). Without Helm: `TRUSTED_PROXIES=10.42.0.15/32`. `0.0.0.0/0` is refused at start.
 
 #### Keeping the master key outside the cluster
 

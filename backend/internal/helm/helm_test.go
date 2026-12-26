@@ -444,7 +444,7 @@ func TestInstallValidatesBeforeTouchingAnything(t *testing.T) {
 	if err := rl.Uninstall(context.Background(), cfg, "ns", "Bad Name"); !errors.Is(err, ErrInvalid) {
 		t.Errorf("uninstall: %v", err)
 	}
-	if err := rl.Rollback(context.Background(), cfg, "ns", "ok", 0); !errors.Is(err, ErrInvalid) {
+	if err := rl.Rollback(context.Background(), cfg, "ns", "ok", 0, false); !errors.Is(err, ErrInvalid) {
 		t.Errorf("rollback revision 0: %v", err)
 	}
 	if _, err := rl.List(context.Background(), cfg, "Bad NS"); !errors.Is(err, ErrInvalid) {

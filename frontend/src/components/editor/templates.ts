@@ -293,6 +293,8 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: default
+  # "automated": Argo CD applies git by itself. Vinaire cannot ask first, also not
+  # before a change that deletes a StatefulSet's volume claims.
   syncPolicy:
     automated:
       prune: false

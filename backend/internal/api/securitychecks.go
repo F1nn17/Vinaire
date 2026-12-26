@@ -102,6 +102,7 @@ func (h *Handler) addInstallation(snap *securitychecks.Snapshot) {
 	if e, ok := h.ClusterStore.(interface{ Encrypted() bool }); ok && !e.Encrypted() {
 		inst.StoreUnencrypted = true
 	}
+	inst.UnlistedProxy = h.UnlistedProxy.Seen()
 	snap.Installation = &inst
 	if !inst.Chart {
 		snap.Unavailable["installation-chart"] = "Vinaire wasn't installed with its Helm chart, so it can't tell"

@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Helm and GitOps ask before they delete volume claims** (Roadmap Phase 172). A Helm upgrade or rollback, or a GitOps
+  "Sync now", that removes pods of a StatefulSet with `persistentVolumeClaimRetentionPolicy.whenScaled: Delete` (also
+  when the same change sets it) now shows which claims go and needs a yes; the server refuses the request otherwise.
+  Automatic native sync does not apply such a StatefulSet at all: the source shows it as waiting for you, and the audit
+  log records it. Who can notice: scripts calling these routes now get `409` and must send `confirmClaimDeletion` (and,
+  for a git source, `revision`). Argo CD "Sync now" asks whenever an out-of-sync StatefulSet has volume claims or
+  cannot be looked at; **Argo CD's automatic sync is not covered**.
+- **Settings → Security warns about a TLS proxy missing from `trustedProxies`** (Roadmap Phase 172), when a signed-in
+  browser shows an `https` page on requests Vinaire sees as plain http and `cookie.secure` cannot settle it. Nothing is
+  refused; the warning is per replica and since its start.
 - **The `http` address of an `https` installation is no longer accepted as Vinaire itself** (Roadmap Phase 169). `Origin`
   was compared by host alone, so a page served at `http://<host>` passed the cross-site check for changes, for
   WebSockets and for upgrades under `/proxy/`. It is now refused (`403`) when the request came over TLS (Vinaire's own,
@@ -17,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   over plain http now gets this `403` with an explanation at sign-in, instead of landing back on the sign-in screen.
 - **Editing a StatefulSet's YAML to fewer replicas asks first when that deletes volume claims** (Roadmap Phase 169), as
   the Scale button does: `persistentVolumeClaimRetentionPolicy.whenScaled: Delete`, also when the same edit sets it.
-  It covers the YAML editor only, not GitOps syncs or Helm upgrades and rollbacks.
+  GitOps syncs and Helm upgrades and rollbacks: see Phase 172 above.
 - **A forwarded pod's interim answers no longer reach the browser** (Roadmap Phase 168). The port-forward proxy passed
   `1xx` answers (`103 Early Hints` and the like) on with the pod's headers, `Set-Cookie` among them, and the final answer
   then lacked the headers Vinaire itself had set, such as its CORS ones. They are now dropped; `101` and uploads with

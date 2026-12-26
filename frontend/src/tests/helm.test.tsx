@@ -17,6 +17,7 @@ import {
 } from "@/lib/api/catalog";
 import { deletePVC } from "@/lib/api/storage";
 import { deleteStatefulSet } from "@/lib/api/workloadDelete";
+import { ApiError } from "@/lib/api/http";
 import { button, click, fill, lastButton } from "./helpers";
 
 const release = {
@@ -294,5 +295,49 @@ describe("deleting an instance", () => {
     expect(deleteStatefulSet).toHaveBeenCalledExactlyOnceWith("app", "db");
     expect(deletePVC).toHaveBeenCalledExactlyOnceWith("app", "data-db-0");
     expect(uninstallRelease).not.toHaveBeenCalled();
+  });
+});
+
+// A change the server refuses because it deletes volume claims is sent again
+// only after the person said yes.
+const claimRefusal = () =>
+  new ApiError(409, "refused", {
+    claimDeletion: {
+      statefulSets: [{ namespace: "app", name: "db", replicas: 1 }],
+    },
+  });
+
+describe("a Helm change that deletes volume claims", () => {
+  it("upgrades only after a yes", async () => {
+    vi.mocked(upgradeRelease).mockRejectedValueOnce(claimRefusal());
+    render(
+      <UpgradeModal release={release} onClose={() => {}} onDone={() => {}} />,
+    );
+    await act(async () => {});
+    await click(button("Upgrade"));
+    expect(screen.getByText(/will be deleted/)).toBeTruthy();
+    await click(button("Cancel"));
+    expect(upgradeRelease).toHaveBeenCalledOnce();
+    expect(vi.mocked(upgradeRelease).mock.calls[0][2]).not.toHaveProperty(
+      "confirmClaimDeletion",
+    );
+    vi.mocked(upgradeRelease).mockRejectedValueOnce(claimRefusal());
+    await click(button("Upgrade"));
+    await click(button("Upgrade and delete the claims"));
+    expect(vi.mocked(upgradeRelease).mock.calls.at(-1)?.[2]).toMatchObject({
+      confirmClaimDeletion: true,
+    });
+  });
+
+  it("rolls back only after a yes", async () => {
+    vi.mocked(rollbackRelease).mockRejectedValueOnce(claimRefusal());
+    render(
+      <RollbackModal release={release} onClose={() => {}} onDone={() => {}} />,
+    );
+    await click(screen.getByRole("radio"));
+    await click(button("Roll back"));
+    expect(rollbackRelease).toHaveBeenCalledExactlyOnceWith("app", "db", 1);
+    await click(button("Roll back and delete the claims"));
+    expect(rollbackRelease).toHaveBeenLastCalledWith("app", "db", 1, true);
   });
 });

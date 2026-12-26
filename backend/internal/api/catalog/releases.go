@@ -283,6 +283,8 @@ type upgradeBody struct {
 	Values   string `json:"values"`
 	NodeName string `json:"nodeName"`
 	Wait     bool   `json:"wait"`
+	// ConfirmClaimDeletion: "yes, delete the volume claims of the pods this removes" (Roadmap Phase 172).
+	ConfirmClaimDeletion bool `json:"confirmClaimDeletion"`
 }
 
 // CatalogUpgrade handles POST /api/v1/catalog/releases/{namespace}/{name}/upgrade.
@@ -301,22 +303,50 @@ func (h *Handler) CatalogUpgrade(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := h.cfg.Releases.Upgrade(r.Context(), cfg, helm.UpgradeRequest{
 		Repo: b.Repo, Chart: b.Chart, Version: b.Version, Namespace: ns, Release: name,
-		ValuesYAML: b.Values, NodeName: b.NodeName, Wait: b.Wait,
+		ValuesYAML: b.Values, NodeName: b.NodeName, Wait: b.Wait, ConfirmClaimDeletion: b.ConfirmClaimDeletion,
 	})
 	if err != nil {
+		if h.refusedForClaims(w, r, "helm-upgrade-refused", ns, name, err, "repo", b.Repo, "chart", b.Chart, "version", b.Version) {
+			return
+		}
 		if !errors.Is(err, helm.ErrInvalid) {
-			h.auditHelm(r, "helm-upgrade", ns, name, err, "repo", b.Repo, "chart", b.Chart, "version", b.Version)
+			h.auditHelm(r, "helm-upgrade", ns, name, err, confirmedExtra(b.ConfirmClaimDeletion, "repo", b.Repo, "chart", b.Chart, "version", b.Version)...)
 		}
 		respondHelmError(w, err)
 		return
 	}
-	h.auditHelm(r, "helm-upgrade", ns, name, nil,
-		"repo", b.Repo, "chart", b.Chart, "version", res.Release.ChartVersion, "revision", res.Release.Revision)
+	h.auditHelm(r, "helm-upgrade", ns, name, nil, confirmedExtra(b.ConfirmClaimDeletion,
+		"repo", b.Repo, "chart", b.Chart, "version", res.Release.ChartVersion, "revision", res.Release.Revision)...)
 	respond.JSON(w, res)
 }
 
 type rollbackBody struct {
-	Revision int `json:"revision"`
+	Revision             int  `json:"revision"`
+	ConfirmClaimDeletion bool `json:"confirmClaimDeletion"`
+}
+
+func confirmedExtra(confirmed bool, extra ...any) []any {
+	if confirmed {
+		extra = append(extra, "confirmedClaimDeletion", true)
+	}
+	return extra
+}
+
+// refusedForClaims answers a change that needs a yes to deleting volume claims: the usual {"error"} plus the list the
+// UI asks about. Nothing was written.
+func (h *Handler) refusedForClaims(w http.ResponseWriter, r *http.Request, action, namespace, release string, err error, extra ...any) bool {
+	var claims *helm.ClaimsError
+	if !errors.As(err, &claims) {
+		return false
+	}
+	h.host.Audit(r, action, namespace, release, extra...)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"error":         claims.Error(),
+		"claimDeletion": map[string]any{"statefulSets": claims.StatefulSets},
+	})
+	return true
 }
 
 // CatalogRollback handles POST /api/v1/catalog/releases/{namespace}/{name}/rollback.
@@ -333,14 +363,17 @@ func (h *Handler) CatalogRollback(w http.ResponseWriter, r *http.Request) {
 	if !decodeCatalogBody(w, r, &b) {
 		return
 	}
-	if err := h.cfg.Releases.Rollback(r.Context(), cfg, ns, name, b.Revision); err != nil {
+	if err := h.cfg.Releases.Rollback(r.Context(), cfg, ns, name, b.Revision, b.ConfirmClaimDeletion); err != nil {
+		if h.refusedForClaims(w, r, "helm-rollback-refused", ns, name, err, "toRevision", strconv.Itoa(b.Revision)) {
+			return
+		}
 		if !errors.Is(err, helm.ErrInvalid) {
-			h.auditHelm(r, "helm-rollback", ns, name, err, "toRevision", strconv.Itoa(b.Revision))
+			h.auditHelm(r, "helm-rollback", ns, name, err, confirmedExtra(b.ConfirmClaimDeletion, "toRevision", strconv.Itoa(b.Revision))...)
 		}
 		respondHelmError(w, err)
 		return
 	}
-	h.auditHelm(r, "helm-rollback", ns, name, nil, "toRevision", strconv.Itoa(b.Revision))
+	h.auditHelm(r, "helm-rollback", ns, name, nil, confirmedExtra(b.ConfirmClaimDeletion, "toRevision", strconv.Itoa(b.Revision))...)
 	respond.JSON(w, map[string]string{"status": "ok"})
 }
 

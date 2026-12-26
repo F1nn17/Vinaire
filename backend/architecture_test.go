@@ -44,15 +44,15 @@ var allowedImports = map[string][]string{
 
 	"authn":      {"safego", "trustedproxy"},
 	"clusters":   {"keyprovider", "kubeclient", "netguard", "safego"},
-	"gitops":     {"clusters", "safego"},
-	"helm":       {"netguard", "safego"},
+	"gitops":     {"clusters", "safego", "scaledown"},
+	"helm":       {"netguard", "safego", "scaledown"},
 	"imagetags":  {"netguard"},
 	"k8s":        {"backup", "kubeclient", "safego"},
 	"oidcbroker": {"authn"},
 
 	"apps": {}, "audit": {}, "backup": {}, "config": {}, "diagnose": {}, "instances": {}, "keycloak": {}, "keyprovider": {},
 	"kubeclient": {"netguard"}, "leader": {}, "logging": {}, "metrics": {}, "metricsstack": {}, "netguard": {}, "provision": {"safego"},
-	"originrule": {"trustedproxy"}, "redisstore": {}, "rows": {}, "safego": {}, "securitychecks": {}, "tracing": {}, "trustedproxy": {},
+	"originrule": {"trustedproxy"}, "redisstore": {}, "rows": {}, "safego": {}, "scaledown": {}, "securitychecks": {}, "tracing": {}, "trustedproxy": {},
 }
 
 func TestPackagesImportOnlyWhatTheyMay(t *testing.T) {
