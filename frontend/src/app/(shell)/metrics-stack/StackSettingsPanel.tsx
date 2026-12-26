@@ -1,5 +1,8 @@
 "use client";
 
+import { ClaimDeletionConfirm } from "@/components/workloads/ClaimDeletionConfirm";
+import { claimDeletionOf, type ClaimDeletion } from "@/lib/api/claims";
+import { t } from "@/lib/i18n/translate";
 import { useState } from "react";
 import { apiFetch } from "@/lib/api/http";
 import { friendlyErrorMessage } from "@/lib/api/errors";
@@ -56,8 +59,11 @@ export function StackSettingsPanel({
     }
   }
 
-  async function save() {
+  const [claims, setClaims] = useState<ClaimDeletion | null>(null);
+
+  async function save(confirmed = false) {
     if (!form || values === null) return;
+    setClaims(null);
     setBusy(true);
     setError(null);
     try {
@@ -78,12 +84,18 @@ export function StackSettingsPanel({
         version: step.version,
         values: next,
         wait: true,
+        ...(confirmed && { confirmClaimDeletion: true }),
       });
       setDone(true);
       setOpen(false);
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : friendlyErrorMessage(err));
+      const refused = claimDeletionOf(err);
+      if (refused) setClaims(refused);
+      else
+        setError(
+          err instanceof Error ? err.message : friendlyErrorMessage(err),
+        );
     } finally {
       setBusy(false);
     }
@@ -103,6 +115,12 @@ export function StackSettingsPanel({
           </button>
         )}
       </div>
+      <ClaimDeletionConfirm
+        claims={claims}
+        confirmLabel={t("Upgrade and delete the claims")}
+        onConfirm={() => void save(true)}
+        onCancel={() => setClaims(null)}
+      />
       {done && (
         <div className="mt-2 text-xs text-ok">
           Saved — the stack is being updated.

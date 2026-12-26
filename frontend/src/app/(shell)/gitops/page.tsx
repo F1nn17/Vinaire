@@ -22,6 +22,9 @@ import { Toast, type ToastState } from "@/components/ui/Toast";
 import { CreateResourceModal } from "@/components/editor/CreateResourceModal";
 import { argoApplicationTemplates } from "@/components/editor/templates";
 import { AddSourceModal } from "@/components/gitops/AddSourceModal";
+import { ClaimDeletionConfirm } from "@/components/workloads/ClaimDeletionConfirm";
+import { claimDeletionOf, type ClaimDeletion } from "@/lib/api/claims";
+import { t } from "@/lib/i18n/translate";
 import { PlusIcon } from "@/components/icons";
 import type { StatusColor } from "@/lib/types";
 
@@ -228,14 +231,20 @@ function SourceCard({
   const [open, setOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const st = s.status;
+  const [claims, setClaims] = useState<ClaimDeletion | null>(null);
+  const waiting = st.objects.filter((o) => o.deletesClaimsAt !== undefined);
 
-  async function sync() {
+  async function sync(confirmed?: string) {
+    setClaims(null);
     setSyncing(true);
     try {
-      await syncGitSource(s.id);
+      if (confirmed) await syncGitSource(s.id, confirmed);
+      else await syncGitSource(s.id);
       onChanged();
     } catch (err) {
-      onToast({ type: "error", message: applyErrorMessage(err) });
+      const refused = claimDeletionOf(err);
+      if (refused) setClaims(refused);
+      else onToast({ type: "error", message: applyErrorMessage(err) });
     } finally {
       setSyncing(false);
     }
@@ -287,6 +296,22 @@ function SourceCard({
           {st.message}
         </div>
       )}
+      {waiting.length > 0 && (
+        <div className="mt-2 rounded-md border border-warn/30 bg-surface-2 p-2 text-[11.5px] text-warn">
+          {t(
+            "Waiting for you: applying deletes volume claims (PVC) of {names}. Automatic sync leaves it as it is; use Sync now and confirm.",
+            {
+              names: waiting.map((o) => `${o.namespace}/${o.name}`).join(", "),
+            },
+          )}
+        </div>
+      )}
+      <ClaimDeletionConfirm
+        claims={claims}
+        confirmLabel={t("Sync and delete the claims")}
+        onConfirm={() => void sync(claims?.revision)}
+        onCancel={() => setClaims(null)}
+      />
       {s.warnings?.map((w) => (
         <div
           key={w}
@@ -395,13 +420,22 @@ function ArgoSection({
   const { data, error, isLoading, mutate } = useArgoApplications(true);
   const [creating, setCreating] = useState(false);
 
-  async function sync(a: ArgoApplication) {
+  const [asking, setAsking] = useState<{
+    app: ArgoApplication;
+    claims: ClaimDeletion;
+  } | null>(null);
+
+  async function sync(a: ArgoApplication, confirmed = false) {
+    setAsking(null);
     try {
-      await syncArgoApplication(a.namespace, a.name);
+      if (confirmed) await syncArgoApplication(a.namespace, a.name, true);
+      else await syncArgoApplication(a.namespace, a.name);
       onToast({ type: "success", message: `Sync of "${a.name}" requested.` });
       void mutate();
     } catch (err) {
-      onToast({ type: "error", message: applyErrorMessage(err) });
+      const claims = claimDeletionOf(err);
+      if (claims) setAsking({ app: a, claims });
+      else onToast({ type: "error", message: applyErrorMessage(err) });
     }
   }
 
@@ -526,6 +560,21 @@ function ArgoSection({
           emptyLabel="No Argo CD Applications."
         />
       )}
+
+      {detected && (
+        <div className="text-xs text-text-faint">
+          {t(
+            "Automatic sync is Argo CD's own: Vinaire can't stop or check it, and it can delete volume claims without asking. Only Sync now here asks first.",
+          )}
+        </div>
+      )}
+      <ClaimDeletionConfirm
+        claims={asking?.claims ?? null}
+        tool="argocd"
+        confirmLabel={t("Sync anyway")}
+        onConfirm={() => asking && void sync(asking.app, true)}
+        onCancel={() => setAsking(null)}
+      />
 
       {creating && (
         <CreateResourceModal

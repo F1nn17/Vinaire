@@ -306,6 +306,9 @@ type UpgradeRequest struct {
 	ValuesYAML           string
 	NodeName             string
 	Wait                 bool
+	// ConfirmClaimDeletion: the person was told that volume claims will be deleted and said yes. Without it such an
+	// upgrade is refused before anything is written.
+	ConfirmClaimDeletion bool
 }
 
 // Upgrade moves a release to another version of its chart.
@@ -347,7 +350,22 @@ func (rl *Releases) Upgrade(ctx context.Context, cfg *rest.Config, req UpgradeRe
 
 	ctx, cancel := context.WithTimeout(ctx, opTimeout)
 	defer cancel()
+	// The check looks at the very manifest Helm is about to apply: a post-renderer sees it before anything is written,
+	// and an error from it stops the upgrade there.
+	var guard *claimsRenderer
+	if !req.ConfirmClaimDeletion {
+		// what Helm itself merges from: the deployed revision, else the last one
+		base, err := ac.Releases.Deployed(req.Release)
+		if err != nil {
+			base = current
+		}
+		guard = &claimsRenderer{check: claimsCheck{ctx: ctx, cfg: cfg, namespace: req.Namespace, current: base.Manifest}}
+		up.PostRenderer = guard
+	}
 	rel, err := up.RunWithContext(ctx, req.Release, ch, vals)
+	if guard != nil && guard.err != nil {
+		return nil, guard.err
+	}
 	if err != nil {
 		return nil, classify(err)
 	}
@@ -356,7 +374,7 @@ func (rl *Releases) Upgrade(ctx context.Context, cfg *rest.Config, req UpgradeRe
 
 // Rollback returns a release to an earlier revision (a new revision whose
 // content is the old one's).
-func (rl *Releases) Rollback(_ context.Context, cfg *rest.Config, namespace, name string, revision int) error {
+func (rl *Releases) Rollback(ctx context.Context, cfg *rest.Config, namespace, name string, revision int, confirmClaimDeletion bool) error {
 	if !releaseNameRe.MatchString(name) || !dnsLabelRe.MatchString(namespace) || revision < 1 {
 		return fmt.Errorf("%w: invalid release, namespace or revision", ErrInvalid)
 	}
@@ -364,20 +382,46 @@ func (rl *Releases) Rollback(_ context.Context, cfg *rest.Config, namespace, nam
 	if err != nil {
 		return err
 	}
+	if !confirmClaimDeletion {
+		current, err := ac.Releases.Last(name)
+		if err != nil {
+			return classify(err)
+		}
+		target, err := ac.Releases.Get(name, revision)
+		if err != nil {
+			return classify(err)
+		}
+		if err := (claimsCheck{ctx: ctx, cfg: cfg, namespace: namespace, current: current.Manifest}).check(target.Manifest); err != nil {
+			return classify(err)
+		}
+	}
 	rb := action.NewRollback(ac)
 	rb.Version = revision
 	rb.Timeout = opTimeout
 	return classify(rb.Run(name))
 }
 
-// Uninstall removes a release and what it created.
-func (rl *Releases) Uninstall(_ context.Context, cfg *rest.Config, namespace, name string) error {
+// Uninstall removes a release and what it created. Without confirmClaimDeletion it is refused when that would delete
+// volume claims, or when that can't be told.
+func (rl *Releases) Uninstall(ctx context.Context, cfg *rest.Config, namespace, name string, confirmClaimDeletion bool) error {
 	if !releaseNameRe.MatchString(name) || !dnsLabelRe.MatchString(namespace) {
 		return fmt.Errorf("%w: invalid release or namespace name", ErrInvalid)
 	}
 	ac, err := configuration(cfg, namespace)
 	if err != nil {
 		return err
+	}
+	if !confirmClaimDeletion {
+		current, err := ac.Releases.Last(name)
+		switch {
+		case errors.Is(err, driver.ErrReleaseNotFound): // Run says so
+		case err != nil:
+			return classify(err)
+		default:
+			if err := checkUninstall(ctx, cfg, namespace, current.Manifest); err != nil {
+				return classify(err)
+			}
+		}
 	}
 	un := action.NewUninstall(ac)
 	un.Timeout = opTimeout

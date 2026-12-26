@@ -455,7 +455,8 @@ trustedProxies:
 
 List the proxy's own address (a `/32`, or a small subnet nobody else is in) — not a whole pod network or a private `/16`:
 every address in the list can claim https. The proxy must overwrite `X-Forwarded-Proto`, not pass the client's value through.
-Settings → Security warns about wide ranges. Without Helm: `TRUSTED_PROXIES=10.42.0.15/32`. `0.0.0.0/0` is refused at start.
+Settings → Security warns about wide ranges, and — with `cookie.secure=false` or no sign-in — when it sees an `https` page arrive as
+plain http, which means a proxy is missing from the list (per replica, since its start). Without Helm: `TRUSTED_PROXIES=10.42.0.15/32`. `0.0.0.0/0` is refused at start.
 
 #### Keeping the master key outside the cluster
 
@@ -497,7 +498,7 @@ with `-f`). Releases are checked by CI by upgrading earlier ones with `--reuse-v
 
 #### Before upgrading from 1.9.0
 
-For the next release; what it brings is listed under `[Unreleased]` in the [changelog](./CHANGELOG.md). Check these four before you upgrade.
+For the next release; what it brings is listed under `[Unreleased]` in the [changelog](./CHANGELOG.md). Check these five before you upgrade.
 
 1. **A Redis user with ACLs needs more rights** (`sessions.store: redis`). New since 1.9.0: `DEL`, `PTTL`, `PEXPIRE`, `WAIT` and `INFO`.
    Vinaire still starts without them, but it can't count failed logins together for all replicas, and ending a session or signing
@@ -524,6 +525,10 @@ For the next release; what it brings is listed under `[Unreleased]` in the [chan
    ```
 4. **Buttons and fields look different.** Their colour, size and weight now follow their style: a **Delete** button is red,
    some text is smaller or bolder, and buttons that were never drawn in some tables (for example **Remove** on Clusters) appear.
+5. **Scripts that delete or shrink StatefulSets may now get `409`.** Where volume claims would be deleted (retention policy
+   `whenDeleted` or `whenScaled: Delete`), delete, scale, YAML update, Helm uninstall/upgrade/rollback and GitOps "Sync now"
+   need `"confirmClaimDeletion": true` in the request. A role that may delete or scale StatefulSets also needs `get` on them.
+   Details in the [changelog](./CHANGELOG.md).
 
 **Upgrading to 1.7.0 — one thing to check if you run more than one replica** (full list in the [changelog](./CHANGELOG.md)). (1) With `replicaCount > 1` and `configMaxStaleness` unset, the limit is now `auto` (2 minutes, or four `configSyncInterval`s): a replica that cannot read or apply the saved settings for that long leaves the Service (`/readyz` 503) and refuses new sign-ins until it can; set `configMaxStaleness: "0"` to keep the old behaviour. With one replica nothing changes. (2) With the limit on, a cluster whose saved credentials were replaced elsewhere and could not be applied on a replica is dropped on that replica after the limit (that cluster only). (3) Audit records now carry `subject` and `kubernetesUser` next to the name; the audit page filters by it. (4) New, optional: `oidc.usernameClaim` and `oidc.offlineAccess` for a company's own OIDC provider (the name falls back to `name`, then `email`, when there is no `preferred_username`) — see [docs/sso.md](./docs/sso.md).
 

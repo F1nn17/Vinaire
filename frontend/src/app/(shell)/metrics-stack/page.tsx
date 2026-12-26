@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { friendlyErrorMessage } from "@/lib/api/errors";
 import { tm } from "@/lib/i18n/messages";
+import { useClaimGuard } from "@/components/workloads/useClaimGuard";
 import { uninstallRelease } from "@/lib/api/catalog";
 import { useMetricsStatus } from "@/lib/api/metricsStack";
 import { ListSkeleton } from "@/components/ui/Skeleton";
@@ -54,6 +55,7 @@ export default function MetricsStackPage() {
   const [removing, setRemoving] = useState<string[] | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
+  const { guard, claimDialog } = useClaimGuard();
 
   async function remove(releases: string[]) {
     if (!status?.prometheus) return;
@@ -61,10 +63,16 @@ export default function MetricsStackPage() {
     setRemoveError(null);
     try {
       for (const r of releases) {
-        await uninstallRelease(status.prometheus.namespace, r).catch((e) => {
-          // a release that's already gone isn't a failure
-          if (!/not found/i.test(String(e?.message))) throw e;
-        });
+        const ns = status.prometheus.namespace;
+        const done = await guard("Remove", (yes) =>
+          (yes ? uninstallRelease(ns, r, true) : uninstallRelease(ns, r)).catch(
+            (e) => {
+              // a release that's already gone isn't a failure
+              if (!/not found/i.test(String(e?.message))) throw e;
+            },
+          ),
+        );
+        if (!done) return;
       }
       setRemoving(null);
       await mutate();
@@ -189,6 +197,7 @@ export default function MetricsStackPage() {
         </>
       )}
 
+      {claimDialog}
       {removing && status?.prometheus && (
         <TypeToConfirmModal
           title="Remove the metrics stack?"

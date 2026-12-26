@@ -36,6 +36,9 @@ type Installation struct {
 	// NodeTerminal: the SSH terminal on the nodes is on; NodeTerminalCIDRs: the networks it is limited to ("" = none)
 	NodeTerminal      bool
 	NodeTerminalCIDRs string
+	// UnlistedProxy: since this replica started, a signed-in browser showed an https page of this host on a request
+	// Vinaire saw as plain http (Roadmap Phase 172)
+	UnlistedProxy bool
 }
 
 func installationCheck(test func(i *Installation) (detail string, flagged bool)) func(*Snapshot) []Finding {
@@ -124,6 +127,16 @@ func init() {
 			Needs:       []string{"installation"},
 			Run: installationCheck(func(i *Installation) (string, bool) {
 				return "cookie.secure=false", !i.CookieSecure && i.AuthMode != "disabled"
+			}),
+		},
+		Check{
+			ID: "inst-proxy-unlisted", Category: "This installation", Severity: Medium,
+			Title:       "Vinaire is opened over https but sees the requests as plain http",
+			Description: "A signed-in browser showed an https page of this address on a request that reached Vinaire as plain http, so a TLS proxy stands in front that Vinaire does not know. Without the Secure session cookie it then takes http://<the same host> for this site too. This is noted per replica since it started, so another replica, or this one after a restart, may not show it yet; anyone signed in can also cause it on purpose.",
+			Remediation: "List the proxy's own address under trustedProxies in the chart's values (and have it send X-Forwarded-Proto), or set cookie.secure=true.",
+			Needs:       []string{"installation"},
+			Run: installationCheck(func(i *Installation) (string, bool) {
+				return "an https Origin on a plain-http request", i.UnlistedProxy
 			}),
 		},
 		Check{

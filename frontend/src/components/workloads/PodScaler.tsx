@@ -12,6 +12,7 @@ import type { DeploymentPodRow, ScaleDownClaims } from "@/lib/types";
 import { ChevronDownIcon } from "@/components/icons";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { scaleDownMessage } from "./scaleDownMessage";
+import { useClaimGuard } from "./useClaimGuard";
 
 // The ring of pods with the two arrows that scale a Deployment or a StatefulSet (Roadmap Phases 154 and
 // 160). It adds no write: the arrows call the same scale endpoint as the page's Scale button. Clicks are
@@ -87,6 +88,7 @@ function Scaler({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latest = useRef({ desired, state: autoscaler.state, claims });
   const note = useId();
+  const { guard, claimDialog } = useClaimGuard();
 
   useEffect(() => {
     latest.current = { desired, state: autoscaler.state, claims };
@@ -98,12 +100,22 @@ function Scaler({
   const target = change?.target ?? desired;
   const busy = phase !== "idle";
 
-  async function send(replicas: number) {
+  // confirmed: the person was already asked about the volume claims
+  async function send(replicas: number, confirmed = false) {
     setPhase("sending");
     try {
-      const scale = kind === "Deployment" ? scaleDeployment : scaleStatefulSet;
-      await scale(namespace, name, replicas);
-      onScaled(replicas);
+      let done = true;
+      if (kind === "Deployment")
+        await scaleDeployment(namespace, name, replicas);
+      else if (confirmed)
+        await scaleStatefulSet(namespace, name, replicas, true);
+      else
+        done = await guard(t("Scale to {n}", { n: replicas }), (yes) =>
+          yes
+            ? scaleStatefulSet(namespace, name, replicas, true)
+            : scaleStatefulSet(namespace, name, replicas),
+        );
+      if (done) onScaled(replicas);
     } catch (err) {
       setError(friendlyErrorMessage(err));
     }
@@ -227,13 +239,19 @@ function Scaler({
           )}
         </div>
       </div>
+      {claimDialog}
       <ConfirmModal
         open={phase === "confirm"}
         title={t("Scale to {n}?", { n: target })}
         message={scaleDownMessage(kind, claims, name, target)}
         confirmLabel={t("Scale to {n}", { n: target })}
         danger
-        onConfirm={() => void send(target)}
+        onConfirm={() =>
+          void send(
+            target,
+            claims === "deleted" && target < (change?.base ?? desired),
+          )
+        }
         onCancel={() => {
           setChange(null);
           setPhase("idle");

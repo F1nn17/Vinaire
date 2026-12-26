@@ -334,3 +334,36 @@ func TestTheRouterRefusesTheHTTPTwinOnlyWhereTheSiteIsHTTPS(t *testing.T) {
 		}
 	}
 }
+
+// The "unlisted TLS proxy" warning (Roadmap Phase 172) is raised behind the session only: a stranger cannot plant it.
+func TestOnlyASignedInRequestRaisesTheUnlistedProxyWarning(t *testing.T) {
+	cfg := config.Config{}
+	auth, err := authn.NewManager(t.Context(), authn.ManagerConfig{AuthMode: "token", CookieSameSite: "strict"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.Sessions.Create(&authn.Session{ID: "s", K8sToken: "t", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	h := api.NewHandler(clusters.NewRegistry(), auth, api.ObservabilityConfig{})
+	h.UnlistedProxy = &originrule.Sighting{}
+	r := newRouter(routerDeps{cfg: cfg, auth: auth, h: h, writeLimiter: api.NewWriteRateLimiter(10, 10),
+		streamHandler: unavailableWSHandler, logsHandler: unavailableWSHandler, execHandler: unavailableWSHandler, provisionStream: unavailableWSHandler})
+	send := func(cookie string) {
+		req := httptest.NewRequest("GET", "/api/v1/clusters", nil)
+		req.Header.Set("Origin", "https://example.com") // httptest's host
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: "vinaire_session", Value: cookie})
+		}
+		r.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	send("")
+	send("not-a-session")
+	if h.UnlistedProxy.Seen() {
+		t.Fatal("raised without a session")
+	}
+	send("s")
+	if !h.UnlistedProxy.Seen() {
+		t.Fatal("not raised by a signed-in request")
+	}
+}
