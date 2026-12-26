@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The Scale button of a StatefulSet asks before it deletes volume claims** (Roadmap Phase 164). With
+  `persistentVolumeClaimRetentionPolicy.whenScaled: Delete`, applying a smaller number first says that the claims of
+  the removed pods and their data are deleted, as the arrows already do.
+
 ### Added
 - **The ring of pods on the StatefulSet page** (Roadmap Phase 160), with the same arrows as on the Deployment page. The
   confirmation before 0 says that the volume claims stay; for a StatefulSet whose

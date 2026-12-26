@@ -57,7 +57,7 @@ this file, or when a test named here does not mention it.
 | `restartDeployment` | restart a rollout | Dialog; bulk: typed number | `tests/deploymentRestart.test.tsx`, `tests/workloads.test.tsx`, `tests/deletes.test.tsx` |
 | `rollbackDeployment` | roll a Deployment back | Dialog | `tests/workloads.test.tsx` |
 | `scaleDeployment` | scale a Deployment | Scale button: Dialog, then Apply. Arrows by the ring of pods: no question, the clicks of one second make one call; reaching 0: Dialog; off with an autoscaler | `tests/workloads.test.tsx`, `tests/podScaler.test.tsx` |
-| `scaleStatefulSet` | scale a StatefulSet | Scale button: Dialog, then Apply. Arrows by the ring of pods: no question, the clicks of one second make one call; reaching 0, or any removal when `whenScaled: Delete` would delete volume claims: Dialog; off with an autoscaler | `tests/workloads.test.tsx`, `tests/podScaler.test.tsx` |
+| `scaleStatefulSet` | scale a StatefulSet | Scale button: Dialog, then Apply; a reduction that would delete volume claims (`whenScaled: Delete`): a second Dialog that says so. Arrows by the ring of pods: no question, the clicks of one second make one call; reaching 0, or any removal when `whenScaled: Delete` would delete volume claims: Dialog; off with an autoscaler | `tests/workloads.test.tsx`, `tests/podScaler.test.tsx` |
 | `pauseDeploymentRollout` | pause a rollout | Button | `tests/workloads.test.tsx` |
 | `resumeDeploymentRollout` | resume a rollout | Button | `tests/workloads.test.tsx` |
 | `cordonNode` | cordon a node | Dialog | `tests/nodes.test.tsx` |
