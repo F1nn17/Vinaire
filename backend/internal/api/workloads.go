@@ -15,6 +15,8 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/clusteradmin"
+	"github.com/f1nn17/vinaire/backend/internal/api/signin"
 	"github.com/f1nn17/vinaire/backend/internal/audit"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/backup"
@@ -58,7 +60,7 @@ type Handler struct {
 	SearchUnsearched func(kind string)
 
 	// ClusterStore backs cluster management via the web UI
-	// (internal/api/clusters.go's AddCluster/RemoveCluster) — nil when this
+	// (internal/api/clusteradmin's AddCluster/RemoveCluster) — nil when this
 	// backend isn't running in-cluster, in which case those two handlers
 	// report themselves unavailable rather than failing.
 	ClusterStore clusters.Store
@@ -112,9 +114,8 @@ type Handler struct {
 	BrokerNamespace string
 	BrokerTTL       time.Duration
 	// GroupRolesEnabled (GROUP_ROLES_ENABLED, set by the chart's groupRoles.enabled; Roadmap Phase 127): the cluster has been told
-	// Vinaire may bind the reader and viewer roles, so groups can become RoleBindings (grouproles.go).
+	// Vinaire may bind the reader and viewer roles, so groups can become RoleBindings (internal/api/signin/grouproles.go).
 	GroupRolesEnabled bool
-	groupRules        groupRolesCache
 	// RolePrefix (ROLE_PREFIX, set by the chart to its full name) is the prefix of the chart's ClusterRoles —
 	// <prefix>-viewer, -installer, -node-admin, -rbac-admin, -lifecycle-admin, -admin — so the wizard can print
 	// commands that name them. Empty outside the chart.
@@ -138,7 +139,8 @@ type Handler struct {
 	// talk to an http:// Keycloak on loopback (local development only).
 	AuthDocs          clusters.DocStore
 	OIDCAllowInsecure bool
-	keycloak          keycloakState
+	signin            signin.State
+	clusterState      clusteradmin.State
 	// ConfigMaxStaleness (CONFIG_MAX_STALENESS, Roadmap VAI-07): how long the applied security settings may go without a
 	// successful refresh before the replica refuses new sign-ins and reports not ready. 0: no limit (the default).
 	ConfigMaxStaleness time.Duration

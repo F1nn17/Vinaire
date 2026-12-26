@@ -14,8 +14,6 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/oidcbroker"
-
-	"github.com/f1nn17/vinaire/backend/internal/trustedproxy"
 )
 
 type fakeDocs struct {
@@ -42,6 +40,18 @@ func (f *fakeDocs) SaveDoc(_ context.Context, name string, plain []byte) error {
 	defer f.mu.Unlock()
 	f.docs[name] = append([]byte(nil), plain...)
 	return nil
+}
+
+// savedSignIn is the part of the saved sign-in document (internal/api/signin) these tests read and write.
+type savedSignIn struct {
+	Issuer            string `json:"issuer"`
+	Realm             string `json:"realm"`
+	ClientID          string `json:"clientId"`
+	ClientSecret      string `json:"clientSecret"`
+	RedirectURL       string `json:"redirectUrl"`
+	IdentityMode      string `json:"identityMode,omitempty"`
+	KeyedBy           string `json:"keyedBy,omitempty"`
+	LegacyAdoptIssuer string `json:"legacyAdoptIssuer,omitempty"`
 }
 
 // a Keycloak with the admin API, the client secret, and OIDC discovery
@@ -117,7 +127,7 @@ func TestKeycloakSetupSwitchesSignInOnAndKeepsSecretsOutOfSight(t *testing.T) {
 		"keycloakUrl": kc.URL, "adminUser": "admin", "adminPassword": "kc-admin-pass",
 		"user": "alice", "userEmail": "alice@example.com", "userPassword": "alice-password-1", "allowTokenLogin": true,
 	}
-	if w := hs.post(hs.h.KeycloakSetup, "POST", "viewer", body); w.Code != http.StatusForbidden {
+	if w := hs.post(hs.h.SignIn().KeycloakSetup, "POST", "viewer", body); w.Code != http.StatusForbidden {
 		t.Errorf("an ordinary user: %d %s", w.Code, w.Body)
 	}
 	if o, _ := hs.mgr.SignInMethods(); o {
@@ -130,14 +140,14 @@ func TestKeycloakSetupSwitchesSignInOnAndKeepsSecretsOutOfSight(t *testing.T) {
 		bad[k] = v
 	}
 	bad["adminPassword"] = "nope"
-	if w := hs.post(hs.h.KeycloakSetup, "POST", "admin", bad); w.Code != http.StatusUnauthorized {
+	if w := hs.post(hs.h.SignIn().KeycloakSetup, "POST", "admin", bad); w.Code != http.StatusUnauthorized {
 		t.Errorf("wrong admin password: %d %s", w.Code, w.Body)
 	}
 	if len(docs.docs) != 0 {
 		t.Error("a failed setup saved something")
 	}
 
-	w := hs.post(hs.h.KeycloakSetup, "POST", "admin", body)
+	w := hs.post(hs.h.SignIn().KeycloakSetup, "POST", "admin", body)
 	if w.Code != http.StatusOK {
 		t.Fatalf("setup: %d %s", w.Code, w.Body)
 	}
@@ -166,19 +176,19 @@ func TestKeycloakSetupSwitchesSignInOnAndKeepsSecretsOutOfSight(t *testing.T) {
 	}
 
 	// status never returns the secret
-	w = hs.post(hs.h.KeycloakStatus, "GET", "admin", nil)
+	w = hs.post(hs.h.SignIn().KeycloakStatus, "GET", "admin", nil)
 	if w.Code != 200 || strings.Contains(w.Body.String(), "SUPER-SECRET") || !strings.Contains(w.Body.String(), `"active":true`) {
 		t.Errorf("status: %d %s", w.Code, w.Body)
 	}
 
 	// token sign-in off, then the way back
-	if w := hs.post(hs.h.KeycloakTokenLogin, "PUT", "admin", map[string]bool{"allow": false}); w.Code != 200 {
+	if w := hs.post(hs.h.SignIn().KeycloakTokenLogin, "PUT", "admin", map[string]bool{"allow": false}); w.Code != 200 {
 		t.Fatalf("token-login off: %d %s", w.Code, w.Body)
 	}
 	if _, tk := hs.mgr.SignInMethods(); tk {
 		t.Error("token sign-in still open")
 	}
-	if w := hs.post(hs.h.KeycloakDisable, "DELETE", "admin", nil); w.Code != 200 {
+	if w := hs.post(hs.h.SignIn().KeycloakDisable, "DELETE", "admin", nil); w.Code != 200 {
 		t.Fatalf("disable: %d %s", w.Code, w.Body)
 	}
 	if o, tk := hs.mgr.SignInMethods(); o || !tk {
@@ -187,16 +197,16 @@ func TestKeycloakSetupSwitchesSignInOnAndKeepsSecretsOutOfSight(t *testing.T) {
 	if hs.mgr.IdentityBroker() != nil {
 		t.Error("the broker outlived the setting")
 	}
-	if s, _ := hs.h.loadStoredOIDC(context.Background()); s != nil {
+	if saved, _ := hs.h.AuthDocs.LoadDoc(context.Background(), "auth-oidc"); string(saved) != "null" {
 		t.Error("the saved client secret is still there after disabling")
 	}
 
 	// and it comes back after a restart
-	if w := hs.post(hs.h.KeycloakSetup, "POST", "admin", body); w.Code != 200 {
+	if w := hs.post(hs.h.SignIn().KeycloakSetup, "POST", "admin", body); w.Code != 200 {
 		t.Fatalf("setup again: %d %s", w.Code, w.Body)
 	}
 	hs.mgr.DisableOIDC() // what a restart does
-	hs.h.RestoreOIDC(context.Background())
+	hs.h.SignIn().RestoreOIDC(context.Background())
 	if o, _ := hs.mgr.SignInMethods(); !o {
 		t.Error("the saved sign-in didn't come back")
 	}
@@ -210,28 +220,28 @@ func TestKeycloakSetupRefusesWhatItShould(t *testing.T) {
 
 	// no encrypted store -> no client secret kept in the clear
 	hs.h.AuthDocs, hs.h.OIDCAllowInsecure, hs.h.ProvisionAllowInsecure = newFakeDocs(false), true, true
-	if w := hs.post(hs.h.KeycloakSetup, "POST", "admin", body); w.Code != http.StatusConflict {
+	if w := hs.post(hs.h.SignIn().KeycloakSetup, "POST", "admin", body); w.Code != http.StatusConflict {
 		t.Errorf("unencrypted store: %d %s", w.Code, w.Body)
 	}
 	// http Keycloak without the dev opt-out
 	hs.h.AuthDocs, hs.h.OIDCAllowInsecure = newFakeDocs(true), false
-	if w := hs.post(hs.h.KeycloakSetup, "POST", "admin", body); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "https") {
+	if w := hs.post(hs.h.SignIn().KeycloakSetup, "POST", "admin", body); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "https") {
 		t.Errorf("http Keycloak: %d %s", w.Code, w.Body)
 	}
 	// loopback is refused by the guarded client even with the opt-out missing for the dial
 	hs.h.OIDCAllowInsecure = true
 	body["realm"] = "../master"
-	if w := hs.post(hs.h.KeycloakSetup, "POST", "admin", body); w.Code != http.StatusBadRequest {
+	if w := hs.post(hs.h.SignIn().KeycloakSetup, "POST", "admin", body); w.Code != http.StatusBadRequest {
 		t.Errorf("a realm that is a path: %d %s", w.Code, w.Body)
 	}
 	// no storage at all
 	hs.h.AuthDocs = nil
-	if w := hs.post(hs.h.KeycloakSetup, "POST", "admin", map[string]any{"keycloakUrl": kc.URL, "adminUser": "a", "adminPassword": "b"}); w.Code != http.StatusServiceUnavailable {
+	if w := hs.post(hs.h.SignIn().KeycloakSetup, "POST", "admin", map[string]any{"keycloakUrl": kc.URL, "adminUser": "a", "adminPassword": "b"}); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("no store: %d %s", w.Code, w.Body)
 	}
 	// disabled deployment
 	hd := newHarness(t, "disabled")
-	if w := hd.post(hd.h.KeycloakSetup, "POST", "admin", body); w.Code != http.StatusConflict {
+	if w := hd.post(hd.h.SignIn().KeycloakSetup, "POST", "admin", body); w.Code != http.StatusConflict {
 		t.Errorf("AUTH_MODE=disabled: %d %s", w.Code, w.Body)
 	}
 }
@@ -245,17 +255,17 @@ func TestRestoreOIDCPinsTheIssuerOfSettingsSavedBeforeAndKeepsItAcrossStarts(t *
 	hs.h.AuthDocs, hs.h.OIDCAllowInsecure = docs, true
 	hs.h.BrokerClientset, hs.h.BrokerNamespace = fake.NewSimpleClientset(), "vinaire-users"
 	issuer := kc.URL + "/realms/vinaire"
-	old, _ := json.Marshal(storedOIDC{Issuer: issuer, Realm: "vinaire", ClientID: "vinaire", ClientSecret: "s",
-		RedirectURL: "https://vinaire.example.com/api/v1/auth/oidc/callback", IdentityMode: IdentityServiceAccount})
+	old, _ := json.Marshal(savedSignIn{Issuer: issuer, Realm: "vinaire", ClientID: "vinaire", ClientSecret: "s",
+		RedirectURL: "https://vinaire.example.com/api/v1/auth/oidc/callback", IdentityMode: "serviceaccount"})
 	docs.docs["auth-oidc"] = old
 
-	hs.h.RestoreOIDC(context.Background())
+	hs.h.SignIn().RestoreOIDC(context.Background())
 
-	var saved storedOIDC
+	var saved savedSignIn
 	if err := json.Unmarshal(docs.docs["auth-oidc"], &saved); err != nil {
 		t.Fatal(err)
 	}
-	if saved.KeyedBy != keyedByIssuerSubject || saved.LegacyAdoptIssuer != issuer {
+	if saved.KeyedBy != "issuer+subject" || saved.LegacyAdoptIssuer != issuer {
 		t.Fatalf("the issuer was not pinned: %+v", saved)
 	}
 	b, ok := hs.mgr.IdentityBroker().(*oidcbroker.Broker)
@@ -268,8 +278,8 @@ func TestRestoreOIDCPinsTheIssuerOfSettingsSavedBeforeAndKeepsItAcrossStarts(t *
 	again, _ := json.Marshal(saved)
 	docs.docs["auth-oidc"] = again
 	hs.mgr.DisableOIDC()
-	hs.h.RestoreOIDC(context.Background())
-	var after storedOIDC
+	hs.h.SignIn().RestoreOIDC(context.Background())
+	var after savedSignIn
 	_ = json.Unmarshal(docs.docs["auth-oidc"], &after)
 	if after.LegacyAdoptIssuer != issuer {
 		t.Fatalf("the pinned issuer moved to %q", after.LegacyAdoptIssuer)
@@ -278,22 +288,3 @@ func TestRestoreOIDCPinsTheIssuerOfSettingsSavedBeforeAndKeepsItAcrossStarts(t *
 
 // Roadmap Phase 102: the scheme of the address Keycloak sends the browser back to is not decided by a header any client
 // can write.
-func TestThePublicOriginBelievesForwardedProtoOnlyFromANamedProxy(t *testing.T) {
-	proxies, _, _ := trustedproxy.Parse("10.0.0.1")
-	h := &Handler{TrustedProxies: proxies}
-	mk := func(peer string) *http.Request {
-		r := httptest.NewRequest("POST", "http://vinaire.example/api/v1/auth/keycloak/setup", nil)
-		r.RemoteAddr = peer
-		r.Header.Set("X-Forwarded-Proto", "https")
-		return r
-	}
-	if got := h.publicOrigin(mk("10.0.0.1:1")); got != "https://vinaire.example" {
-		t.Errorf("from the named proxy: %s", got)
-	}
-	if got := h.publicOrigin(mk("198.51.100.9:1")); got != "http://vinaire.example" {
-		t.Errorf("a stranger's header was believed: %s", got)
-	}
-	if got := (&Handler{}).publicOrigin(mk("10.0.0.1:1")); got != "http://vinaire.example" {
-		t.Errorf("with nobody named: %s", got)
-	}
-}

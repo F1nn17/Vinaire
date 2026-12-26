@@ -29,8 +29,8 @@ func provisionHandlers(h *Handler) map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"host key":          h.Nodes().ProvisionHostKey,
 		"terminal host key": h.Nodes().NodeTerminalHostKey,
-		"import over SSH":   h.ClusterSSHStart(provision.ModeImport),
-		"create over SSH":   h.ClusterSSHStart(provision.ModeCreate),
+		"import over SSH":   h.ClusterAdmin().ClusterSSHStart(provision.ModeImport),
+		"create over SSH":   h.ClusterAdmin().ClusterSSHStart(provision.ModeCreate),
 		"add a node":        h.Nodes().ProvisionStart,
 		"reset a server":    h.Nodes().ProvisionReset,
 	}
@@ -60,9 +60,9 @@ func TestInvalidProvisioningStartsNothing(t *testing.T) {
 		"host key, not JSON":          {hs.h.Nodes().ProvisionHostKey, `{`},
 		"host key, another port":      {hs.h.Nodes().ProvisionHostKey, `{"host":"10.0.0.1","port":6379}`},
 		"terminal key, not a node":    {hs.h.Nodes().NodeTerminalHostKey, `{"host":"10.9.9.9"}`},
-		"import, unknown field":       {hs.h.ClusterSSHStart(provision.ModeImport), `{"shell":"x"}`},
-		"import, unknown provider":    {hs.h.ClusterSSHStart(provision.ModeImport), `{"provider":"rke","node":` + sshNode + `,"name":"n"}`},
-		"create, a name with a slash": {hs.h.ClusterSSHStart(provision.ModeCreate), `{"provider":"k3s","node":` + sshNode + `,"name":"a/b"}`},
+		"import, unknown field":       {hs.h.ClusterAdmin().ClusterSSHStart(provision.ModeImport), `{"shell":"x"}`},
+		"import, unknown provider":    {hs.h.ClusterAdmin().ClusterSSHStart(provision.ModeImport), `{"provider":"rke","node":` + sshNode + `,"name":"n"}`},
+		"create, a name with a slash": {hs.h.ClusterAdmin().ClusterSSHStart(provision.ModeCreate), `{"provider":"k3s","node":` + sshNode + `,"name":"a/b"}`},
 		"add a node, no fingerprint":  {hs.h.Nodes().ProvisionStart, `{"provider":"k3s","node":{"host":"192.0.2.10","username":"root","auth":{"type":"password","password":"p"}}}`},
 		"add a node, no token":        {hs.h.Nodes().ProvisionStart, `{"provider":"k3s","node":` + sshNode + `}`},
 		"reset, not confirmed":        {hs.h.Nodes().ProvisionReset, `{"provider":"k3s","node":` + sshNode + `,"confirmHost":"other"}`},
@@ -103,8 +103,8 @@ func TestTheMarketplaceRefusesInvalidRequests(t *testing.T) {
 	hs.h.InstallJobs = helm.NewJobs()
 	params := map[string]string{"namespace": "app", "name": "web", "id": "nobody"}
 	for name, h := range map[string]http.HandlerFunc{
-		"install": hs.h.CatalogInstall, "upgrade": hs.h.CatalogUpgrade, "preflight": hs.h.CatalogInstallPreflight,
-		"manifest": hs.h.CatalogInstallManifest, "install job": hs.h.CatalogStartInstallJob,
+		"install": hs.h.Marketplace().CatalogInstall, "upgrade": hs.h.Marketplace().CatalogUpgrade, "preflight": hs.h.Marketplace().CatalogInstallPreflight,
+		"manifest": hs.h.Marketplace().CatalogInstallManifest, "install job": hs.h.Marketplace().CatalogStartInstallJob,
 	} {
 		for _, body := range []string{`{`, `{"postRenderer":"sh"}`} {
 			if w := hs.act(h, params, body); w.Code != http.StatusBadRequest {
@@ -112,7 +112,7 @@ func TestTheMarketplaceRefusesInvalidRequests(t *testing.T) {
 			}
 		}
 	}
-	if w := hs.act(hs.h.CatalogCancelInstallJob, params, ""); w.Code != http.StatusNotFound {
+	if w := hs.act(hs.h.Marketplace().CatalogCancelInstallJob, params, ""); w.Code != http.StatusNotFound {
 		t.Errorf("cancelling an install nobody started: %d", w.Code)
 	}
 	if got := hs.changed(); len(got) != 0 {

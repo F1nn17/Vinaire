@@ -1,4 +1,4 @@
-package api
+package signin
 
 import (
 	"errors"
@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/time/rate"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 )
 
@@ -81,17 +82,17 @@ func (h *Handler) BackchannelLogout(w http.ResponseWriter, r *http.Request) {
 	backchannelLimitOnce.Do(func() { backchannelLimiter = newSourceLimiter() })
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
-	if !backchannelLimiter.allow(h.TrustedProxies.ClientIP(r), time.Now()) {
+	if !backchannelLimiter.allow(h.cfg.TrustedProxies.ClientIP(r), time.Now()) {
 		w.Header().Set("Retry-After", "1")
-		respondError(w, http.StatusTooManyRequests, "too many logout requests")
+		respond.Error(w, http.StatusTooManyRequests, "too many logout requests")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 	if err := r.ParseForm(); err != nil {
-		respondError(w, http.StatusBadRequest, "invalid_request")
+		respond.Error(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	match, n, err := h.Auth.BackchannelLogout(r.Context(), r.PostForm.Get("logout_token"))
+	match, n, err := h.cfg.Auth.BackchannelLogout(r.Context(), r.PostForm.Get("logout_token"))
 	switch {
 	case err == nil, errors.Is(err, authn.ErrNotReplicated):
 		who := (&authn.Session{Issuer: match.Issuer, Subject: match.Subject}).OwnerKey()
@@ -104,17 +105,17 @@ func (h *Handler) BackchannelLogout(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			extra = append(extra, "replica_confirmed", false)
 		}
-		h.auditLog(r, "oidc-backchannel-logout", "", "", extra...)
+		h.host.Audit(r, "oidc-backchannel-logout", "", "", extra...)
 		w.WriteHeader(http.StatusOK)
 	case errors.Is(err, authn.ErrLogoutNotConfigured):
-		respondError(w, http.StatusNotFound, "not configured")
+		respond.Error(w, http.StatusNotFound, "not configured")
 	case errors.Is(err, authn.ErrLogoutStore):
 		slog.Warn("back-channel logout: sessions could not be ended", "error", err)
-		h.auditLog(r, "oidc-backchannel-logout-failed", "", "", "sessions_ended", n)
-		respondError(w, http.StatusServiceUnavailable, "the sessions could not be ended, try again")
+		h.host.Audit(r, "oidc-backchannel-logout-failed", "", "", "sessions_ended", n)
+		respond.Error(w, http.StatusServiceUnavailable, "the sessions could not be ended, try again")
 	default:
 		// the reason is the provider's to know; it holds no secret, but the token itself is never echoed
 		slog.Info("back-channel logout refused", "reason", err.Error())
-		respondError(w, http.StatusBadRequest, "invalid_request")
+		respond.Error(w, http.StatusBadRequest, "invalid_request")
 	}
 }

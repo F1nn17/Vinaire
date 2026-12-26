@@ -127,7 +127,7 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
   LimitRange — deliberately goes through Phase 25's generic YAML apply
   above rather than getting duplicate write endpoints. Audited as
   `delete-namespace`.
-- Cluster management (Roadmap Phases 24 and 34) — Vinaire managing **its
+- Cluster management (Roadmap Phases 24 and 34, `internal/api/clusteradmin`) — Vinaire managing **its
   own** registry of clusters, not a write to any browsed cluster:
   `POST /api/v1/clusters` (server + token), `POST
   /api/v1/clusters/import-kubeconfig`, `POST /api/v1/clusters/add-discovered`,
@@ -156,7 +156,7 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
 - Helm releases (Roadmap Phase 28) — `POST /api/v1/catalog/install`,
   `POST /api/v1/catalog/releases/{namespace}/{name}/upgrade`,
   `POST .../rollback` and `DELETE /api/v1/catalog/releases/{namespace}/{name}`,
-  all through the Helm SDK (`internal/helm`, `internal/api/catalog.go`), never
+  all through the Helm SDK (`internal/helm`, `internal/api/catalog`), never
   by shelling out to `helm`. A chart can create **any** kind of object, so this
   is as broad as Phase 25's generic apply, and it is bounded the same way: Helm
   is handed the **caller's own** `*rest.Config` (`resolveRESTConfig`), so the
@@ -269,7 +269,7 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
     `gitops-apply` with the commit and counts, only when something was applied
     or failed (not on every no-op poll). Creating/removing sources is, like the
     cluster registry, not gated by Kubernetes RBAC: Phase 36 should revisit it.
-- Sign-in through Keycloak (Roadmap Phase 47, `internal/keycloak`, `internal/api/keycloak*.go`)
+- Sign-in through Keycloak (Roadmap Phase 47, `internal/keycloak`, `internal/api/signin`)
   — Vinaire's **own** configuration again, plus **writes to a Keycloak** the operator
   names: `POST /api/v1/auth/keycloak/setup` takes a Keycloak administrator's
   credentials (in the POST body, over a secure transport only, wrapped in
@@ -296,7 +296,7 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
   cannot do is make the **cluster's API server trust the issuer** — the wizard shows the
   `--oidc-*` flags; without them sign-in works and every cluster call is a 401.
 - Shared sessions and the sessions list (Roadmap Phase 48, `internal/authn/shared.go`,
-  `internal/clusters/sessions_kv.go`, `internal/leader`, `internal/api/sessions.go`) — Vinaire's
+  `internal/clusters/sessions_kv.go`, `internal/leader`, `internal/api/signin/sessions.go`) — Vinaire's
   **own** state again: with `SESSION_STORE=secret` the sessions live in the Secret `vinaire-sessions`
   of Vinaire's own namespace, written with Vinaire's own identity (the narrow `-cluster-manager`
   Role: `get`/`patch` on that one name), **sealed** with the registry's key (never unsealed — the mode
@@ -318,14 +318,14 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
 - "This chart needs a value" on the install page (Roadmap Phase 71, `internal/helm/problems.go`, `components/marketplace/RequiredValues.tsx`) adds **no write path**: the preflight renders the chart client-side (a read) and describes what the chart asks for; the page writes the answer into the values text, and the only write it can make is a Secret through Phase 25's generic YAML create, as the caller ("Create the Secret with a generated password"). The chart author's error text is untrusted: a name counts only if it resolves in the chart's own default values (`FuzzClassifyRenderError`).
 - "Dashboards follow what is installed" (Roadmap Phase 74a, `internal/apps`, `internal/api/detected_apps.go`) adds **no write path**: `GET /api/v1/apps/detected` lists pods as the caller (`k8s.ListPods`) and recognises PostgreSQL, Redis/Valkey, MinIO and Keycloak by the repository of their images — never by a label — and writes nothing. The image text is untrusted input (`FuzzRepoAndTag`).
 - The exporter form on a dashboard (Roadmap Phase 74b, `components/dashboards/ExporterInstall.tsx`, `lib/dashboards/exporters.ts`) adds **no write path**: it starts the Marketplace's own install (`POST /api/v1/catalog/install-jobs`, as the caller, audited as any Helm install) of the Prometheus community exporter charts next to the database, with values built from what was found in the cluster. A password is never read or typed — the chart is given a Secret's name and key. MinIO and Keycloak get **instructions only** (`MetricsHowTo.tsx`): Vinaire does not edit a running application to switch its metrics on (owner's decision of 2026-10-16).
-- Instances (Roadmap Phase 77a, `internal/instances`, `internal/api/instances.go`, `app/(shell)/instances`) add **no write path**:
+- Instances (Roadmap Phase 77a, `internal/instances`, `internal/api/catalog/instances.go`, `app/(shell)/instances`) add **no write path**:
   `GET /api/v1/instances` lists StatefulSets, Deployments, Services, PVCs and Secrets as the caller and groups them by
   `app.kubernetes.io/instance` + `managed-by` (`vinaire` or `Helm`), saying per object whether a delete removes it or leaves it
   (volume claims always stay). A Secret contributes its name and type only. The page's Delete is made of calls that already exist —
   Helm uninstall, `DELETE statefulsets|deployments`, `DELETE pvcs` — with the instance's name typed and each volume claim ticked by
   name; cluster namespaces are not deletable from it. The labels are untrusted (validated before they are returned).
 - Pod diagnosis (Roadmap Phase 75a, `internal/diagnose`, `components/workloads/PodDiagnosis.tsx`) adds **no write path** and no route: the `diagnosis` field of the pod page's response is computed from the pod and its events, which the handler already reads as the caller. The cluster's messages are untrusted text (`FuzzPodDiagnosis`: bounded detail, never a finding without a title); titles and hints are fixed strings so they can be translated.
-- Install warnings (Roadmap Phase 75b, `internal/helm/plan.go`, `internal/api/install_environment.go`, `components/marketplace/WizardWarnings.tsx`) add **no write path**: the chart plan's new warnings come from the client-side render the preflight already makes plus reads as the caller; `GET /api/v1/install/environment` lists StorageClasses, IngressClasses and looks for a load balancer's pods and nodes' providerID — all reads, a part the caller may not read is "not known", never "missing".
+- Install warnings (Roadmap Phase 75b, `internal/helm/plan.go`, `internal/api/catalog/environment.go`, `components/marketplace/WizardWarnings.tsx`) add **no write path**: the chart plan's new warnings come from the client-side render the preflight already makes plus reads as the caller; `GET /api/v1/install/environment` lists StorageClasses, IngressClasses and looks for a load balancer's pods and nodes' providerID — all reads, a part the caller may not read is "not known", never "missing".
 - Dashboards (Roadmap Phase 68, `frontend/src/lib/dashboards`, `app/(shell)/dashboards`) add **no write path**: the panels are reads of the cluster's Prometheus through the existing `/api/v1/metrics/query[_range]` proxy (as the caller); a person's own dashboard and "Add to Grafana" are a ConfigMap created or updated through Phase 25's generic YAML apply (as the caller, audited as `apply-create`/`apply-update`), written as JSON strings so typed text can't change the document. Don't add a delete endpoint for them without raising it.
 - Projects (Roadmap Phase 53, `internal/api/projects.go`) add **no write path**: a project is the label
   `vinaire.io/project` on namespaces, `GET /api/v1/projects[/{name}]` only read (as the caller), and the UI changes
@@ -343,7 +343,7 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
   there's nowhere to durably persist to otherwise.
 
 - Identity broker for Keycloak sign-in (Roadmap Phase 80, owner's decision of 2026-10-22; `internal/oidcbroker`, `internal/authn/broker.go`,
-  `internal/api/keycloak*.go`, chart `templates/users-namespace.yaml`) — the one place where Vinaire acts **with its own identity at
+  `internal/api/signin`, chart `templates/users-namespace.yaml`) — the one place where Vinaire acts **with its own identity at
   sign-in**, because there is no caller yet. Kubernetes' API server accepts an OIDC issuer only over https (`url` and `discoveryURL` are
   both validated as https), so with a Keycloak on http it can't be made to trust the ID token. Instead, after Vinaire has verified the
   sign-in itself, `Broker.TokenFor` finds or creates **one ServiceAccount per person** (labelled `vinaire.io/oidc-sub=<sha256 of the
@@ -379,7 +379,7 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
   is disabled in Keycloak is at most one credential lifetime. Keycloak groups become roles only as the "Groups become rights" entry below says, and
   back-channel logout is the entry after it.
 - Groups become rights (Roadmap Phase 127, owner's decision of 2026-12-16 — it supersedes the 2026-10-24 "never"; `internal/oidcbroker/grouproles.go`,
-  `internal/authn/groups.go`, `internal/api/grouproles.go`, chart `templates/group-roles.yaml`, `groupRoles.*`): the **second place where Vinaire acts with its own
+  `internal/authn/groups.go`, `internal/api/signin/grouproles.go`, chart `templates/group-roles.yaml`, `groupRoles.*`): the **second place where Vinaire acts with its own
   identity**, narrowly. With `groupRoles.enabled` the broker, at every sign-in and renewal through Keycloak (ServiceAccount mode), makes the **signing-in person's
   own** RoleBindings/ClusterRoleBindings match the rules "provider group → `reader`|`viewer`, cluster-wide or in namespaces" and the groups of the ID token it
   just verified. `PUT /api/v1/auth/group-roles` (right `update`, `GET` right `get`, on `auth.vinaire.io`) saves the rules, sealed (refused when the store is not
@@ -395,7 +395,7 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
   failure refuses the sign-in/renewal (`ErrGroupRoles`); the groups claim name is validated (`OIDC_GROUPS_CLAIM`, `groupRoles.claim`) and group names are
   cleaned and bounded (`FuzzGroupsFromClaims`). The feature is off by default and unavailable in `apiserver` identity mode (there, bind a `Group` subject).
   A new role in the allow-list, a binding to anything but the account itself, or a mapping from a request is a new decision of the owner.
-- Back-channel logout and shared login blocks (Roadmap Phase 124, `internal/authn/backchannel.go`, `internal/api/backchannel.go`,
+- Back-channel logout and shared login blocks (Roadmap Phase 124, `internal/authn/backchannel.go`, `internal/api/signin/backchannel.go`,
   `internal/authn/sharedblocks.go`): `POST /api/v1/auth/oidc/backchannel-logout` is the one state-changing route with **no session and no
   Origin check on purpose** — the identity provider calls it, and the signed logout token is the credential. Keep every check in
   `Manager.BackchannelLogout` (signature/issuer/audience/expiry, the logout event, **no `nonce`**, `sub` or `sid`, a `jti` used once, `iat`
@@ -463,7 +463,7 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
   snapshot's labels are checked) and touches no existing claim. Audited as `backup-restore` and `backup-restore-snapshot`. Restore Jobs
   carry `vinaire.io/restore-into`/`restore-of` (no instance label) and can be deleted through `DELETE /api/v1/backups/.../job/...`.
 - Version upgrade of an instance installed from an image (Roadmap Phase 77d, `internal/instances/upgrade.go`,
-  `internal/k8s/instance_upgrade.go`, `internal/api/instance_upgrade.go`) — as the caller:
+  `internal/k8s/instance_upgrade.go`, `internal/api/catalog/upgrade.go`) — as the caller:
   `POST /api/v1/instances/{namespace}/{name}/upgrade` (`tag`, `acceptMajor`, or `revert`; the body must repeat the instance's name)
   is one strategic merge patch of the StatefulSet: the `app` container's image and the annotation `vinaire.io/previous-image`.
   **Only the tag changes** — the repository is the running image's, a request never names an image; the tag is validated by a

@@ -17,6 +17,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/machine"
 	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 )
@@ -184,7 +185,7 @@ func (h *Handler) authorizeNodeTerminal(w http.ResponseWriter, r *http.Request) 
 		return nil, nil, false
 	}
 	clientset := cluster.Clientset()
-	if !RequireNodeCreate(r.Context(), w, clientset) {
+	if !machine.RequireNodeCreate(r.Context(), w, clientset) {
 		h.TerminalRefused(provision.TerminalForbidden)
 		return nil, nil, false
 	}
@@ -241,7 +242,7 @@ func (h *Handler) nodeTerminalAddress(ctx context.Context, clientset *kubernetes
 }
 
 type nodeTerminalStart struct {
-	SSHTarget
+	machine.SSHTarget
 	Cols int `json:"cols"`
 	Rows int `json:"rows"`
 }

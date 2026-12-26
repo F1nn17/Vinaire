@@ -1,6 +1,4 @@
-package api
-
-// The setup wizard: a realm, a client and a first user in a Keycloak (Roadmap Phase 47).
+package signin
 
 import (
 	"context"
@@ -12,9 +10,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/keycloak"
 	"github.com/f1nn17/vinaire/backend/internal/netguard"
 )
+
+// The setup wizard: a realm, a client and a first user in a Keycloak (Roadmap Phase 47).
 
 type keycloakSetupBody struct {
 	KeycloakURL   string `json:"keycloakUrl"`
@@ -56,22 +57,22 @@ type KeycloakSetupResult struct {
 
 // KeycloakSetup handles POST /api/v1/auth/keycloak/setup.
 func (h *Handler) KeycloakSetup(w http.ResponseWriter, r *http.Request) {
-	if !h.requireVinaireRight(w, r, "auth", "create") {
+	if !h.host.RequireRight(w, r, "auth", "create") {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.authDocsAvailable(w) || !h.requireSecureTransportOrPrivate(w, r) {
 		return
 	}
-	if !h.AuthDocs.Encrypted() {
-		respondError(w, http.StatusConflict, "the settings store isn't encrypted, and this would put a client secret in it — set CLUSTER_STORE_KEY (or give Vinaire access to its key Secret) first")
+	if !h.cfg.Docs.Encrypted() {
+		respond.Error(w, http.StatusConflict, "the settings store isn't encrypted, and this would put a client secret in it — set CLUSTER_STORE_KEY (or give Vinaire access to its key Secret) first")
 		return
 	}
 	var b keycloakSetupBody
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&b); err != nil {
-		respondError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		respond.Error(w, http.StatusBadRequest, "invalid request body: "+err.Error())
 		return
 	}
 	if b.AdminRealm == "" {
@@ -99,28 +100,28 @@ func (h *Handler) KeycloakSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	b.AdminPassword, b.UserPassword = "", "" // out of the plain struct as soon as they're wrapped
 	if err := p.Validate(); err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	// A Keycloak URL comes from the request, so it is held to the same rules as any
 	// other server-side fetch: https, no loopback/link-local — unless the operator
 	// opted into local development.
-	if u, _ := url.Parse(p.BaseURL); u != nil && u.Scheme != "https" && !h.OIDCAllowInsecure {
-		if !h.OIDCAllowHTTPPrivate {
-			respondError(w, http.StatusBadRequest, "the Keycloak URL must be https — for a home server on a private network the operator can allow http (OIDC_ALLOW_HTTP_PRIVATE_NETWORK=true, chart value auth.allowHttpPrivateNetwork)")
+	if u, _ := url.Parse(p.BaseURL); u != nil && u.Scheme != "https" && !h.cfg.AllowInsecure {
+		if !h.cfg.AllowHTTPPrivate {
+			respond.Error(w, http.StatusBadRequest, "the Keycloak URL must be https — for a home server on a private network the operator can allow http (OIDC_ALLOW_HTTP_PRIVATE_NETWORK=true, chart value auth.allowHttpPrivateNetwork)")
 			return
 		}
 		// an address typed as a literal is checked here for a clear message; a name is checked on the
 		// address the connection actually goes to
 		if ip := net.ParseIP(u.Hostname()); ip != nil && !netguard.IsPrivate(ip) {
-			respondError(w, http.StatusBadRequest, "plain http is only allowed to an address on a private network (10.x, 172.16-31.x, 192.168.x, 100.64-127.x); use https for this Keycloak")
+			respond.Error(w, http.StatusBadRequest, "plain http is only allowed to an address on a private network (10.x, 172.16-31.x, 192.168.x, 100.64-127.x); use https for this Keycloak")
 			return
 		}
 	}
 
 	mode, err := h.chooseIdentityMode(b.IdentityMode, p.BaseURL)
 	if err != nil {
-		respondError(w, http.StatusBadRequest, err.Error())
+		respond.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -129,23 +130,23 @@ func (h *Handler) KeycloakSetup(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	res, err := keycloak.Setup(ctx, hc, p)
 	if err != nil {
-		h.auditLog(r, "keycloak-setup-failed", "", p.Realm, "keycloak", hostOf(p.BaseURL), "error", truncate(err.Error(), 300))
+		h.host.Audit(r, "keycloak-setup-failed", "", p.Realm, "keycloak", hostOf(p.BaseURL), "error", truncate(err.Error(), 300))
 		switch {
 		case errors.Is(err, keycloak.ErrInvalid):
-			respondError(w, http.StatusBadRequest, err.Error())
+			respond.Error(w, http.StatusBadRequest, err.Error())
 		case errors.Is(err, keycloak.ErrAuth):
-			respondError(w, http.StatusUnauthorized, err.Error())
+			respond.Error(w, http.StatusUnauthorized, err.Error())
 		default:
-			respondError(w, http.StatusBadGateway, err.Error())
+			respond.Error(w, http.StatusBadGateway, err.Error())
 		}
 		return
 	}
 
 	// switch it on — discovery proves the realm and the secret work before anything is saved
 	// (the reconcile loop must not apply the old saved settings between this switch and the save)
-	h.cfgsync.oidcMu.Lock()
-	defer h.cfgsync.oidcMu.Unlock()
-	previousBroker := h.Auth.IdentityBroker()
+	h.cfg.State.oidcMu.Lock()
+	defer h.cfg.State.oidcMu.Unlock()
+	previousBroker := h.cfg.Auth.IdentityBroker()
 	// Reconfiguring keeps the pinned issuer of the accounts made before the issuer counted.
 	adopt := ""
 	if prev, _ := h.loadStoredOIDC(r.Context()); prev != nil {
@@ -154,34 +155,34 @@ func (h *Handler) KeycloakSetup(w http.ResponseWriter, r *http.Request) {
 			adopt = prev.Issuer
 		}
 	}
-	h.Auth.SetIdentityBroker(h.brokerFor(mode, adopt))
-	if err := h.Auth.ConfigureOIDC(ctx, hc, res.IssuerURL, res.ClientID, res.ClientSecret.Reveal(), redirect, b.AllowTokenLogin); err != nil {
-		h.Auth.SetIdentityBroker(previousBroker)
-		h.auditLog(r, "keycloak-setup-failed", "", p.Realm, "keycloak", hostOf(p.BaseURL), "error", "keycloak answered but Vinaire can't use it: "+truncate(err.Error(), 250))
-		respondError(w, http.StatusBadGateway, "Keycloak was set up, but Vinaire couldn't start using it: "+err.Error()+" — the URL Vinaire reaches Keycloak on must be the one the realm's issuer reports")
+	h.cfg.Auth.SetIdentityBroker(h.brokerFor(mode, adopt))
+	if err := h.cfg.Auth.ConfigureOIDC(ctx, hc, res.IssuerURL, res.ClientID, res.ClientSecret.Reveal(), redirect, b.AllowTokenLogin); err != nil {
+		h.cfg.Auth.SetIdentityBroker(previousBroker)
+		h.host.Audit(r, "keycloak-setup-failed", "", p.Realm, "keycloak", hostOf(p.BaseURL), "error", "keycloak answered but Vinaire can't use it: "+truncate(err.Error(), 250))
+		respond.Error(w, http.StatusBadGateway, "Keycloak was set up, but Vinaire couldn't start using it: "+err.Error()+" — the URL Vinaire reaches Keycloak on must be the one the realm's issuer reports")
 		return
 	}
 	saved := storedOIDC{
 		KeycloakURL: strings.TrimRight(p.BaseURL, "/"), Realm: p.Realm, Issuer: res.IssuerURL, ClientID: res.ClientID,
 		ClientSecret: res.ClientSecret.Reveal(), RedirectURL: redirect, AllowToken: b.AllowTokenLogin, IdentityMode: mode, KeyedBy: keyedByIssuerSubject, LegacyAdoptIssuer: adopt,
-		SetUpBy: callerName(r), SetUpAt: time.Now().UTC(),
+		SetUpBy: h.host.CallerName(r), SetUpAt: time.Now().UTC(),
 	}
 	doc, _ := json.Marshal(saved) // #nosec G117 -- sealed by the store, see above
-	if err := h.AuthDocs.SaveDoc(r.Context(), authDocName, doc); err != nil {
-		h.Auth.DisableOIDC()           // never leave a setting on that wouldn't survive a restart
-		h.cfgsync.oidc = oidcApplied{} // the reconcile loop re-applies what is really saved
-		respondError(w, http.StatusInternalServerError, "couldn't save the settings: "+err.Error())
+	if err := h.cfg.Docs.SaveDoc(r.Context(), authDocName, doc); err != nil {
+		h.cfg.Auth.DisableOIDC()            // never leave a setting on that wouldn't survive a restart
+		h.cfg.State.applied = oidcApplied{} // the reconcile loop re-applies what is really saved
+		respond.Error(w, http.StatusInternalServerError, "couldn't save the settings: "+err.Error())
 		return
 	}
 	h.markOIDCApplied(doc, &saved)
-	h.keycloak.mu.Lock()
-	h.keycloak.pendingErr = ""
-	h.keycloak.mu.Unlock()
-	h.auditLog(r, "keycloak-setup", "", p.Realm, "keycloak", hostOf(p.BaseURL), "client", res.ClientID,
+	h.cfg.State.mu.Lock()
+	h.cfg.State.pendingErr = ""
+	h.cfg.State.mu.Unlock()
+	h.host.Audit(r, "keycloak-setup", "", p.Realm, "keycloak", hostOf(p.BaseURL), "client", res.ClientID,
 		"firstUser", p.User != "", "allowTokenLogin", b.AllowTokenLogin, "steps", stepSummary(res.Steps))
 	out := KeycloakSetupResult{Steps: res.Steps, Issuer: res.IssuerURL, RedirectURL: redirect, IdentityMode: mode}
 	if mode == IdentityServiceAccount {
-		out.UserNamespace = h.BrokerNamespace
+		out.UserNamespace = h.cfg.BrokerNamespace
 	} else {
 		// Only for a cluster that trusts the issuer itself — and Kubernetes accepts an https issuer only.
 		out.APIServerFlags = []string{
@@ -191,5 +192,5 @@ func (h *Handler) KeycloakSetup(w http.ResponseWriter, r *http.Request) {
 			"--oidc-username-prefix=oidc:",
 		}
 	}
-	respondJSON(w, out)
+	respond.JSON(w, out)
 }

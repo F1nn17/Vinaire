@@ -9,6 +9,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/f1nn17/vinaire/backend/internal/api/machine"
 	"github.com/f1nn17/vinaire/backend/internal/api/respond"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 )
@@ -52,23 +53,6 @@ func (h *Handler) ProvisionOptionsHandler(w http.ResponseWriter, r *http.Request
 		out.Kubeadm.CNIs = append(out.Kubeadm.CNIs, kubeadmCNIOption{Name: c.Name, Label: c.Label, Version: c.Version, PodCIDR: c.PodCIDR, Default: c.Default})
 	}
 	respond.JSON(w, out)
-}
-
-// KubeadmRequest is the kubeadm part of a create-cluster request.
-type KubeadmRequest struct {
-	Minor                 string   `json:"minor"`
-	CNI                   string   `json:"cni"`
-	SingleNode            bool     `json:"singleNode"`
-	ControlPlaneEndpoint  string   `json:"controlPlaneEndpoint"`
-	IgnorePreflightErrors []string `json:"ignorePreflightErrors"`
-}
-
-// Options checks the request against the kubeadm configuration.
-func (k KubeadmRequest) Options() (provision.KubeadmOptions, error) {
-	return provision.NormalizeKubeadmOptions(provision.CurrentKubeadmConfig(), provision.KubeadmOptions{
-		Minor: k.Minor, CNI: k.CNI, SingleNode: k.SingleNode,
-		ControlPlaneEndpoint: k.ControlPlaneEndpoint, IgnorePreflightErrors: k.IgnorePreflightErrors,
-	})
 }
 
 // --- cluster facts for adding a node ---
@@ -121,8 +105,8 @@ func existingNodes(clientset *kubernetes.Clientset) func(ctx context.Context) []
 // --- reset ---
 
 type resetRequest struct {
-	Provider string    `json:"provider"`
-	Node     SSHTarget `json:"node"`
+	Provider string            `json:"provider"`
+	Node     machine.SSHTarget `json:"node"`
 	// ConfirmHost must equal node.host: the UI makes the user type it, and the
 	// backend re-checks, because a reset is destructive and can't be undone.
 	ConfirmHost string `json:"confirmHost"`
@@ -137,12 +121,12 @@ func (h *Handler) ProvisionReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clientset, ok := h.clientset(w, r)
-	if !ok || !RequireNodeCreate(r.Context(), w, clientset) {
+	if !ok || !machine.RequireNodeCreate(r.Context(), w, clientset) {
 		return
 	}
 
 	var req resetRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxProvisionBody))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, machine.MaxProvisionBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
 		respond.Error(w, http.StatusBadRequest, "invalid request body")
@@ -191,5 +175,5 @@ func (h *Handler) ProvisionReset(w http.ResponseWriter, r *http.Request) {
 	})
 
 	w.WriteHeader(http.StatusAccepted)
-	respond.JSON(w, Started{JobID: job.ID})
+	respond.JSON(w, machine.Started{JobID: job.ID})
 }

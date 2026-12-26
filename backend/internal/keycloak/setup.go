@@ -5,7 +5,7 @@
 //
 // The administrator's password is used for one token request and never stored,
 // logged or returned (Secret prints [REDACTED]); the client secret that comes back
-// is the one thing that is kept, and only sealed (see internal/api/keycloak.go).
+// is the one thing that is kept, and only sealed (see internal/api/signin/keycloak.go).
 package keycloak
 
 import (

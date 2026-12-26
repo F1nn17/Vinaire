@@ -351,7 +351,7 @@ func main() {
 		readyChecks = append(readyChecks, configFreshnessCheck(workloadsHandler.ConfigFreshness))
 		slog.Info("CONFIG_MAX_STALENESS is set: a replica that cannot refresh its security settings leaves the Service and refuses new sign-ins", "limit", configMaxStaleness)
 	}
-	workloadsHandler.RestoreOIDC(ctx) // Roadmap Phase 47: a saved Keycloak sign-in comes back after a restart
+	workloadsHandler.SignIn().RestoreOIDC(ctx) // Roadmap Phase 47: a saved Keycloak sign-in comes back after a restart
 	// Roadmap Phase 116: with several replicas the saved settings (clusters, Keycloak sign-in, GitOps) are re-read
 	// on a timer, so a change made through one replica reaches the others.
 	workloadsHandler.StartConfigSync(ctx, configSyncInterval())

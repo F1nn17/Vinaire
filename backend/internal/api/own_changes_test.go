@@ -44,7 +44,7 @@ func TestChangesToTheClusterRegistryAreOnRecordAndValidated(t *testing.T) {
 		"the metadata address": {"name": "edge", "server": "https://169.254.169.254", "token": "t"},
 		"no token":             {"name": "edge", "server": edge.srv.URL},
 	} {
-		if w := hs.post(hs.h.AddCluster, "POST", "viewer", bad); w.Code != http.StatusBadRequest {
+		if w := hs.post(hs.h.ClusterAdmin().AddCluster, "POST", "viewer", bad); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", why, w.Code, w.Body)
 		}
 	}
@@ -52,7 +52,7 @@ func TestChangesToTheClusterRegistryAreOnRecordAndValidated(t *testing.T) {
 		t.Fatalf("a refused cluster was saved: %d", len(store.list))
 	}
 
-	if w := hs.post(hs.h.AddCluster, "POST", "viewer", add); w.Code != http.StatusOK {
+	if w := hs.post(hs.h.ClusterAdmin().AddCluster, "POST", "viewer", add); w.Code != http.StatusOK {
 		t.Fatalf("add: %d %s", w.Code, w.Body)
 	}
 	e := hs.assertRecorded(t, "add_cluster", "edge")
@@ -63,17 +63,17 @@ func TestChangesToTheClusterRegistryAreOnRecordAndValidated(t *testing.T) {
 	}
 
 	name := map[string]string{"name": "edge"}
-	if w := hs.act(hs.h.SetClusterType, name, `{"type":"mainframe"}`); w.Code != http.StatusBadRequest {
+	if w := hs.act(hs.h.ClusterAdmin().SetClusterType, name, `{"type":"mainframe"}`); w.Code != http.StatusBadRequest {
 		t.Errorf("an unknown type: %d %s", w.Code, w.Body)
 	}
-	if w := hs.act(hs.h.SetClusterType, name, `{"type":"k3s"}`); w.Code != http.StatusOK {
+	if w := hs.act(hs.h.ClusterAdmin().SetClusterType, name, `{"type":"k3s"}`); w.Code != http.StatusOK {
 		t.Fatalf("type: %d %s", w.Code, w.Body)
 	}
 	hs.assertRecorded(t, "set_cluster_type", "edge")
-	if w := hs.act(hs.h.RemoveCluster, map[string]string{"name": "home"}, ""); w.Code < 400 {
+	if w := hs.act(hs.h.ClusterAdmin().RemoveCluster, map[string]string{"name": "home"}, ""); w.Code < 400 {
 		t.Errorf("a cluster from the configuration was removed: %d %s", w.Code, w.Body)
 	}
-	if w := hs.act(hs.h.RemoveCluster, name, ""); w.Code != http.StatusOK {
+	if w := hs.act(hs.h.ClusterAdmin().RemoveCluster, name, ""); w.Code != http.StatusOK {
 		t.Fatalf("remove: %d %s", w.Code, w.Body)
 	}
 	hs.assertRecorded(t, "remove_cluster", "edge")
@@ -118,20 +118,20 @@ func TestSignInSettingChangesAreOnRecord(t *testing.T) {
 	hs.api.grant("viewer", allVinaireRights...)
 
 	setup := map[string]any{"keycloakUrl": kc.URL, "adminUser": "admin", "adminPassword": "kc-admin-pass", "allowTokenLogin": true}
-	if w := hs.post(hs.h.KeycloakSetup, "POST", "viewer", setup); w.Code != http.StatusOK {
+	if w := hs.post(hs.h.SignIn().KeycloakSetup, "POST", "viewer", setup); w.Code != http.StatusOK {
 		t.Fatalf("setup: %d %s", w.Code, w.Body)
 	}
 	hs.assertRecorded(t, "keycloak-setup", "vinaire")
-	if w := hs.post(hs.h.KeycloakTokenLogin, "PUT", "viewer", map[string]bool{"allow": false}); w.Code != http.StatusOK {
+	if w := hs.post(hs.h.SignIn().KeycloakTokenLogin, "PUT", "viewer", map[string]bool{"allow": false}); w.Code != http.StatusOK {
 		t.Fatalf("token login: %d %s", w.Code, w.Body)
 	}
 	hs.assertRecorded(t, "keycloak-token-login", "vinaire")
 	rules := map[string]any{"rules": []oidcbroker.GroupRule{{Group: "/team/ops", Role: "reader", Namespaces: []string{"apps"}}}}
-	if w := hs.post(hs.h.GroupRolesPut, "PUT", "viewer", rules); w.Code != http.StatusOK {
+	if w := hs.post(hs.h.SignIn().GroupRolesPut, "PUT", "viewer", rules); w.Code != http.StatusOK {
 		t.Fatalf("group rules: %d %s", w.Code, w.Body)
 	}
 	hs.assertRecorded(t, "group-roles-update", "")
-	if w := hs.post(hs.h.KeycloakDisable, "DELETE", "viewer", nil); w.Code != http.StatusOK {
+	if w := hs.post(hs.h.SignIn().KeycloakDisable, "DELETE", "viewer", nil); w.Code != http.StatusOK {
 		t.Fatalf("disable: %d %s", w.Code, w.Body)
 	}
 	e := hs.assertRecorded(t, "keycloak-disable", "vinaire")

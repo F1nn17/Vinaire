@@ -1,6 +1,4 @@
-package api
-
-// How a person who signed in through Keycloak is known to the cluster (the two identity modes, Roadmap Phase 80).
+package signin
 
 import (
 	"errors"
@@ -9,6 +7,8 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/oidcbroker"
 )
+
+// How a person who signed in through Keycloak is known to the cluster (the two identity modes, Roadmap Phase 80).
 
 // The two ways a person who signed in through Keycloak reaches the cluster (Roadmap Phase 80).
 const (
@@ -31,9 +31,9 @@ func (s *storedOIDC) mode() string {
 // brokerAvailable says whether ServiceAccount sign-in can work here and, if not, why.
 func (h *Handler) brokerAvailable() (bool, string) {
 	switch {
-	case h.BrokerClientset == nil:
+	case h.cfg.BrokerClientset == nil:
 		return false, "Vinaire needs to run inside the cluster to create accounts for the people who sign in"
-	case h.BrokerNamespace == "":
+	case h.cfg.BrokerNamespace == "":
 		return false, "no namespace is set for the people's accounts (chart value keycloak.userNamespace, OIDC_USER_NAMESPACE)"
 	}
 	return true, ""
@@ -47,8 +47,8 @@ func (h *Handler) brokerFor(mode, adoptLegacyIssuer string) authn.IdentityBroker
 	if ok, _ := h.brokerAvailable(); !ok {
 		return nil
 	}
-	return &oidcbroker.Broker{Clientset: h.BrokerClientset, Namespace: h.BrokerNamespace, TTL: h.BrokerTTL, Audit: h.AuditBackground, AdoptLegacyIssuer: adoptLegacyIssuer,
-		GroupRules: h.GroupRulesSource(), RolePrefix: h.RolePrefix}
+	return &oidcbroker.Broker{Clientset: h.cfg.BrokerClientset, Namespace: h.cfg.BrokerNamespace, TTL: h.cfg.BrokerTTL, Audit: h.host.AuditBackground, AdoptLegacyIssuer: adoptLegacyIssuer,
+		GroupRules: h.GroupRulesSource(), RolePrefix: h.cfg.RolePrefix}
 }
 
 // chooseIdentityMode picks and checks the mode before anything is created in Keycloak. A Keycloak on plain

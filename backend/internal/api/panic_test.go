@@ -187,7 +187,7 @@ func TestAPanicWhileAskingForAClustersStatusLeavesItUnreachable(t *testing.T) {
 	// an entry without a REST config: clusterStatus dereferences it
 	p := newPodHarness(t, &clusters.Entry{Name: "panics-in-status"})
 	w := httptest.NewRecorder()
-	p.h.ListClusters(w, httptest.NewRequest(http.MethodGet, "/api/v1/clusters", nil))
+	p.h.ClusterAdmin().ListClusters(w, httptest.NewRequest(http.MethodGet, "/api/v1/clusters", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"unreachable"`) {
 		t.Fatal(w.Code, w.Body.String())
 	}

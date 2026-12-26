@@ -2,7 +2,7 @@
 
 [Русский](./split-api-by-area.ru.md)
 
-Status: accepted; two areas moved (backups, nodes), the others follow one at a time. 2026-12-25, Roadmap Phases 149 and 156.
+Status: accepted; the five areas listed below are moved. 2026-12-25, Roadmap Phases 149, 156 and 158.
 
 ## Context
 
@@ -32,9 +32,9 @@ An area becomes a package `internal/api/<area>` with its own `Handler`, which ho
 |---|---|---|---|
 | Backups and restore | `backups.go`, `backups_restore.go` | nothing more | moved (`internal/api/backups`) |
 | Nodes | `nodes.go`, `node_actions.go`, `provision*.go`, `node_terminal.go` | the cluster as the caller, the secure-transport rule, rate limiters, the owner of a run | moved (`internal/api/nodes`) |
-| Helm | `catalog.go`, `instances.go`, `instance_upgrade.go`, `logging.go`'s plan | the caller's `rest.Config`, install jobs' owner | not moved |
-| Clusters | `clusters.go`, `clusters_ssh.go`, `configsync.go` | `requireVinaireRight`, the registry and its lock | not moved |
-| Sign-in | `keycloak*.go`, `sessions.go`, `grouproles.go`, `backchannel.go` | `requireVinaireRight`, the settings documents, the authentication manager | not moved |
+| Helm | `catalog.go`, `instances.go`, `instance_upgrade.go`, `install_environment.go` | the caller's `rest.Config`, install jobs' owner | moved (`internal/api/catalog`) |
+| Clusters | `clusters.go`, `clusters_ssh.go`, `configsync.go`'s registry half | `requireVinaireRight`, the secure-transport rule, the caller's clientset | moved (`internal/api/clusteradmin`) |
+| Sign-in | `keycloak*.go`, `sessions.go`, `grouproles.go`, `backchannel.go`, `configsync.go`'s sign-in half | `requireVinaireRight`, the secure-transport rule, the background audit | moved (`internal/api/signin`) |
 
 The response helpers are a leaf package, `internal/api/respond`, which an area calls itself, so a `Host` carries no
 `JSON`, `Error` or `K8sError`. `internal/api` keeps short names for them (`responses.go`).
@@ -47,9 +47,24 @@ What moving the nodes showed:
   stays in `internal/stream`. The gate the socket asks stays in `api` (`nodes_host.go`), because it names the entry a
   stream is bound to.
 - **The secure-transport rule stays in `api`** (`transport.go`): clusters, GitOps and sign-in use it too.
-- **Adding a cluster over SSH** (`clusters_ssh.go`, the Clusters area) imports `nodes` for how a request names a machine
-  and for the `create nodes` check. When that area moves, those go to a package both import.
+- **Adding a cluster over SSH** needs how a request names a machine and the `create nodes` check, as adding a node does:
+  they are `internal/api/machine`, which `nodes` and `clusteradmin` import.
 - `NodeMetrics` (`resource_metrics.go`) stays with the other metrics handlers.
+
+What moving the last three showed:
+
+- **Two areas are Vinaire's own configuration**, so "a `Host` gives out only the caller's clients" is not the whole of
+  what they can reach: `clusteradmin` is given the cluster registry and its store (the entries carry Vinaire's own
+  clients), `signin` the authentication manager, the sealed document store and the identity broker's client. They get them
+  in `Config`, not through the `Host`, so the list is in one place (`clusters_host.go`, `signin_host.go`).
+- **What an area's handlers share is a `State`** the `api.Handler` holds (the registry's lock and generation, the applied
+  sign-in settings, the group rules' cache): an area's `Handler` is built per use, as before.
+- **The loop that keeps replicas in step stays in `api`** (`configsync.go`: the timer, freshness, GitOps); each area
+  reconciles its own half.
+- **The logs stack's install plan stays in `api`** (`logging.go`): it shares the discovery of Loki with the status page and
+  the log search.
+- **`requireVinaireRight` stays in `api`**; each `Host` passes it on, and the test that lists every gated handler calls the
+  handlers through the areas.
 
 ## Alternatives
 
