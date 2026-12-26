@@ -27,6 +27,10 @@ import { button, click, fill, lastButton } from "./helpers";
 
 let hasController = true;
 let paused = false;
+let claims = "kept";
+let stsReplicas = 1;
+// what a refetch finds, when it differs from what the page shows
+let stsFresh: number | undefined;
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("namespace=app&name=web"),
@@ -78,20 +82,26 @@ vi.mock("@/lib/hooks/useWorkloads", () => ({
     },
     mutate: vi.fn(async () => {}),
   }),
-  useStatefulSet: () => ({
-    data: {
+  useStatefulSet: () => {
+    const data = {
       name: "web",
       namespace: "app",
       status: "1/1",
       statusColor: "ok",
-      desiredReplicas: 1,
-      scaleDownClaims: "kept",
+      desiredReplicas: stsReplicas,
+      scaleDownClaims: claims,
       labels: {},
       pods: [],
       events: [],
-    },
-    mutate: vi.fn(async () => {}),
-  }),
+    };
+    return {
+      data,
+      mutate: vi.fn(async () => ({
+        ...data,
+        desiredReplicas: stsFresh ?? data.desiredReplicas,
+      })),
+    };
+  },
   usePod: () => ({
     data: {
       name: "web",
@@ -135,6 +145,9 @@ vi.mock("@/lib/hooks/useClusters", () => ({
 beforeEach(() => {
   hasController = true;
   paused = false;
+  claims = "kept";
+  stsReplicas = 1;
+  stsFresh = undefined;
   for (const f of [
     deleteNamespace,
     deletePod,
@@ -225,6 +238,55 @@ describe("a StatefulSet", () => {
     await click(button("Apply"));
     expect(scaleStatefulSet).toHaveBeenCalledExactlyOnceWith("app", "web", 2);
   });
+
+  it.each([2, 0])(
+    "asks before the Scale button removes pods and their claims (to %s)",
+    async (to) => {
+      claims = "deleted";
+      stsReplicas = 3;
+      render(<StatefulSetDetailPage />);
+      const apply = async () => {
+        await click(button("Scale"));
+        fill("Replicas", String(to));
+        await click(button("Apply"));
+      };
+      await apply();
+      expect(screen.getByText(/will be deleted/)).toBeTruthy();
+      await click(button("Cancel"));
+      expect(scaleStatefulSet).not.toHaveBeenCalled();
+      await apply();
+      await click(button(`Scale to ${to}`));
+      expect(scaleStatefulSet).toHaveBeenCalledExactlyOnceWith("app", "web", to);
+    },
+  );
+
+  it("asks when the cluster has more replicas than the page showed", async () => {
+    claims = "deleted";
+    stsFresh = 5;
+    render(<StatefulSetDetailPage />);
+    await click(button("Scale"));
+    await click(button("+"));
+    await click(button("Apply"));
+    expect(screen.getByText(/will be deleted/)).toBeTruthy();
+    expect(scaleStatefulSet).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["deleted", 4],
+    ["kept", 0],
+    ["none", 0],
+  ] as const)(
+    "scales on Apply without a second question (claims %s, to %s)",
+    async (c, to) => {
+      claims = c;
+      stsReplicas = 3;
+      render(<StatefulSetDetailPage />);
+      await click(button("Scale"));
+      fill("Replicas", String(to));
+      await click(button("Apply"));
+      expect(scaleStatefulSet).toHaveBeenCalledExactlyOnceWith("app", "web", to);
+    },
+  );
 });
 
 describe.each([
