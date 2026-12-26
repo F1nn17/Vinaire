@@ -9,6 +9,7 @@ export function ConfirmModal({
   danger = false,
   busy = false,
   error,
+  onTop = false,
   onConfirm,
   onCancel,
 }: {
@@ -19,6 +20,8 @@ export function ConfirmModal({
   danger?: boolean;
   busy?: boolean;
   error?: string | null;
+  // above every other dialog: a question that interrupts one
+  onTop?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -27,7 +30,7 @@ export function ConfirmModal({
   return (
     <Dialog
       onClose={busy ? undefined : onCancel}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className={`fixed inset-0 ${onTop ? "z-[70]" : "z-50"} flex items-center justify-center bg-black/60 p-4`}
     >
       <div className="w-full max-w-sm rounded-xl border border-border bg-surface p-5">
         <div data-dialog-title className="text-sm font-semibold">

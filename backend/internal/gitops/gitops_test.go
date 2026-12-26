@@ -116,7 +116,7 @@ func (a fakeApplier) Check(_ context.Context, o *unstructured.Unstructured) Obje
 	return st
 }
 
-func (a fakeApplier) Apply(_ context.Context, o *unstructured.Unstructured) error {
+func (a fakeApplier) Apply(_ context.Context, o *unstructured.Unstructured, _ bool) error {
 	a.c.mu.Lock()
 	defer a.c.mu.Unlock()
 	if msg := a.c.failKinds[o.GetKind()]; msg != "" {

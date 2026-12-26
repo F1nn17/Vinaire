@@ -118,7 +118,8 @@ export function MarketplaceHelp() {
           <span className="font-mono">installCRDs=true</span>) и повторите.
           «Forbidden» — у вашего токена не хватает прав; сообщение называет,
           каких именно. Релиз со статусом «failed» остаётся в списке — его можно
-          откатить или удалить.
+          откатить или удалить. Если обновление, откат или удаление релиза
+          удалит тома StatefulSet, Vinaire сначала спросит.
         </div>
       </div>
     </div>

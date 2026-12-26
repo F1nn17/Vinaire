@@ -185,7 +185,17 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
   release's values (`GET .../values`, needed to pre-fill an upgrade) is audited as
   `helm-reveal-values`, the same way a Secret reveal is. The release list never
   carries values or the manifest. Helm keeps a release as a Secret in its
-  namespace, so the caller needs Secret access there. Around the install:
+  namespace, so the caller needs Secret access there. **Volume claims (Roadmap Phase 172,
+  `internal/helm/claims.go`, `internal/scaledown`):** an upgrade or rollback that removes pods of a StatefulSet with
+  `whenScaled: Delete` (now or in the same change), or drops one with `whenDeleted: Delete` from the release, and an
+  uninstall of a release with such a one, is refused (`409`, audited `helm-upgrade-refused` / `helm-rollback-refused` /
+  `helm-uninstall-refused`, nothing written) unless the request carries `confirmClaimDeletion`; a StatefulSet that cannot
+  be read as the caller refuses the change too. The upgrade's check runs as Helm's post-renderer, on the manifest that
+  is about to be applied — keep it there. An install job's rollback never confirms: it leaves such a release installed.
+  **The same rule holds for the other StatefulSet writes** (`internal/api`): delete (`whenDeleted: Delete`,
+  `delete-statefulset-refused`), scale (`scale-refused`) and the generic YAML update (`apply-update-refused`, fewer
+  replicas or a moved `spec.ordinals.start`) each look as the caller first, refuse what they cannot check and take the
+  same `confirmClaimDeletion`. A new write that can delete or shrink a StatefulSet asks `internal/scaledown` too. Around the install:
   - `POST /api/v1/catalog/install/preflight` renders the chart **client-side**
     and asks the cluster, with a `SelfSubjectAccessReview` **as the caller**,
     whether they may `get`/`create` every kind it contains — nothing is written.
@@ -261,7 +271,13 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
     `force` ("take over fields other tools set") is off by default so a field
     changed by kubectl/another controller shows as a conflict rather than being
     overwritten; the cluster's mode must be `native` for a source to be added or
-    to run. Audited as `gitops-mode`, `gitops-source-create` /
+    to run. **Volume claims (Roadmap Phase 172):** a StatefulSet whose apply would delete claims (live against the
+    server-side dry-run) is never applied by a scheduled sync (audited `gitops-claims-held`, once per commit and set) and
+    by "Sync now" only with `confirmClaimDeletion` and the confirmed `revision`; without it the route answers `409`
+    (`gitops-sync-refused`) and the worker writes nothing. `Applier.Apply` looks again right before the write, and what
+    cannot be checked is not applied. Argo CD "Sync now" (same flag, `gitops-argocd-sync-refused`) asks when an
+    out-of-sync StatefulSet has claim templates or cannot be read as the caller; Argo CD's automatic sync is out of
+    Vinaire's hands. Audited as `gitops-mode`, `gitops-source-create` /
     `gitops-source-delete` (repo, revision, path, who it applies as — no
     tokens), `gitops-sync-now`, `gitops-argocd-sync`, and — from the background
     worker, as `gitops:<source>` or the person who clicked Sync now (with their

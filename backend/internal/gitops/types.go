@@ -98,6 +98,9 @@ type ObjectStatus struct {
 	ObjectRef
 	State   string `json:"state"`
 	Message string `json:"message,omitempty"`
+	// DeletesClaimsAt is set on a StatefulSet that waits for a person: applying would leave it this many replicas and
+	// delete the volume claims of the pods taken away (Roadmap Phase 172).
+	DeletesClaimsAt *int32 `json:"deletesClaimsAt,omitempty"`
 }
 
 // Status is what the last poll found.

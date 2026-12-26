@@ -1,5 +1,6 @@
 "use client";
 
+import { useClaimGuard } from "@/components/workloads/useClaimGuard";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import useSWR from "swr";
@@ -66,6 +67,7 @@ export default function LoggingPage() {
   const [removing, setRemoving] = useState<string[] | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
+  const { guard, claimDialog } = useClaimGuard();
 
   async function remove(releases: string[]) {
     if (!status?.loki) return;
@@ -73,10 +75,16 @@ export default function LoggingPage() {
     setRemoveError(null);
     try {
       for (const r of releases) {
-        await uninstallRelease(status.loki.namespace, r).catch((e) => {
-          // a release that's already gone isn't a failure
-          if (!/not found/i.test(String(e?.message))) throw e;
-        });
+        const ns = status.loki.namespace;
+        const done = await guard("Remove", (yes) =>
+          (yes ? uninstallRelease(ns, r, true) : uninstallRelease(ns, r)).catch(
+            (e) => {
+              // a release that's already gone isn't a failure
+              if (!/not found/i.test(String(e?.message))) throw e;
+            },
+          ),
+        );
+        if (!done) return;
       }
       setRemoving(null);
       await mutate();
@@ -173,6 +181,7 @@ export default function LoggingPage() {
         </>
       )}
 
+      {claimDialog}
       {removing && status?.loki && (
         <TypeToConfirmModal
           title="Remove the logs stack?"

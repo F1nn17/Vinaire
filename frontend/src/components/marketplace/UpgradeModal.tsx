@@ -10,6 +10,9 @@ import { useCatalogRepos, useChart } from "@/lib/hooks/useCatalog";
 import { applyErrorMessage } from "@/components/editor/useYamlApply";
 import { YamlEditor } from "@/components/editor/YamlEditor";
 import { Dialog } from "@/components/ui/Dialog";
+import { ClaimDeletionConfirm } from "@/components/workloads/ClaimDeletionConfirm";
+import { claimDeletionOf, type ClaimDeletion } from "@/lib/api/claims";
+import { t } from "@/lib/i18n/translate";
 
 const inputClass =
   "rounded-lg border border-border bg-surface-2 px-3 py-1.75 text-xs outline-none";
@@ -57,7 +60,10 @@ export function UpgradeModal({
     };
   }, [release.namespace, release.name]);
 
-  async function submit() {
+  const [claims, setClaims] = useState<ClaimDeletion | null>(null);
+
+  async function submit(confirmed = false) {
+    setClaims(null);
     setBusy(true);
     setError(null);
     try {
@@ -67,17 +73,30 @@ export function UpgradeModal({
         version: version || undefined,
         values: values ?? "",
         wait,
+        ...(confirmed && { confirmClaimDeletion: true }),
       });
       setDone(
         `Upgraded to ${res.release.chart}-${res.release.chartVersion} (revision ${res.release.revision}).`,
       );
       onDone();
     } catch (err) {
-      setError(applyErrorMessage(err));
+      const refused = claimDeletionOf(err);
+      if (refused) setClaims(refused);
+      else setError(applyErrorMessage(err));
     } finally {
       setBusy(false);
     }
   }
+
+  if (claims)
+    return (
+      <ClaimDeletionConfirm
+        claims={claims}
+        confirmLabel={t("Upgrade and delete the claims")}
+        onConfirm={() => void submit(true)}
+        onCancel={() => setClaims(null)}
+      />
+    );
 
   return (
     <Dialog

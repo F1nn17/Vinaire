@@ -17,6 +17,8 @@ import (
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/restmapper"
+
+	"github.com/f1nn17/vinaire/backend/internal/scaledown"
 )
 
 const (
@@ -32,8 +34,9 @@ const (
 type Applier interface {
 	// Check compares an object with the cluster without changing anything.
 	Check(ctx context.Context, obj *unstructured.Unstructured) ObjectStatus
-	// Apply server-side-applies the object.
-	Apply(ctx context.Context, obj *unstructured.Unstructured) error
+	// Apply server-side-applies the object. A StatefulSet whose change would delete volume claims is not applied
+	// unless deleteClaims says a person confirmed it: errDeletesClaims.
+	Apply(ctx context.Context, obj *unstructured.Unstructured, deleteClaims bool) error
 	// Refresh forgets what the cluster's API discovery said, so custom resources
 	// whose CRD was just created can be found.
 	Refresh()
@@ -167,10 +170,36 @@ func (a *dynamicApplier) Check(ctx context.Context, obj *unstructured.Unstructur
 	}
 	if sameContent(live, dry) {
 		st.State = StateSynced
-	} else {
-		st.State = StateOutOfSync
+		return st
+	}
+	st.State = StateOutOfSync
+	n, deletes, err := claimsDeleted(live, dry)
+	switch {
+	case err != nil: // cannot tell: not applied
+		st.State, st.Message = StateError, "couldn't check what happens to the volume claims: "+err.Error()
+	case deletes:
+		st.DeletesClaimsAt = &n
+		st.Message = claimsHeldMessage
 	}
 	return st
+}
+
+const claimsHeldMessage = "waits for a person: applying removes pods and deletes their volume claims (PVC). Use Sync now and confirm."
+
+// errDeletesClaims is why an Apply did nothing: the change would delete volume claims and nobody said yes.
+var errDeletesClaims = errors.New(claimsHeldMessage)
+
+func isStatefulSet(o *unstructured.Unstructured) bool {
+	gvk := o.GroupVersionKind()
+	return gvk.Group == "apps" && gvk.Kind == "StatefulSet"
+}
+
+// claimsDeleted compares the live StatefulSet with what the server says the apply would make of it.
+func claimsDeleted(live, dry *unstructured.Unstructured) (int32, bool, error) {
+	if !isStatefulSet(live) {
+		return 0, false, nil
+	}
+	return scaledown.DeletesClaimsObjects(live.Object, dry.Object)
 }
 
 // sameContent reports whether applying would leave the object as it is, ignoring
@@ -188,7 +217,7 @@ func normalized(o *unstructured.Unstructured) map[string]any {
 	return c.Object
 }
 
-func (a *dynamicApplier) Apply(ctx context.Context, obj *unstructured.Unstructured) error {
+func (a *dynamicApplier) Apply(ctx context.Context, obj *unstructured.Unstructured, deleteClaims bool) error {
 	u, res, err := a.prepare(obj)
 	if err != nil {
 		return err
@@ -197,12 +226,40 @@ func (a *dynamicApplier) Apply(ctx context.Context, obj *unstructured.Unstructur
 	if err != nil {
 		return err
 	}
+	// Looked at again right before the write: the object may have changed since Check, or appeared.
+	if isStatefulSet(u) && !deleteClaims {
+		if err := a.refuseIfClaimsDeleted(ctx, res, u.GetName(), body); err != nil {
+			return err
+		}
+	}
 	if _, err := res.Patch(ctx, u.GetName(), types.ApplyPatchType, body, a.patchOptions(false)); err != nil {
 		msg := apiMessage(err)
 		if apierrors.IsConflict(err) && !a.force {
 			msg += " — enable \"take over\" on the source to let it overwrite fields other tools changed"
 		}
 		return errors.New(msg)
+	}
+	return nil
+}
+
+func (a *dynamicApplier) refuseIfClaimsDeleted(ctx context.Context, res dynamic.ResourceInterface, name string, body []byte) error {
+	live, err := res.Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil // it is created: there is nothing to remove
+	}
+	if err != nil {
+		return errors.New("not applied, the volume claims couldn't be checked: " + apiMessage(err))
+	}
+	dry, err := res.Patch(ctx, name, types.ApplyPatchType, body, a.patchOptions(true))
+	if err != nil {
+		return errors.New("not applied, the volume claims couldn't be checked: " + apiMessage(err))
+	}
+	_, deletes, err := claimsDeleted(live, dry)
+	if err != nil {
+		return fmt.Errorf("not applied, the volume claims couldn't be checked: %w", err)
+	}
+	if deletes {
+		return errDeletesClaims
 	}
 	return nil
 }

@@ -234,7 +234,7 @@ describe("the arrows next to a StatefulSet's ring of pods", () => {
     expect(scaleSts).not.toHaveBeenCalled();
     expect(screen.getByText(/will be deleted/)).toBeTruthy();
     await click(button("Scale to 1"));
-    expect(scaleSts).toHaveBeenCalledExactlyOnceWith("app", "db", 1);
+    expect(scaleSts).toHaveBeenCalledExactlyOnceWith("app", "db", 1, true);
   });
 
   it("are off when an autoscaler targets the StatefulSet", () => {

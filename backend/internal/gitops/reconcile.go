@@ -4,10 +4,12 @@ package gitops
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"math/rand/v2"
 	"sort"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -134,11 +136,39 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, by Caller) {
 		}
 	}
 
-	applied, failed := 0, 0
-	if len(pending) > 0 && (src.AutoSync || manual) {
-		applying = true
-		applied, failed = applyPending(ctx, ap, objs, statuses, pending)
+	// A change that deletes volume claims is applied only by a person who confirmed this very commit: a scheduled
+	// sync leaves that StatefulSet alone, and an unconfirmed "Sync now" writes nothing at all.
+	confirmed := manual && by.ConfirmedRevision != "" && by.ConfirmedRevision == snap.Commit
+	var held []string
+	todo := pending
+	if !confirmed {
+		todo = nil
+		for _, i := range pending {
+			if st := statuses[i]; st.DeletesClaimsAt != nil {
+				held = append(held, fmt.Sprintf("%s/%s", st.Namespace, st.Name))
+				continue
+			}
+			todo = append(todo, i)
+		}
+		if manual && len(held) > 0 {
+			todo = nil
+		}
 	}
+
+	applied, failed := 0, 0
+	if len(todo) > 0 && (src.AutoSync || manual) {
+		applying = true
+		applied, failed = applyPending(ctx, ap, objs, statuses, todo, confirmed)
+	}
+	if !confirmed { // what Apply itself held back, having looked again
+		held = held[:0]
+		for _, st := range statuses {
+			if st.DeletesClaimsAt != nil || st.Message == claimsHeldMessage {
+				held = append(held, fmt.Sprintf("%s/%s", st.Namespace, st.Name))
+			}
+		}
+	}
+	m.recordHeld(rt, src, snap.Commit, held, by)
 
 	// what is still wrong decides the phase
 	outOfSync, errored := 0, 0
@@ -156,6 +186,9 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, by Caller) {
 		phase, msg = PhaseError, fmt.Sprintf("%d of %d objects failed to apply", failed, len(objs))
 	case errored > 0:
 		phase, msg = PhaseError, fmt.Sprintf("%d of %d objects couldn't be checked", errored, len(objs))
+	case outOfSync > 0 && len(held) > 0:
+		phase = PhaseOutOfSync
+		msg = fmt.Sprintf("%d of %d objects differ from git; %d wait for a person, because applying would delete volume claims — use Sync now and confirm", outOfSync, len(objs), len(held))
 	case outOfSync > 0:
 		phase = PhaseOutOfSync
 		msg = fmt.Sprintf("%d of %d objects differ from git", outOfSync, len(objs))
@@ -203,6 +236,9 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, by Caller) {
 			"source": src.ID, "cluster": src.Cluster, "repo": src.RepoURL, "revision": snap.Commit,
 			"applied": applied, "failed": failed, "manual": manual, "appliedAs": src.ApplyAs,
 		}
+		if confirmed {
+			detail["confirmedClaimDeletion"] = true
+		}
 		var list []string
 		for _, i := range pending {
 			if len(list) >= maxAuditedObjects {
@@ -220,19 +256,28 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, by Caller) {
 // applyPending applies the objects that differ, in order. Objects that fail are
 // tried once more after the cluster's API discovery is refreshed, which is what
 // lets a custom resource follow its own CRD in the same sync.
-func applyPending(ctx context.Context, ap Applier, objs []*unstructured.Unstructured, statuses []ObjectStatus, pending []int) (applied, failed int) {
+func applyPending(ctx context.Context, ap Applier, objs []*unstructured.Unstructured, statuses []ObjectStatus, pending []int, deleteClaims bool) (applied, failed int) {
 	var retry []int
 	apply := func(i int) bool {
-		if err := ap.Apply(ctx, objs[i]); err != nil {
+		if err := ap.Apply(ctx, objs[i], deleteClaims); err != nil {
+			if errors.Is(err, errDeletesClaims) {
+				statuses[i].State, statuses[i].Message = StateOutOfSync, claimsHeldMessage
+				return true // held, not failed: nothing to retry
+			}
 			statuses[i].State, statuses[i].Message = StateError, err.Error()
 			return false
 		}
-		statuses[i].State, statuses[i].Message = StateSynced, "applied"
+		statuses[i].State, statuses[i].Message, statuses[i].DeletesClaimsAt = StateSynced, "applied", nil
 		return true
+	}
+	count := func(i int) {
+		if statuses[i].State == StateSynced {
+			applied++
+		}
 	}
 	for _, i := range pending {
 		if apply(i) {
-			applied++
+			count(i)
 		} else {
 			retry = append(retry, i)
 		}
@@ -243,12 +288,40 @@ func applyPending(ctx context.Context, ap Applier, objs []*unstructured.Unstruct
 	ap.Refresh()
 	for _, i := range retry {
 		if apply(i) {
-			applied++
+			count(i)
 		} else {
 			failed++
 		}
 	}
 	return applied, failed
+}
+
+// recordHeld puts on record that a change waits for a person: once per commit and set of objects, not on every poll.
+func (m *Manager) recordHeld(rt *runtime, src Source, commit string, held []string, by Caller) {
+	key := ""
+	if len(held) > 0 {
+		key = commit + " " + strings.Join(held, " ")
+	}
+	rt.mu.Lock()
+	seen := rt.heldSeen
+	rt.heldSeen = key
+	rt.mu.Unlock()
+	if key == "" || (key == seen && by.Name == "") || m.audit == nil {
+		return
+	}
+	who := "gitops:" + src.Name
+	if by.Name != "" {
+		who = by.Name
+	}
+	if len(held) > maxAuditedObjects {
+		held = held[:maxAuditedObjects]
+	}
+	detail := map[string]any{
+		"source": src.ID, "cluster": src.Cluster, "repo": src.RepoURL, "revision": commit, "manual": by.Name != "",
+		"appliedAs": src.ApplyAs, "statefulSets": held,
+	}
+	maps.Copy(detail, by.Detail)
+	m.audit("gitops-claims-held", src.Name, who, detail)
 }
 
 // ---- runtime helpers ----------------------------------------------------------
