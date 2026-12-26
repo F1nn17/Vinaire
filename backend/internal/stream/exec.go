@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"io"
 	"log/slog"
 	"net/http"
@@ -55,8 +56,8 @@ type execControlMessage struct {
 // Opening a terminal in a container is one of the most powerful things Vinaire
 // does, so the start and the end of every session are audited (who, which pod and
 // container, from where, for how long) — Roadmap Phase 36.
-func ServeExec(registry *clusters.Registry, auth *authn.Manager, allowedOrigins []string, audit AuditFunc) http.HandlerFunc {
-	upgrader := websocket.Upgrader{CheckOrigin: originChecker(allowedOrigins)}
+func ServeExec(registry *clusters.Registry, auth *authn.Manager, origins originrule.Rule, audit AuditFunc) http.HandlerFunc {
+	upgrader := websocket.Upgrader{CheckOrigin: originChecker(origins)}
 	idleLimit, maxLifetime := execLimits()
 
 	return func(w http.ResponseWriter, r *http.Request) {

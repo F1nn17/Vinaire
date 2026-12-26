@@ -17,6 +17,7 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 )
 
@@ -61,13 +62,13 @@ func newStreamFixture(t *testing.T) *streamFixture {
 		}
 	}
 	r := chi.NewRouter()
-	r.Get("/logs/{namespace}/{name}", ServeLogs(reg, mgr, nil))
-	r.Get("/exec/{namespace}/{name}", ServeExec(reg, mgr, nil, func(action, name, identity string, _ map[string]any) {
+	r.Get("/logs/{namespace}/{name}", ServeLogs(reg, mgr, originrule.Rule{}))
+	r.Get("/exec/{namespace}/{name}", ServeExec(reg, mgr, originrule.Rule{}, func(action, name, identity string, _ map[string]any) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.audited = append(f.audited, action+" "+name+" "+identity)
 	}))
-	r.Get("/provision/{id}", ServeProvision(provision.NewRegistry(), mgr, nil, nil))
+	r.Get("/provision/{id}", ServeProvision(provision.NewRegistry(), mgr, originrule.Rule{}, nil))
 	f.ui = httptest.NewServer(r)
 	t.Cleanup(f.ui.Close)
 	return f

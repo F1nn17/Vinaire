@@ -21,6 +21,7 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"github.com/f1nn17/vinaire/backend/internal/rows"
 )
 
@@ -162,7 +163,7 @@ func TestStreamIsScopedToWhatTheCallerMayList(t *testing.T) {
 	hub := NewHub()
 	hubs := NewHubRegistry()
 	hubs.Set("home", hub)
-	srv := httptest.NewServer(ServeWS(hubs, reg, "home", nil, mgr))
+	srv := httptest.NewServer(ServeWS(hubs, reg, "home", originrule.Rule{}, mgr))
 	defer srv.Close()
 
 	dial := func(token string) *websocket.Conn {
@@ -248,7 +249,7 @@ func TestStreamEndsWithTheSessionAndIsBoundToItsCluster(t *testing.T) {
 	_ = mgr.Sessions.Create(&authn.Session{ID: "s-elsewhere", K8sToken: "admin", Cluster: "other", ExpiresAt: time.Now().Add(time.Hour)})
 	hubs := NewHubRegistry()
 	hubs.Set("home", NewHub())
-	srv := httptest.NewServer(ServeWS(hubs, reg, "home", nil, mgr))
+	srv := httptest.NewServer(ServeWS(hubs, reg, "home", originrule.Rule{}, mgr))
 	defer srv.Close()
 	url := "ws" + strings.TrimPrefix(srv.URL, "http")
 

@@ -9,10 +9,8 @@ import { useStatefulSet } from "@/lib/hooks/useWorkloads";
 import { friendlyErrorMessage } from "@/lib/api/errors";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { WorkloadOverview } from "@/components/workloads/WorkloadOverview";
-import {
-  PodScaler,
-  scaleDownMessage,
-} from "@/components/workloads/PodScaler";
+import { PodScaler } from "@/components/workloads/PodScaler";
+import { scaleDownMessage } from "@/components/workloads/scaleDownMessage";
 import { DeleteWorkloadAction } from "@/components/workloads/DeleteWorkloadAction";
 import { UnderlineTabs } from "@/components/ui/Tabs";
 import { YamlPanel } from "@/components/editor/YamlPanel";
