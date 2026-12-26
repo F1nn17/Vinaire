@@ -24,8 +24,8 @@ so its guard rails live in `internal/api/portforward.go` and
   and with the registry entry it was opened on** (Roadmap Phase 165): the request runs under `stream.Guard` (wired into
   `api.Handler.Guard` by `main`, since `api` doesn't import `stream`; without it the proxy refuses). Cancelling the context
   is not enough: the taken-over client connection is closed and read/write deadlines are set (`cuttable`), and a response
-  cut mid-body is aborted, never finished. Audited `portforward-ended` with the reason. No idle or lifetime limit. As for
-  the other streams, RBAC taken away mid-way does not close an open connection.
+  cut mid-body is aborted, never finished. Audited `portforward-ended` with the reason. No idle or lifetime limit. The guard
+  also re-asks the caller's `create pods/portforward` on the pod every 10 s (Roadmap Phase 171, `internal/stream/rights.go`).
 - **The pod's interim (1xx) answers are never passed on** (Roadmap Phase 168): `httputil.ReverseProxy` would send them
   with the pod's headers, past `ModifyResponse`, and clear the headers Vinaire had set. The transport gets a context
   without the `httptrace` hook that does it; a new transport or wrapper must keep that.
@@ -140,5 +140,5 @@ Rules to keep:
 - The login is the **first message on the socket** (never the URL), wrapped in `provision.Secret`, never stored, logged or audited; the host
   key the person confirmed is pinned (no `InsecureIgnoreHostKey`); no `sudo` is added.
 - The session ends with the Vinaire session, on idle and at the maximum lifetime (`EXEC_IDLE_TIMEOUT`, `EXEC_MAX_LIFETIME`), or when its
-  cluster is removed (the stream guard). Audited `node-terminal`, `node-terminal-failed`, `node-terminal-ended` (host, user, auth type,
+  cluster is removed (the stream guard), or when the caller loses `create` or `list` on `nodes` (re-asked every 10 s, `rights.go`). Audited `node-terminal`, `node-terminal-failed`, `node-terminal-ended` (host, user, auth type,
   duration). **What is typed is not recorded** — a documented gap, not something to half-do.

@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { buildStreamURL } from "@/lib/api/wsUrl";
+import { closedHint } from "@/lib/closedReason";
+import { t } from "@/lib/i18n/translate";
 import type { LogLine } from "@/lib/types";
 
 // Cap the rendered line buffer so a chatty container doesn't grow the DOM
@@ -76,6 +78,9 @@ export function useLogsStream(
         } catch {
           return;
         }
+        // Vinaire's own closing line, which has no timestamp: a pod's line always has one
+        const hint = line.time ? "" : closedHint(line.text, t);
+        if (hint) line = { ...line, text: `${line.text} ${hint}` };
         pending.push(line);
         if (!frame) frame = requestAnimationFrame(flush);
       };

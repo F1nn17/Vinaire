@@ -12,6 +12,7 @@ import (
 	"github.com/gorilla/websocket"
 	corev1 "k8s.io/api/core/v1"
 
+	auditlog "github.com/f1nn17/vinaire/backend/internal/audit"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/safego"
@@ -39,7 +40,7 @@ const tailLines = 200
 // authenticates as the caller's own logged-in identity, so an
 // unauthorized pod/namespace fails with a real 403 from the Kubernetes API
 // itself when GetLogs is called below, same as `kubectl logs` would.
-func ServeLogs(registry *clusters.Registry, auth *authn.Manager, origins originrule.Rule) http.HandlerFunc {
+func ServeLogs(registry *clusters.Registry, auth *authn.Manager, origins originrule.Rule, audit AuditFunc) http.HandlerFunc {
 	upgrader := websocket.Upgrader{CheckOrigin: originChecker(origins)}
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -65,8 +66,10 @@ func ServeLogs(registry *clusters.Registry, auth *authn.Manager, origins originr
 		}
 		defer conn.Close()
 
-		// ends with the client and with the session (sign-out, revoke, expiry)
-		ctx, g := newGuardReason(r.Context(), streamCheck(auth, sess, registry, r.URL.Query().Get("cluster"), openedEntry), 0, 0)
+		// ends with the client, with the session (sign-out, revoke, expiry) and when the right to read the log is taken away
+		started := time.Now()
+		ctx, g := newStreamGuard(r.Context(), auth, sess, registry, r.URL.Query().Get("cluster"), openedEntry, 0, 0,
+			podRight("get", "log", namespace, name))
 		cancel := g.cancel
 		defer cancel()
 
@@ -82,6 +85,30 @@ func ServeLogs(registry *clusters.Registry, auth *authn.Manager, origins originr
 			}
 		}()
 
+		// What the guard closed is recorded and said. Only this goroutine writes to the socket.
+		defer func() {
+			reason := g.Reason()
+			if reason == "" {
+				return // the client left, or the log ended
+			}
+			// on record before anything is written to a socket that may not be read
+			if audit != nil {
+				who := sess.Username
+				if who == "" {
+					who = sess.OwnerKey()
+				}
+				detail := map[string]any{
+					"namespace": namespace, "container": container, "cluster": r.URL.Query().Get("cluster"), "remote_addr": r.RemoteAddr,
+					"closed_by": reason, "duration_s": int(time.Since(started).Seconds()), auditlog.DetailSubject: sess.OwnerKey(),
+				}
+				if sess.KubernetesUser != "" {
+					detail[auditlog.DetailKubernetesUser] = sess.KubernetesUser
+				}
+				audit("logs-ended", name, who, detail)
+			}
+			_ = writeJSON(conn, logLine{Level: "ERROR", Text: "[session closed: " + reason + "]"})
+		}()
+
 		tail := int64(tailLines)
 		readCloser, err := clientset.CoreV1().Pods(namespace).GetLogs(name, &corev1.PodLogOptions{
 			Container:  container,
@@ -90,6 +117,9 @@ func ServeLogs(registry *clusters.Registry, auth *authn.Manager, origins originr
 			TailLines:  &tail,
 		}).Stream(ctx)
 		if err != nil {
+			if g.Reason() != "" {
+				return // the guard ended it while the cluster was answering
+			}
 			slog.Warn("logs: stream failed", "namespace", namespace, "name", name, "container", container, "error", err)
 			_ = writeJSON(conn, logLine{Level: "ERROR", Text: err.Error()})
 			return

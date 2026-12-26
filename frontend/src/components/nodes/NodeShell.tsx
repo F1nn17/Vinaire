@@ -5,6 +5,8 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { buildStreamURL } from "@/lib/api/wsUrl";
+import { closedHint } from "@/lib/closedReason";
+import { t } from "@/lib/i18n/translate";
 import { isLeaveShortcut, isPasteShortcut } from "@/lib/terminalKeys";
 import { terminalThemes } from "@/lib/theme";
 
@@ -66,7 +68,10 @@ export function NodeShell({
       term.focus();
     };
     ws.onmessage = (event) => {
-      if (typeof event.data === "string") term.write(event.data);
+      if (typeof event.data !== "string") return;
+      term.write(event.data);
+      const hint = closedHint(event.data, t);
+      if (hint) term.write(`${hint}\r\n`);
     };
     ws.onclose = () => {
       takeRef.current(); // a socket that never opened: drop the login
