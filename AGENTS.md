@@ -141,7 +141,7 @@ Kept from the independent audit of 2026-11-30; each has a test that fails if it 
 - **`AUTH_ALLOW_INSECURE_TOKEN_LOGIN` relaxes token sign-in only**; `requireSecureTransport` never reads it. Don't widen it.
 - **`/readyz` is the one probe that uses Vinaire's own identity** (`GET /version`, no data returned). Nothing else may.
 - **A session renewal goes through `KV.ReplaceGuarded`** (size limits, never re-creates a key).
-- **`/proxy/` writes are `Origin`-checked** (`null` only without `SameSite=None`); don't exempt the path again.
+- **`/proxy/` writes are `Origin`-checked**, and so are protocol upgrades (WebSocket), like writes (`null` only without `SameSite=None`); don't exempt the path again. The pod's `Access-Control-Allow-Credentials` is stripped.
 - **The Release workflow's `gate` job is not bypassed**; Helm in any workflow job comes from `install-tools.sh`; no `npm install` in workflows.
 
 ## Phase 117 rules (audit of 2026-12-11)

@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **A forwarded pod can no longer let another origin read it with your session** (Roadmap Phase 167). The port-forward
+  proxy now removes `Access-Control-Allow-Credentials` from everything a pod answers; the app's other `Access-Control-*`
+  headers pass as before. Before, an app that allowed the origin of a page on a sibling subdomain, with credentials,
+  let that page read its answers as you. Who can notice: with `cookie.sameSite: none`, a forwarded app's page (sandboxed,
+  `Origin: null`) that calls itself with cookies can no longer read the answers.
+- **A pod that switches protocols without being asked no longer keeps its connection open** (Roadmap Phase 167). The
+  answer was already `502`, but the connection into the pod stayed open; the same went for a switch to another protocol
+  than the one asked for.
 - **A WebSocket through the port-forward proxy is checked for its `Origin`** (Roadmap Phase 166). Before, a page on a
   sibling subdomain of the same domain could open a WebSocket into a forwarded pod with your session. Such a handshake
   now gets `403` (the browser reports a failed connection, close code 1006). The page of the forwarded app, this site,
