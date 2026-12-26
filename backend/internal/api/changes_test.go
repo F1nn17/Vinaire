@@ -263,12 +263,7 @@ func TestARefusedChangeIsA403AndNoRecordOfSuccess(t *testing.T) {
 			hs := changeHarness(t, c.canned)
 			hs.api.refuse = true
 			w := hs.act(c.handler(hs.h), c.params, c.body)
-			// Secrets are read before they are revealed, and Vinaire answers that read's failure as "not found"
-			want := http.StatusForbidden
-			if name == "reveal a Secret value" {
-				want = http.StatusNotFound
-			}
-			if w.Code != want || strings.Contains(w.Body.String(), "TOPSECRET") {
+			if w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "TOPSECRET") {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
 			res, err := hs.h.Audit.Query(audit.Filter{}, 10)

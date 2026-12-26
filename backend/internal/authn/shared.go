@@ -146,6 +146,13 @@ type SharedStore struct {
 	failing  bool      // the last read failed: further reads happen in the background, never in a request
 	reading  bool      // such a background read is under way
 	forcedAt time.Time
+	forced   *forcedRead // the read for unknown cookies that is waiting its turn or under way
+	forcedN  uint64      // how many of those reads have started
+	// Reads may finish out of order: one that started before the last applied read, or before a session ended here,
+	// must not put that session back.
+	loadN   uint64               // reads started
+	applied uint64               // the newest read the view comes from
+	removed map[string]time.Time // sessions ended here lately, by key
 	// staleLimit: how long the last good view may keep admitting sessions while the Secret can't be read. Zero: no
 	// limit (availability first). (Roadmap Phase 111)
 	staleLimit time.Duration
@@ -165,7 +172,7 @@ func (s *SharedStore) SetStaleLimit(d time.Duration) {
 
 // NewSharedStore builds the store; call StartJanitor to let it tidy up.
 func NewSharedStore(kv KV, sealer Sealer) *SharedStore {
-	s := &SharedStore{kv: kv, sealer: sealer, snap: map[string]*Session{}, blocks: map[string]time.Time{}, holder: NewSessionID()[:16],
+	s := &SharedStore{kv: kv, sealer: sealer, snap: map[string]*Session{}, blocks: map[string]time.Time{}, removed: map[string]time.Time{}, holder: NewSessionID()[:16],
 		maxSessions: maxSharedSessions, maxBytes: maxSharedBytes}
 	if sz, ok := kv.(SizedKV); ok {
 		if n, b := sz.Limits(); n > 0 && b > 0 {
@@ -252,6 +259,10 @@ var storeCallTimeout = 8 * time.Second
 func (s *SharedStore) load() {
 	ctx, cancel := context.WithTimeout(context.Background(), storeCallTimeout)
 	defer cancel()
+	s.mu.Lock()
+	s.loadN++
+	n := s.loadN
+	s.mu.Unlock()
 	raw, err := s.kv.Snapshot(ctx)
 	if err != nil {
 		s.mu.Lock()
@@ -281,31 +292,112 @@ func (s *SharedStore) load() {
 		}
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n < s.applied {
+		return // a newer read is already in place
+	}
+	s.applied = n
+	for k, at := range s.removed {
+		if time.Since(at) > 2*storeCallTimeout { // no read that started before the removal can still be under way
+			delete(s.removed, k)
+			continue
+		}
+		delete(next, k)
+	}
 	s.snap = next
 	s.blocks = nextBlocks
 	s.lastOK = now
 	s.failing = false
-	s.mu.Unlock()
 }
 
+// forgetLocked drops a session that the store no longer holds. Its id is never used again, so a read that was taken
+// before the removal is not allowed to bring it back. s.mu is held.
+func (s *SharedStore) forgetLocked(key string) {
+	delete(s.snap, key)
+	s.removed[key] = time.Now()
+}
+
+// Get looks in the view first. A cookie the view does not know may be a login made on another replica a moment ago, so
+// it is answered by a read that started after it arrived. Those reads are shared by everyone waiting and start at most
+// once per missRefreshGap, so a flood of unknown cookies costs the same as one. No lock is held while reading or waiting.
 func (s *SharedStore) Get(id string) (*Session, bool) {
 	key := storeKey(id)
-	s.refresh(snapshotTTL)
-	if sess, ok := s.lookup(key, id); ok {
-		return sess, true
-	}
-	// a login on another replica may be newer than our view — look once, not for every junk cookie
 	s.mu.Lock()
-	again := time.Since(s.forcedAt) > missRefreshGap
-	if again {
-		s.forcedAt = time.Now()
-	}
+	arrived := s.forcedN
 	s.mu.Unlock()
-	if !again {
-		return nil, false
+	s.refresh(snapshotTTL)
+	for {
+		if sess, ok := s.lookup(key, id); ok {
+			return sess, true
+		}
+		r, lead, wait := s.joinForcedRead()
+		if r == nil {
+			return s.lookup(key, id)
+		}
+		if lead {
+			s.runForcedRead(r, wait)
+		} else {
+			<-r.done
+		}
+		if r.n > arrived { // it started after this request came: its answer is final
+			return s.lookup(key, id)
+		}
 	}
+}
+
+// forcedRead is one read of the store made for cookies the view does not know.
+type forcedRead struct {
+	n    uint64 // which one it is, set when it starts; read only after done
+	done chan struct{}
+}
+
+// maxForcedWait is the longest a request waits for the turn of the next read; past it the cookie is refused.
+const maxForcedWait = time.Second
+
+// joinForcedRead returns the read to wait for: the pending one, or a new one that the caller must run (lead) after
+// wait. nil: don't wait. While the store can't be read nothing waits for it (Roadmap Phase 111): a read is started in
+// the background and the cookie is judged by the view there is.
+func (s *SharedStore) joinForcedRead() (r *forcedRead, lead bool, wait time.Duration) {
+	s.mu.Lock()
+	wait = missRefreshGap - time.Since(s.forcedAt)
+	if s.failing {
+		again := wait < 0
+		if again {
+			s.forcedAt = time.Now()
+		}
+		s.mu.Unlock()
+		if again {
+			s.refresh(0)
+		}
+		return nil, false, 0
+	}
+	defer s.mu.Unlock()
+	if s.forced != nil {
+		return s.forced, false, 0
+	}
+	if wait > maxForcedWait {
+		return nil, false, 0
+	}
+	s.forced = &forcedRead{done: make(chan struct{})}
+	return s.forced, true, wait
+}
+
+func (s *SharedStore) runForcedRead(r *forcedRead, wait time.Duration) {
+	defer func() {
+		s.mu.Lock()
+		s.forced = nil
+		s.mu.Unlock()
+		close(r.done)
+	}()
+	if wait > 0 {
+		time.Sleep(wait)
+	}
+	s.mu.Lock()
+	s.forcedN++
+	r.n = s.forcedN
+	s.forcedAt = time.Now()
+	s.mu.Unlock()
 	s.refresh(0)
-	return s.lookup(key, id)
 }
 
 func (s *SharedStore) lookup(key, id string) (*Session, bool) {
@@ -372,14 +464,16 @@ func (s *SharedStore) Update(sess *Session) error {
 	}
 	if !present {
 		s.mu.Lock()
-		delete(s.snap, key)
+		s.forgetLocked(key)
 		s.mu.Unlock()
 		return ErrNoSession
 	}
 	stored := *sess
 	stored.ID = ""
 	s.mu.Lock()
-	s.snap[key] = &stored
+	if _, ended := s.removed[key]; !ended {
+		s.snap[key] = &stored
+	}
 	s.mu.Unlock()
 	return nil
 }
@@ -466,7 +560,11 @@ func (s *SharedStore) Delete(id string) {
 	s.mu.Unlock()
 	if err := s.remove(key); err != nil {
 		slog.Warn("shared session store: couldn't remove a session", "error", err)
+		return
 	}
+	s.mu.Lock()
+	s.forgetLocked(key)
+	s.mu.Unlock()
 }
 
 // DeleteStrict ends a session for every replica and returns ErrStoreUnavailable if the Secret did not take the change;
@@ -497,7 +595,7 @@ func (s *SharedStore) end(key string) error {
 		return err
 	}
 	s.mu.Lock()
-	delete(s.snap, key)
+	s.forgetLocked(key)
 	s.mu.Unlock()
 	if !confirmed {
 		return ErrNotReplicated
@@ -581,7 +679,7 @@ func (s *SharedStore) Evict(ref string) error {
 		return ErrStoreUnavailable
 	}
 	s.mu.Lock()
-	delete(s.snap, key)
+	s.forgetLocked(key)
 	s.mu.Unlock()
 	return nil
 }
@@ -690,7 +788,7 @@ func (s *SharedStore) RevokeMatching(m LogoutMatch) (int, error) {
 		}
 		removed = append(removed, k)
 		s.mu.Lock()
-		delete(s.snap, k)
+		s.forgetLocked(k)
 		s.mu.Unlock()
 	}
 
