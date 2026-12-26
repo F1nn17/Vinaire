@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	authzv1 "k8s.io/api/authorization/v1"
+
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/safego"
@@ -16,7 +18,8 @@ import (
 // A WebSocket outlives the HTTP request that opened it, so signing out, an administrator's revoke or the session's
 // expiry would not end an open terminal, log follow or live-update stream by themselves: the Kubernetes credential
 // the stream was built from keeps working until the stream is closed. guard closes that gap: it watches the session
-// and, for a terminal, also bounds the idle time and the total lifetime.
+// and, for a terminal, also bounds the idle time and the total lifetime. A stream into a cluster also asks, again and
+// again, whether the caller still has the right it was opened with (rights.go).
 
 // sessionCheckInterval is how often an open stream re-checks that its session still exists (a variable so tests can
 // shorten it). The shared store answers from a view that is at most a few seconds old.
@@ -66,12 +69,17 @@ const (
 	ReasonClusterGone  = "cluster-removed"
 	ReasonClusterSwap  = "cluster-credentials-replaced"
 	ReasonMaxLifetime  = "max-lifetime"
+	// the cluster says the caller may no longer do what the stream does, or could not be asked (rights.go)
+	ReasonRightsRevoked      = "rights-revoked"
+	ReasonRightsUnverifiable = "rights-unverifiable"
 )
 
 // GuardReasons are every word a guard can end a stream with (the values of a metric label).
-var GuardReasons = []string{ReasonSessionEnded, ReasonIdle, ReasonClusterGone, ReasonClusterSwap, ReasonMaxLifetime}
+var GuardReasons = []string{ReasonSessionEnded, ReasonIdle, ReasonClusterGone, ReasonClusterSwap, ReasonMaxLifetime,
+	ReasonRightsRevoked, ReasonRightsUnverifiable}
 
 type guard struct {
+	ctx      context.Context
 	cancel   context.CancelFunc
 	lastSeen atomic.Int64 // unix nanoseconds of the last input
 	mu       sync.Mutex
@@ -96,7 +104,7 @@ func newGuard(parent context.Context, alive func() bool, idle, max time.Duration
 // newGuardReason is newGuard with a check that says why the stream must end ("" = keep going).
 func newGuardReason(parent context.Context, check func() string, idle, max time.Duration) (context.Context, *guard) {
 	ctx, cancel := context.WithCancel(parent)
-	g := &guard{cancel: cancel}
+	g := &guard{ctx: ctx, cancel: cancel}
 	started := time.Now()
 	g.lastSeen.Store(started.UnixNano())
 	go func() {
@@ -146,7 +154,10 @@ func (g *guard) checkFailed(check func() string) bool {
 
 func (g *guard) stop(reason string) {
 	g.mu.Lock()
-	g.reason = reason
+	// the first reason stands; a stream that is already over was not closed by the guard
+	if g.reason == "" && g.ctx.Err() == nil {
+		g.reason = reason
+	}
 	g.mu.Unlock()
 	g.cancel()
 }
@@ -193,9 +204,11 @@ func streamCheck(auth *authn.Manager, sess *authn.Session, registry *clusters.Re
 }
 
 // Guard is the guard of a long-lived request served outside this package (the port-forward proxy, Roadmap Phase 165):
-// the context ends when parent does, when the session does, and when the registry entry the request was opened on is
-// removed or replaced. reason is why the guard ended it ("" if it did not). It sets no idle or lifetime limit.
-func Guard(parent context.Context, auth *authn.Manager, sess *authn.Session, registry *clusters.Registry, cluster string, opened *clusters.Entry) (ctx context.Context, reason func() string, stop context.CancelFunc) {
-	ctx, g := newGuardReason(parent, streamCheck(auth, sess, registry, cluster, opened), 0, 0)
+// the context ends when parent does, when the session does, when the registry entry the request was opened on is
+// removed or replaced, and when the caller loses need, the right the API server asked for (rights.go). reason is why
+// the guard ended it ("" if it did not). It sets no idle or lifetime limit.
+func Guard(parent context.Context, auth *authn.Manager, sess *authn.Session, registry *clusters.Registry, cluster string, opened *clusters.Entry,
+	need authzv1.ResourceAttributes) (ctx context.Context, reason func() string, stop context.CancelFunc) {
+	ctx, g := newStreamGuard(parent, auth, sess, registry, cluster, opened, 0, 0, need)
 	return ctx, g.Reason, g.cancel
 }

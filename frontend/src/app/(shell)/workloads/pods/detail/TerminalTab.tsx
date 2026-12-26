@@ -5,6 +5,8 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { buildStreamURL } from "@/lib/api/wsUrl";
+import { closedHint } from "@/lib/closedReason";
+import { t } from "@/lib/i18n/translate";
 import { isLeaveShortcut, isPasteShortcut } from "@/lib/terminalKeys";
 import { terminalThemes, useResolvedTheme } from "@/lib/theme";
 import type { ContainerSummary } from "@/lib/types";
@@ -107,7 +109,10 @@ export function TerminalTab({
       ws.onclose = () => setStatus("disconnected");
       ws.onerror = () => setStatus("disconnected");
       ws.onmessage = (event) => {
-        if (typeof event.data === "string") term.write(event.data);
+        if (typeof event.data !== "string") return;
+        term.write(event.data);
+        const hint = closedHint(event.data, t);
+        if (hint) term.write(`${hint}\r\n`);
       };
     })();
 

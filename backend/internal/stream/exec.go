@@ -143,10 +143,12 @@ func ServeExec(registry *clusters.Registry, auth *authn.Manager, origins originr
 			return
 		}
 
-		// the terminal ends with the client, with the session (sign-out, revoke, expiry), after idleLimit without
-		// input and after maxLifetime in all
+		// the terminal ends with the client, with the session (sign-out, revoke, expiry), when the right to exec is taken
+		// away, after idleLimit without input and after maxLifetime in all
 		var ctx context.Context
-		ctx, g = newGuardReason(r.Context(), streamCheck(auth, sess, registry, r.URL.Query().Get("cluster"), openedEntry), idleLimit, maxLifetime)
+		// the executor POSTs, which the API server authorizes as "create" on pods/exec
+		ctx, g = newStreamGuard(r.Context(), auth, sess, registry, r.URL.Query().Get("cluster"), openedEntry, idleLimit, maxLifetime,
+			podRight("create", "exec", namespace, name))
 		cancel := g.cancel
 		defer cancel()
 
