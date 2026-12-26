@@ -126,6 +126,10 @@ cookies are `__Host-` then; the rules are in [docs/agents/sensitive-paths.md](do
 Kept from the independent audit of 2026-11-30; each has a test that fails if it is lost.
 - **A session's token goes only to the cluster that accepted it** — build a caller's config through `Manager.TokenForCluster` (or
   `resolveRESTConfig`/`callerConfig`), never straight from `sess.K8sToken`; another cluster gets `403` (not `401`: the UI signs out on 401).
+- **A stream into a cluster re-asks for the right it was opened with** (Roadmap Phase 171, `internal/stream/rights.go`,
+  `newStreamGuard`): every 10 s, a `SelfSubjectAccessReview` as the caller with exactly the verb, resource, subresource, namespace
+  and name the API server authorized at open — no more, or working users are cut. "No" closes at once; three failed checks in a
+  row close too (owner's decision of 2026-12-26). A new WebSocket or long request into a cluster names its rights.
 - **A stream's context ends with its session** (`internal/stream/guard.go`: re-checked every 10 s; the terminal also has an idle and a
   maximum lifetime). A new long-lived socket uses the guard.
 - **The shared-session limits are checked inside the version-checked write** (`KV.PutGuarded`); a new `KV` implementation must provide it.

@@ -427,7 +427,7 @@ func main() {
 	nodeTerminalHandler := unavailableWSHandler
 	if !registry.Empty() {
 		streamHandler = stream.ServeWS(hubRegistry, registry, registry.Default().Name, origins, auth)
-		logsHandler = stream.ServeLogs(registry, auth, origins)
+		logsHandler = stream.ServeLogs(registry, auth, origins, workloadsHandler.AuditBackground)
 		execHandler = stream.ServeExec(registry, auth, origins, workloadsHandler.AuditBackground)
 		nodeTerminalHandler = stream.ServeNodeTerminal(registry, auth, origins, workloadsHandler.NodeTerminalGate(), workloadsHandler.AuditBackground)
 	}

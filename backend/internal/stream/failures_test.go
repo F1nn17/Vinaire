@@ -62,7 +62,7 @@ func newStreamFixture(t *testing.T) *streamFixture {
 		}
 	}
 	r := chi.NewRouter()
-	r.Get("/logs/{namespace}/{name}", ServeLogs(reg, mgr, originrule.Rule{}))
+	r.Get("/logs/{namespace}/{name}", ServeLogs(reg, mgr, originrule.Rule{}, nil))
 	r.Get("/exec/{namespace}/{name}", ServeExec(reg, mgr, originrule.Rule{}, func(action, name, identity string, _ map[string]any) {
 		f.mu.Lock()
 		defer f.mu.Unlock()

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	authzv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/kubernetes"
 
@@ -40,9 +41,8 @@ import (
 // The caller's own RBAC (`create` on `pods/portforward`) decides access.
 //
 // A request that stays open — an upgraded (WebSocket) connection, an event stream, a long download or poll — ends
-// with its session and with the registry entry it was opened on (Roadmap Phase 165, stream.Guard), like every other
-// long-lived stream. As there, RBAC taken away mid-way does not end it: the API server is asked when a connection
-// into the pod is opened.
+// with its session, with the registry entry it was opened on (Roadmap Phase 165, stream.Guard) and with the caller's
+// right to `create pods/portforward` on that pod (Roadmap Phase 171), like every other long-lived stream.
 //
 // Because the proxied page is served from Vinaire's own origin, a hostile or
 // merely buggy pod web UI must not be able to act with the user's Vinaire
@@ -78,13 +78,18 @@ var (
 	proxyAudited = map[string]time.Time{}
 )
 
-// SessionGuard is stream.Guard's shape: a context that ends when parent does, when the session does, and when the
-// registry entry opened under cluster is removed or replaced; reason says why it ended it ("" if it did not).
+// SessionGuard is stream.Guard's shape: a context that ends when parent does, when the session does, when the
+// registry entry opened under cluster is removed or replaced and when the caller loses need; reason says why it ended
+// it ("" if it did not).
 type SessionGuard func(parent context.Context, auth *authn.Manager, sess *authn.Session, registry *clusters.Registry,
-	cluster string, opened *clusters.Entry) (ctx context.Context, reason func() string, stop context.CancelFunc)
+	cluster string, opened *clusters.Entry, need authzv1.ResourceAttributes) (ctx context.Context, reason func() string, stop context.CancelFunc)
 
-// guardSessionEnded is stream.ReasonSessionEnded: the one reason the answer depends on.
-const guardSessionEnded = "session-ended"
+// The stream.Reason… words the answer depends on.
+const (
+	guardSessionEnded       = "session-ended"
+	guardRightsRevoked      = "rights-revoked"
+	guardRightsUnverifiable = "rights-unverifiable"
+)
 
 // parseProxyTarget reads "8080" or "https:8443".
 func parseProxyTarget(target string) (scheme string, port int, ok bool) {
@@ -213,7 +218,9 @@ func (h *Handler) proxyToPod(w http.ResponseWriter, r *http.Request, t proxyTarg
 	hostHeader := "localhost:" + strconv.Itoa(port)
 
 	// What follows lasts as long as the session and the cluster it was opened on, not only as long as the two ends like.
-	ctx, endedBy, stop := h.Guard(r.Context(), h.Auth, sess, h.Clusters, clusterName, entry)
+	ctx, endedBy, stop := h.Guard(r.Context(), h.Auth, sess, h.Clusters, clusterName, entry,
+		// the dial POSTs, which the API server authorizes as "create" on pods/portforward
+		authzv1.ResourceAttributes{Verb: "create", Resource: "pods", Subresource: "portforward", Namespace: namespace, Name: pod})
 	defer stop()
 	r = r.WithContext(ctx)
 	// What CORS_ALLOWED_ORIGINS' middleware has already said here is Vinaire's own, and stays.
@@ -324,6 +331,10 @@ func (h *Handler) proxyToPod(w http.ResponseWriter, r *http.Request, t proxyTarg
 			case "":
 			case guardSessionEnded:
 				status, msg = http.StatusUnauthorized, "the session ended"
+			case guardRightsRevoked:
+				status, msg = http.StatusForbidden, "Not allowed — the right to forward this pod's port was taken away"
+			case guardRightsUnverifiable:
+				status, msg = http.StatusBadGateway, "the cluster could not confirm the right to forward this pod's port"
 			default:
 				status, msg = http.StatusBadGateway, "the cluster was removed or its credentials were replaced"
 			}

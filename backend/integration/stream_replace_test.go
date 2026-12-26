@@ -42,7 +42,7 @@ func logsServer(t *testing.T, reg *clusters.Registry) func(cluster string) *webs
 	t.Helper()
 	auth := &authn.Manager{Mode: authn.ModeDisabled}
 	r := chi.NewRouter()
-	r.Get("/ws/logs/{namespace}/{name}", stream.ServeLogs(reg, auth, originrule.Rule{}))
+	r.Get("/ws/logs/{namespace}/{name}", stream.ServeLogs(reg, auth, originrule.Rule{}, nil))
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 	return func(cluster string) *websocket.Conn {
@@ -139,7 +139,7 @@ func TestAnOpenLogStreamEndsWhenItsClusterEntryIsReplacedOrRemoved(t *testing.T)
 func httptestURL(t *testing.T, reg *clusters.Registry) string {
 	t.Helper()
 	r := chi.NewRouter()
-	r.Get("/ws/logs/{namespace}/{name}", stream.ServeLogs(reg, &authn.Manager{Mode: authn.ModeDisabled}, originrule.Rule{}))
+	r.Get("/ws/logs/{namespace}/{name}", stream.ServeLogs(reg, &authn.Manager{Mode: authn.ModeDisabled}, originrule.Rule{}, nil))
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 	return srv.URL

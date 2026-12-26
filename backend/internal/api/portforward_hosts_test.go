@@ -333,3 +333,40 @@ func TestAForwardedAppsWebSocketEndsWithItsSession(t *testing.T) {
 		t.Errorf("after sign-out: %d", res.StatusCode)
 	}
 }
+
+// A right taken away in the cluster closes what is open on an app's host too (Roadmap Phase 171).
+func TestAForwardedAppsWebSocketEndsWhenTheRightIsTakenAway(t *testing.T) {
+	rig := newHostRig(t)
+	host, cookie := rig.signedIn(t, "web")
+	c, err := net.Dial("tcp", rig.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+	if _, err := fmt.Fprintf(c, "GET /ws HTTP/1.1\r\nHost: %s\r\nCookie: %s\r\nOrigin: https://%s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n", host, cookie, host); err != nil {
+		t.Fatal(err)
+	}
+	br := bufio.NewReader(c)
+	res, err := http.ReadResponse(br, &http.Request{Method: "GET"})
+	if err != nil || res.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("upgrade: %v %+v", err, res)
+	}
+	echo(t, c, br)
+	rig.hs.api.mu.Lock()
+	rig.hs.api.noForward = map[string]bool{"viewer": true}
+	rig.hs.api.mu.Unlock()
+	_ = ended(t, br)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		for _, e := range rig.hs.records(t) {
+			if e.Action == "portforward-ended" && e.Name == "web" && e.Detail["reason"] == "rights-revoked" {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no portforward-ended record says the right was taken away")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

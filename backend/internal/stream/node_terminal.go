@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	authzv1 "k8s.io/api/authorization/v1"
 
 	auditlog "github.com/f1nn17/vinaire/backend/internal/audit"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
@@ -125,7 +126,9 @@ func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, origins
 
 		// The session is watched and the socket is read before anything is asked of the cluster or the node, so
 		// leaving or losing the session ends the attempt and frees the slot.
-		ctx, g := newGuardReason(r.Context(), streamCheck(auth, sess, registry, r.URL.Query().Get("cluster"), entry), idleLimit, maxLifetime)
+		// What opening one asks of the cluster: the right to create nodes, and the node list the address comes from.
+		ctx, g := newStreamGuard(r.Context(), auth, sess, registry, r.URL.Query().Get("cluster"), entry, idleLimit, maxLifetime,
+			authzv1.ResourceAttributes{Verb: "create", Resource: "nodes"}, authzv1.ResourceAttributes{Verb: "list", Resource: "nodes"})
 		defer g.cancel()
 
 		// Once the session is over, SSH goes first and at once; the browser gets a moment to take the last words,

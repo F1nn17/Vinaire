@@ -22,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A sandboxed frame on a sibling subdomain can no longer write through `/proxy/`** (Roadmap Phase 170): `Origin: null`
   with `Sec-Fetch-Site: same-site` is refused (`403`), also without `portForward.domain`. The forwarded page's own
   requests are `cross-site` and pass as before.
+- **A right taken away in the cluster now closes what is already open** (Roadmap Phase 171). A terminal, node terminal,
+  log follow or port-forward connection used to stay open after the person's RBAC for it was removed. Vinaire now asks
+  the cluster again every 10 seconds, as that person: "no" closes the connection at once (`rights-revoked`), and three
+  checks in a row that get no answer close it too (`rights-unverifiable`). The end is audited, including the new
+  `logs-ended` record, and the terminal or log says why. Who can notice: during an outage of a cluster's API longer
+  than about half a minute, open terminals, logs and forwarded connections are closed; and a cluster that does not let
+  users create `selfsubjectaccessreviews` (allowed to everyone by default) closes them after three checks.
 - **The `http` address of an `https` installation is no longer accepted as Vinaire itself** (Roadmap Phase 169). `Origin`
   was compared by host alone, so a page served at `http://<host>` passed the cross-site check for changes, for
   WebSockets and for upgrades under `/proxy/`. It is now refused (`403`) when the request came over TLS (Vinaire's own,

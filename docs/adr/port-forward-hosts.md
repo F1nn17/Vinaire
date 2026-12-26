@@ -39,7 +39,7 @@ a secret: access needs the cookie.
 The main pages' CSP gains `form-action 'self' https://*.<domain>`: the one relaxation, and only when configured.
 
 **Each request** finds the grant, checks that its label is the `Host`'s, loads the session (with the same renewal as on the main host)
-and goes through the same code as `/proxy/`: the caller's own credential and RBAC, the guard (ends with the session and the cluster),
+and goes through the same code as `/proxy/`: the caller's own credential and RBAC, the guard (ends with the session, the cluster and the caller's `create pods/portforward`, re-asked every 10 s),
 the concurrency cap, `portforward` / `portforward-ended` in the audit log, no `1xx`, no connection left into the pod,
 no `Access-Control-Allow-Credentials` from the pod.
 
@@ -73,5 +73,4 @@ registrable domain that nothing else uses.
 - A browser without fetch metadata lets another page of the site make plain `GET`s to an app. A very old one may send a nameless cookie
   that reads as a `__Host-` one.
 - An app's own cookies and storage stay in the browser after sign-out of Vinaire; nothing reaches the app without a live session.
-- RBAC taken away mid-way does not close an open connection (as for every stream).
 - Apps that hold many connections share the 32 slots of the proxy.

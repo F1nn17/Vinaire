@@ -113,9 +113,11 @@ type fakeAPI struct {
 	seen    []string       // Authorization headers of every request
 	canned  map[string]any // path -> JSON answered to a GET (tests that need real objects)
 	asked   []string       // "group/resource/verb" of every SelfSubjectAccessReview
-	deleted []string       // path of every DELETE
-	written []string       // "METHOD path" of every POST, PUT and PATCH that is not an access review
-	refuse  bool           // every call but an access review is answered 403, as RBAC would
+	// noForward: bearer token -> may not `create pods/portforward` (which every token may until then)
+	noForward map[string]bool
+	deleted   []string // path of every DELETE
+	written   []string // "METHOD path" of every POST, PUT and PATCH that is not an access review
+	refuse    bool     // every call but an access review is answered 403, as RBAC would
 	// handle, when set, answers a request itself (and says so) before anything above: a test that needs a cluster
 	// which keeps state, or a connection upgrade. It runs without the lock.
 	handle func(http.ResponseWriter, *http.Request) bool
@@ -140,7 +142,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 			body, _ := io.ReadAll(r.Body)
 			var review struct {
 				Spec struct {
-					ResourceAttributes struct{ Group, Resource, Verb string } `json:"resourceAttributes"`
+					ResourceAttributes struct{ Group, Resource, Verb, Subresource string } `json:"resourceAttributes"`
 				} `json:"spec"`
 			}
 			_ = json.Unmarshal(body, &review)
@@ -148,9 +150,13 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 			key := ra.Group + "/" + ra.Resource + "/" + ra.Verb
 			f.asked = append(f.asked, key)
 			token := strings.TrimPrefix(auth, "Bearer ")
+			allowed := f.allowed[token][key]
+			if ra.Subresource == "portforward" {
+				allowed = !f.noForward[token]
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"kind": "SelfSubjectAccessReview", "apiVersion": "authorization.k8s.io/v1",
-				"status": map[string]any{"allowed": f.allowed[token][key]},
+				"status": map[string]any{"allowed": allowed},
 			})
 			return
 		}

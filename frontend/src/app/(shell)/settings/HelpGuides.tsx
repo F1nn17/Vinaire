@@ -200,7 +200,9 @@ export function StartHelp() {
             <span className="font-semibold text-foreground">
               Зайти в контейнер.
             </span>{" "}
-            Под → вкладка Terminal (нужно право <Mono>pods/exec</Mono>).
+            Под → вкладка Terminal (нужно право <Mono>pods/exec</Mono>). Если
+            право отберут, открытый терминал, логи и проброс порта закроются
+            примерно через 10 секунд.
           </div>
           <div>
             <span className="font-semibold text-foreground">
