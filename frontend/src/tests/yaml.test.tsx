@@ -167,15 +167,12 @@ describe("lowering a StatefulSet's replicas in the YAML", () => {
         },
       }),
     );
-    await review(manifest(3, "Delete"), manifest(3, "Delete"));
+    const moved = `${manifest(3, "Delete")}\n  ordinals:\n    start: 1`;
+    await review(manifest(3, "Delete"), moved);
     expect(screen.getByText(/volume claims \(PVC\).*deleted/)).toBeTruthy();
     expect(updateResource).toHaveBeenCalledOnce();
     await click(button("Confirm apply"));
-    expect(updateResource).toHaveBeenLastCalledWith(
-      manifest(3, "Delete"),
-      "42",
-      true,
-    );
+    expect(updateResource).toHaveBeenLastCalledWith(moved, "42", true);
   });
 
   it.each([
