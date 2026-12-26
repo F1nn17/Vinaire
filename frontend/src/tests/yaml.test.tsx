@@ -106,3 +106,62 @@ describe("Create resource", () => {
     expect(createResource).toHaveBeenCalledExactlyOnceWith("kind: ConfigMap");
   });
 });
+
+// Fewer replicas in the YAML removes pods, and with whenScaled: Delete their
+// volume claims: the edit is asked about like the Scale button (Phase 169).
+describe("lowering a StatefulSet's replicas in the YAML", () => {
+  const manifest = (replicas: number, whenScaled: string) =>
+    [
+      "spec:",
+      `  replicas: ${replicas}`,
+      "  persistentVolumeClaimRetentionPolicy:",
+      `    whenScaled: ${whenScaled}`,
+      "  volumeClaimTemplates:",
+      "    - metadata:",
+      "        name: data",
+    ].join("\n");
+
+  const review = async (before: string, after: string) => {
+    vi.mocked(dryRunResource).mockResolvedValue({
+      ...dry,
+      apiVersion: "apps/v1",
+      kind: "StatefulSet",
+      name: "db",
+      before,
+      after,
+    });
+    render(<YamlPanel yaml={before} onApplied={() => {}} />);
+    edit(after);
+    await click(button("Apply"));
+    await click(button("Confirm apply"));
+  };
+
+  it.each([
+    ["the claims are already deleted on scaling", "Delete"],
+    ["the same edit turns deletion on", "Retain"],
+  ])("asks first when %s", async (_, whenScaledBefore) => {
+    await review(manifest(3, whenScaledBefore), manifest(1, "Delete"));
+    expect(updateResource).not.toHaveBeenCalled();
+    expect(screen.getByText(/volume claims \(PVC\).*deleted/)).toBeTruthy();
+
+    await click(button("Cancel"));
+    expect(updateResource).not.toHaveBeenCalled();
+
+    await click(button("Confirm apply"));
+    expect(updateResource).not.toHaveBeenCalled();
+    await click(button("Scale to 1"));
+    expect(updateResource).toHaveBeenCalledExactlyOnceWith(
+      manifest(1, "Delete"),
+      "42",
+    );
+  });
+
+  it.each([
+    ["the claims are kept", manifest(3, "Retain"), manifest(1, "Retain")],
+    ["replicas grow", manifest(1, "Delete"), manifest(3, "Delete")],
+    ["replicas stay", manifest(3, "Retain"), manifest(3, "Delete")],
+  ])("applies straight away when %s", async (_, before, after) => {
+    await review(before, after);
+    expect(updateResource).toHaveBeenCalledOnce();
+  });
+});

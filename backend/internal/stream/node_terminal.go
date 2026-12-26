@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"log/slog"
 	"net"
 	"net/http"
@@ -82,8 +83,8 @@ func takeNodeTerminal(who string) (release func(), refused string) {
 // are the first message on the socket (never the URL), live only for this connection and are never logged. The
 // rights in the shell are the SSH account's, not the caller's in Kubernetes. Start, failure and end are audited;
 // what is typed is not.
-func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, allowedOrigins []string, gate NodeTerminalGate, audit AuditFunc) http.HandlerFunc {
-	upgrader := websocket.Upgrader{CheckOrigin: originChecker(allowedOrigins)}
+func ServeNodeTerminal(registry *clusters.Registry, auth *authn.Manager, origins originrule.Rule, gate NodeTerminalGate, audit AuditFunc) http.HandlerFunc {
+	upgrader := websocket.Upgrader{CheckOrigin: originChecker(origins)}
 	idleLimit, maxLifetime := execLimits()
 
 	return func(w http.ResponseWriter, r *http.Request) {

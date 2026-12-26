@@ -358,8 +358,8 @@ rejected by the chart's `values.schema.json` with a message naming the allowed o
 
 The session cookie is marked `Secure` by default. A browser keeps a `Secure` cookie only for a
 page served over **HTTPS** (Chrome and Firefox also accept it on `http://localhost`), so over
-plain HTTP at any other address you enter a valid token and land straight back on the login
-screen. The default is right for HTTPS — leave it. For a **local, HTTP-only trial**:
+plain HTTP at any other address sign-in does not work: Vinaire refuses it as a cross-site request
+and says the page was opened over http. The default is right for HTTPS — leave it. For a **local, HTTP-only trial**:
 
 ```bash
 helm upgrade --install vinaire ./charts/vinaire … --set cookie.secure=false
@@ -576,7 +576,8 @@ has (Custom Resources; see Vinaire's Settings → Справка once logged in)
 | --- | --- |
 | `ImagePullBackOff` on the Vinaire pod | The node doesn't have `vinaire:latest`. Import it (see scenario 1) and check `sudo k3s ctr images list \| grep vinaire`; make sure `image.pullPolicy` is `IfNotPresent`/`Never`, and the tag in `kubectl describe pod` is the one you imported. |
 | `clusterrole "vinaire-viewer" not found` when binding | Vinaire was deployed without the chart (a hand-written Deployment), so the roles were never created. Install it with `helm upgrade --install` — the chart creates them. |
-| After entering a token you're sent back to the login screen | (1) `cookie.secure` is `true` but you're on plain HTTP — use HTTPS, or `--set cookie.secure=false` for a local trial; (2) `authMode` isn't `token`; (3) the token expired (`--duration`). |
+| Sign-in fails with "this page was opened over http, but Vinaire is set up for https" | `cookie.secure` is `true` but you're on plain HTTP — use HTTPS, or `--set cookie.secure=false` for a local trial. |
+| After entering a token you're sent back to the login screen | (1) `cookie.secure` is `true` but the browser does not keep the cookie — use HTTPS; (2) `authMode` isn't `token`; (3) the token expired (`--duration`). |
 | Setting up Keycloak sign-in says the URL must be https / the password may only be sent over HTTPS | You are on a home server without a certificate: allow plain HTTP **on a private network** — see [Keycloak sign-in on a home server without HTTPS](#keycloak-sign-in-on-a-home-server-without-https-keycloakallowhttpprivatenetwork). |
 | Entering a password, a token or an SSH key fails with "may only be sent over HTTPS" although the address is https | TLS ends at a reverse proxy and Vinaire doesn't know to believe it: list the proxy under `trustedProxies` — the message names the address Vinaire saw (see [Behind a reverse proxy that ends TLS](#behind-a-reverse-proxy-that-ends-tls-trustedproxies)). |
 | `pods is forbidden` / `403` everywhere | The account whose token you pasted has no rights. Check with `kubectl auth can-i … --as=system:serviceaccount:<ns>:<name>` and make sure the **viewer** role is bound to *your* ServiceAccount, not to Vinaire's own. |

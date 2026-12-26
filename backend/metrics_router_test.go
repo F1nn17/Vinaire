@@ -11,6 +11,7 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/config"
 	"github.com/f1nn17/vinaire/backend/internal/metrics"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"github.com/f1nn17/vinaire/backend/internal/stream"
 )
 
@@ -26,7 +27,7 @@ func TestPublicRouterMeasuresByPatternAndHasNoMetricsRoute(t *testing.T) {
 	r := newRouter(routerDeps{
 		cfg: cfg, auth: auth, h: api.NewHandler(clusters.NewRegistry(), auth, api.ObservabilityConfig{}),
 		streamHandler: unavailableWSHandler, logsHandler: unavailableWSHandler, execHandler: unavailableWSHandler,
-		provisionStream: stream.ServeProvision(nil, auth, cfg.CORSAllowedOrigins, nil),
+		provisionStream: stream.ServeProvision(nil, auth, originrule.Rule{Allowed: cfg.CORSAllowedOrigins}, nil),
 		writeLimiter:    api.NewWriteRateLimiter(1, 1),
 		metrics:         app.Middleware,
 	})

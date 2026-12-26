@@ -408,17 +408,18 @@ func main() {
 	workloadsHandler.Catalog.Warm()
 	workloadsHandler.Releases = &helm.Releases{Catalog: workloadsHandler.Catalog}
 	workloadsHandler.InstallJobs = helm.NewJobs()
-	provisionStream := stream.ServeProvision(workloadsHandler.Provisions, auth, cfg.CORSAllowedOrigins, workloadsHandler.AuditBackground)
+	origins := originRule(cfg, proxies, auth.Mode)
+	provisionStream := stream.ServeProvision(workloadsHandler.Provisions, auth, origins, workloadsHandler.AuditBackground)
 
 	streamHandler := unavailableWSHandler
 	logsHandler := unavailableWSHandler
 	execHandler := unavailableWSHandler
 	nodeTerminalHandler := unavailableWSHandler
 	if !registry.Empty() {
-		streamHandler = stream.ServeWS(hubRegistry, registry, registry.Default().Name, cfg.CORSAllowedOrigins, auth)
-		logsHandler = stream.ServeLogs(registry, auth, cfg.CORSAllowedOrigins)
-		execHandler = stream.ServeExec(registry, auth, cfg.CORSAllowedOrigins, workloadsHandler.AuditBackground)
-		nodeTerminalHandler = stream.ServeNodeTerminal(registry, auth, cfg.CORSAllowedOrigins, workloadsHandler.NodeTerminalGate(), workloadsHandler.AuditBackground)
+		streamHandler = stream.ServeWS(hubRegistry, registry, registry.Default().Name, origins, auth)
+		logsHandler = stream.ServeLogs(registry, auth, origins)
+		execHandler = stream.ServeExec(registry, auth, origins, workloadsHandler.AuditBackground)
+		nodeTerminalHandler = stream.ServeNodeTerminal(registry, auth, origins, workloadsHandler.NodeTerminalGate(), workloadsHandler.AuditBackground)
 	}
 
 	// The optional Prometheus endpoint (METRICS_ADDR, Roadmap Phase 117): off unless the operator sets it; always its own
