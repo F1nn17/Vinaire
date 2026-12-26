@@ -47,6 +47,14 @@ type ClusterRequest struct {
 // DialFunc is the shape of Dial.
 type DialFunc func(ctx context.Context, address string, creds Credentials, pinnedFingerprint string) (Runner, error)
 
+// dialer is d, or Dial when the request brought none.
+func dialer(d DialFunc) DialFunc {
+	if d == nil {
+		return Dial
+	}
+	return d
+}
+
 // ClusterHooks are the parts of a run that belong to the HTTP layer.
 type ClusterHooks struct {
 	// Register validates and stores the cluster (it must prove the connection
@@ -107,11 +115,7 @@ func runCluster(ctx context.Context, job *Job, req ClusterRequest, hooks Cluster
 	if err != nil {
 		return "", err
 	}
-	dial := req.Dial
-	if dial == nil {
-		dial = Dial
-	}
-	node, err := dial(ctx, addr, req.Node.Creds, req.Node.HostKeyFingerprint)
+	node, err := dialer(req.Dial)(ctx, addr, req.Node.Creds, req.Node.HostKeyFingerprint)
 	if err != nil {
 		return "", err
 	}

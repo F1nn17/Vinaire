@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The Scale button of a StatefulSet asks before it deletes volume claims** (Roadmap Phase 164). With
+  `persistentVolumeClaimRetentionPolicy.whenScaled: Delete`, applying a smaller number first says that the claims of
+  the removed pods and their data are deleted, as the arrows already do.
+
 ### Added
 - **The ring of pods on the StatefulSet page** (Roadmap Phase 160), with the same arrows as on the Deployment page. The
   confirmation before 0 says that the volume claims stay; for a StatefulSet whose
@@ -18,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arrows are off. A person who may not list autoscalers is told that they could not be checked.
 
 ### Fixed
+- **Watching a provisioning run ends with the session** (Roadmap Phase 162). After a sign-out, a revoke or the session's
+  expiry the progress log of a node or cluster run stayed connected until the run ended. It now closes within about 10 s
+  with `[session closed: session-ended]`, and `provision-watch-ended` is written to the audit log. The run itself goes on.
 - **Terminals and port-forwards of an added cluster go through the dial guard** (Roadmap Phase 163). Vinaire refuses to
   connect an added cluster to link-local (cloud metadata), multicast and unspecified addresses, but pod terminals,
   volume measurements and port-forwards did not pass that check: client-go's SPDY transport does not use it. They do now;

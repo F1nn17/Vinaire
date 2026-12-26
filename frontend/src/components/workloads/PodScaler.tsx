@@ -243,9 +243,10 @@ function Scaler({
   );
 }
 
-// What the person is asked before pods are removed. A StatefulSet's volume claims stay, unless its
+// What the person is asked before pods are removed (the arrows here, and the StatefulSet page's Scale
+// button). A StatefulSet's volume claims stay, unless its
 // persistentVolumeClaimRetentionPolicy.whenScaled is Delete.
-function scaleDownMessage(
+export function scaleDownMessage(
   kind: Props["kind"],
   claims: ScaleDownClaims | undefined,
   name: string,

@@ -1,14 +1,15 @@
 package stream
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
 
+	auditlog "github.com/f1nn17/vinaire/backend/internal/audit"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 	"github.com/f1nn17/vinaire/backend/internal/safego"
@@ -20,7 +21,11 @@ import (
 // until the run ends. Only the identity that started the run can watch it. The
 // stream carries progress text only; credentials never pass through here (they
 // arrive once, in the POST body that started the run).
-func ServeProvision(reg *provision.Registry, auth *authn.Manager, allowedOrigins []string) http.HandlerFunc {
+//
+// Like every stream it ends with its session (guard.go): the person is told why in a last line, and the cut is audited
+// as provision-watch-ended. Only the watching ends — the run goes on. It is bound to no cluster entry: it reads the run's
+// log from memory and holds no cluster credential.
+func ServeProvision(reg *provision.Registry, auth *authn.Manager, allowedOrigins []string, audit AuditFunc) http.HandlerFunc {
 	upgrader := websocket.Upgrader{CheckOrigin: originChecker(allowedOrigins)}
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +56,9 @@ func ServeProvision(reg *provision.Registry, auth *authn.Manager, allowedOrigins
 		replay, live, cancel := job.Subscribe(after)
 		defer cancel()
 
-		ctx, stop := context.WithCancel(r.Context())
+		started := time.Now()
+		ctx, g := newGuard(r.Context(), sessionAlive(auth, sess), 0, 0)
+		stop := g.cancel
 		defer stop()
 		// Detect the client going away (we never expect to read from it).
 		go func() {
@@ -65,18 +72,41 @@ func ServeProvision(reg *provision.Registry, auth *authn.Manager, allowedOrigins
 			}
 		}()
 
+		// Only this goroutine writes to the socket. Nothing of the run is sent once the context has ended.
+		send := func(ev provision.Event) bool { return ctx.Err() == nil && writeJSON(conn, ev) == nil }
+		defer func() {
+			reason := g.Reason()
+			if reason == "" {
+				return // the client left, or the run ended
+			}
+			// on record before anything is written to a socket that may not be read
+			if audit != nil {
+				who := sess.Username
+				if who == "" {
+					who = sess.OwnerKey()
+				}
+				detail := map[string]any{
+					"job": job.ID, "provider": job.Provider, "remote_addr": r.RemoteAddr, "closed_by": reason,
+					"duration_s": int(time.Since(started).Seconds()), auditlog.DetailSubject: sess.OwnerKey(),
+				}
+				if sess.KubernetesUser != "" {
+					detail[auditlog.DetailKubernetesUser] = sess.KubernetesUser
+				}
+				audit("provision-watch-ended", job.Host, who, detail)
+			}
+			// -1 is no event of the run: the page shows the line and its place in the log stays as it was
+			_ = writeJSON(conn, provision.Event{Seq: -1, Time: time.Now(), Kind: provision.EventLog, Text: "[session closed: " + reason + "]"})
+		}()
+
 		for _, ev := range replay {
-			if err := writeJSON(conn, ev); err != nil {
+			if !send(ev) {
 				return
 			}
 		}
 		for {
 			select {
 			case ev, open := <-live:
-				if !open {
-					return
-				}
-				if err := writeJSON(conn, ev); err != nil {
+				if !open || !send(ev) {
 					return
 				}
 			case <-ctx.Done():
