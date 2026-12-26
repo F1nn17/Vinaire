@@ -5,13 +5,22 @@ package gitops
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	kruntime "k8s.io/apimachinery/pkg/runtime"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kubefake "k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/rest"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 // claimsCluster serves one StatefulSet "db" with 3 replicas and a ConfigMap, and keeps what was really written.
@@ -173,4 +182,80 @@ func TestApplyItselfRefusesToDeleteVolumeClaims(t *testing.T) {
 		return
 	}
 	t.Fatal("no StatefulSet parsed")
+}
+
+// The confirmation names the commit this preview read, so the preview must find what the worker would hold back.
+func TestPreviewClaimsNamesTheCommitAndWritesNothing(t *testing.T) {
+	cl := newClaimsCluster(t)
+	git := &fakeGit{commit: "c0ffee1", files: map[string][]byte{"a.yaml": []byte(fewerYAML)}}
+	m := NewManager(newFakeStore(), newRegistry("dev"), git, nil)
+	m.newApplier = func(_ *rest.Config, src Source) (Applier, error) { return NewApplier(cl.cfg, src) }
+	m.srcs["s1"] = &runtime{src: Source{ID: "s1", Name: "shop", Cluster: "dev"}, cancel: func() {}}
+
+	rev, held, err := m.PreviewClaims(context.Background(), "s1")
+	if err != nil || rev != "c0ffee1" || len(held) != 1 || held[0].Name != "db" || held[0].Replicas != 1 {
+		t.Fatalf("revision %q, held %v, %v", rev, held, err)
+	}
+	if cl.written() != "" {
+		t.Fatalf("a preview wrote %q", cl.written())
+	}
+	// A source that is not running is SyncNow's to explain.
+	if _, held, err := m.PreviewClaims(context.Background(), "gone"); err != nil || held != nil {
+		t.Fatalf("%v %v", held, err)
+	}
+	m.srcs["s1"].src.Cluster = "nowhere"
+	if _, _, err := m.PreviewClaims(context.Background(), "s1"); err == nil {
+		t.Fatal("an unknown cluster must be an error")
+	}
+}
+
+func TestApplicationClaimRiskSaysWhatItCannotSee(t *testing.T) {
+	outOfSync := func(ns, name string) any {
+		return map[string]any{"group": "apps", "kind": "StatefulSet", "namespace": ns, "name": name, "status": "OutOfSync"}
+	}
+	many := make([]any, 0, maxRiskReads+1)
+	for i := range maxRiskReads + 1 {
+		many = append(many, outOfSync("default", fmt.Sprintf("s%d", i)))
+	}
+	const here = "https://kubernetes.default.svc"
+	for name, c := range map[string]struct {
+		sync, server string
+		resources    []any
+		failGet      bool
+		unchecked    string
+		found        int
+	}{
+		"a StatefulSet with claims":     {sync: "OutOfSync", server: here, resources: []any{outOfSync("default", "db")}, found: 1},
+		"one that is in sync":           {sync: "Synced", server: here, resources: []any{map[string]any{"group": "apps", "kind": "StatefulSet", "namespace": "default", "name": "db", "status": "Synced"}}},
+		"one that does not exist yet":   {sync: "OutOfSync", server: here, resources: []any{outOfSync("default", "new")}},
+		"never compared":                {server: here, unchecked: riskNotCompared},
+		"another cluster":               {sync: "OutOfSync", server: "https://other.example", resources: []any{outOfSync("default", "db")}, unchecked: riskOtherCluster},
+		"a name that is not a name":     {sync: "OutOfSync", server: here, resources: []any{outOfSync("default", "a/b")}, unchecked: riskUnreadable},
+		"the caller may not read it":    {sync: "OutOfSync", server: here, resources: []any{outOfSync("default", "db")}, failGet: true, unchecked: riskUnreadable},
+		"more than it is willing to do": {sync: "OutOfSync", server: here, resources: many, unchecked: riskTooMany},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := &unstructured.Unstructured{Object: map[string]any{
+				"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
+				"metadata": map[string]any{"name": "shop", "namespace": "argocd"},
+				"spec":     map[string]any{"destination": map[string]any{"server": c.server}},
+				"status":   map[string]any{"sync": map[string]any{"status": c.sync}, "resources": c.resources},
+			}}
+			dyn := dynamicfake.NewSimpleDynamicClient(kruntime.NewScheme(), app)
+			replicas := int32(3)
+			kube := kubefake.NewClientset(&appsv1.StatefulSet{
+				ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "default"},
+				Spec:       appsv1.StatefulSetSpec{Replicas: &replicas, VolumeClaimTemplates: []corev1.PersistentVolumeClaim{{}}},
+			})
+			if c.failGet {
+				kube.PrependReactor("get", "statefulsets", func(k8stesting.Action) (bool, kruntime.Object, error) {
+					return true, nil, fmt.Errorf("forbidden")
+				})
+			}
+			risk, err := ApplicationClaimRisk(context.Background(), dyn, kube, "argocd", "shop")
+			if err != nil || risk.Unchecked != c.unchecked || len(risk.StatefulSets) != c.found {
+				t.Fatalf("%+v, %v", risk, err)
+			}
+		})
+	}
 }
