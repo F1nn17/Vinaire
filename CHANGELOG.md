@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Forwarded apps on their own addresses (Roadmap Phase 170)
+- **A forwarded app can have an address of its own**, where its cookies, sign-in and WebSocket work. Off by default: set
+  `portForward.domain` to a wildcard domain (with its DNS record and certificate; https and sign-in required). Each forwarded
+  target gets `<opaque name>.<domain>`; only the person who opened it gets in, and only while their Vinaire session lasts.
+  Use a registrable domain that nothing else uses ([ADR](./docs/adr/port-forward-hosts.md)).
+- **Upgrading with it on:** Vinaire's session cookie becomes `__Host-vinaire_session`, so everyone signs in once more, and
+  scripts that send `vinaire_session` must send the new name.
+
 ### Security
 - **A forwarded pod's interim answers no longer reach the browser** (Roadmap Phase 168). The port-forward proxy passed
   `1xx` answers (`103 Early Hints` and the like) on with the pod's headers, `Set-Cookie` among them, and the final answer

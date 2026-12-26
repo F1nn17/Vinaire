@@ -331,3 +331,8 @@ time. Kept in case a change reintroduces server-side Node code on that machine.
 - PR #201 was merged with CI red, knowingly (the owner expected the update to work); `main` did not build until #205 put the
   0.37 libraries back. The owner keeps the administrator's right to bypass the `protect-main` rules.
 - A weekly check for a Helm release that supports a newer client-go is deferred until the update is possible.
+
+## Forwarded apps get hosts of their own (owner's decision of 2026-12-26, Roadmap Phase 170)
+
+- **A separate address rather than relaxing the sandbox**, one name per forwarded target, off unless the operator sets a wildcard
+  domain. Why: `allow-same-origin` would let a pod act as the person. [ADR](./adr/port-forward-hosts.md).

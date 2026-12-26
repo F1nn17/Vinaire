@@ -110,6 +110,7 @@ this file, or when a test named here does not mention it.
 | a shell in a pod | the pod page's Terminal tab | opening the tab | `tests/workloads.test.tsx` (the tab is not open by itself) |
 | a shell on a node | Node terminal | host key confirmed, login typed | `tests/nodeTerminal.test.tsx` |
 | open a port of a pod | Forward port | Button | `tests/workloads.test.tsx` |
+| `openPortForward` | open a port on the app's own host (only with `PORTFORWARD_DOMAIN`): issues a single-use code, changes nothing in the cluster | Button | `tests/workloads.test.tsx` |
 | add or change a key of a Secret | Secrets page | Dialog, then Save | `tests/setup.test.tsx` |
 | create a project, add or remove members | Projects | Add: a button; "Remove access": Dialog | `tests/setup.test.tsx`, `tests/rbac.test.tsx` |
 | save a dashboard, add it to Grafana (writes a ConfigMap) | Dashboards | Button | none |

@@ -56,12 +56,22 @@ func newRouter(d routerDeps) *chi.Mux {
 	}
 	r.Use(requestLogger)
 	r.Use(safego.Recoverer) // not chi's: that one prints the panic value
+	// Roadmap Phase 170: a request for a forwarded app's own host goes to the proxy and nowhere else, before anything
+	// below that belongs to Vinaire's host (its headers, its Origin rule, CORS, every route).
+	if h := workloadsHandler; h.ForwardHosts.Enabled() {
+		// such an app may share Vinaire's registrable domain: its "Domain=" cookies must not shadow Vinaire's
+		auth.HostOnlyCookies = true
+		r.Use(forwardHosts(h.ForwardHosts, h.ServePortForwardHost))
+	}
 	r.Use(securityHeaders)
 	// state-changing requests must come from this site or an allowed origin (CSRF defence in depth)
 	var originOpts []api.OriginOption
 	if strings.EqualFold(cfg.CookieSameSite, "none") {
 		// the session cookie rides on cross-site requests: a sandboxed pod page's "Origin: null" can't be told from a hostile frame
 		originOpts = append(originOpts, api.WithoutNullProxyOrigin())
+	}
+	if workloadsHandler.ForwardHosts.Enabled() {
+		originOpts = append(originOpts, api.WithoutSiblingNullOrigin())
 	}
 	r.Use(api.OriginGuard(cfg.CORSAllowedOrigins, originOpts...))
 	// With no allowed origins the API is same-origin only and needs no CORS at all. The middleware must
@@ -113,6 +123,8 @@ func newRouter(d routerDeps) *chi.Mux {
 		protected.Use(api.ReadDeadline(api.ClusterReadTimeout))
 
 		protected.Get("/search", workloadsHandler.Search)
+		// Roadmap Phase 170: how the UI opens a forwarded port; the POST is in the writeLimiter group.
+		protected.Get("/port-forwards", workloadsHandler.PortForwardHosts)
 		protected.Get("/capacity", workloadsHandler.Capacity)
 		protected.Get("/requests-limits", workloadsHandler.RequestsLimits)
 		// "All resources": any kind the cluster serves, read as the caller.
@@ -237,6 +249,8 @@ func newRouter(d routerDeps) *chi.Mux {
 			// Roadmap Phase 44: RoleBindings / ClusterRoleBindings - see internal/api/rbac_actions.go and AGENTS.md.
 			// Roadmap Phase 77b: backups (Jobs, CronJobs, VolumeSnapshots) - see internal/api/backups and AGENTS.md.
 			w.Post("/instances/{namespace}/{name}/backups", backups.Create)
+			// Roadmap Phase 170: the address and single-use code of a forwarded app's own host; writes nothing in the cluster.
+			w.Post("/port-forwards", workloadsHandler.OpenPortForward)
 			// Roadmap Phase 77d: version upgrade of an instance installed from an image.
 			w.Post("/instances/{namespace}/{name}/upgrade", apps.UpgradeInstance)
 			w.Post("/instances/{namespace}/{name}/restore", backups.Restore)
@@ -325,7 +339,11 @@ func newRouter(d routerDeps) *chi.Mux {
 	// (STATIC_DIR unset), which behaves exactly as every phase before this.
 	if cfg.StaticDir != "" {
 		if info, err := os.Stat(cfg.StaticDir); err == nil && info.IsDir() {
-			r.Handle("/*", staticFileHandler(cfg.StaticDir))
+			var formActions []string
+			if d := workloadsHandler.ForwardHosts; d.Enabled() {
+				formActions = append(formActions, d.Source()) // the form that hands a code to an app's host
+			}
+			r.Handle("/*", staticFileHandler(cfg.StaticDir, formActions...))
 			slog.Info("serving frontend static export", "dir", cfg.StaticDir)
 		} else {
 			slog.Warn("STATIC_DIR set but not a usable directory", "dir", cfg.StaticDir, "error", err)

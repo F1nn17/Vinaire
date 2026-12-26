@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import NamespaceDetailPage from "@/app/(shell)/namespaces/detail/page";
 import DeploymentDetailPage from "@/app/(shell)/workloads/deployments/detail/page";
@@ -7,6 +8,7 @@ import StatefulSetDetailPage from "@/app/(shell)/workloads/statefulsets/detail/p
 import { ForwardPortModal } from "@/components/ui/ForwardPortModal";
 import { BulkBar, type BulkKind } from "@/components/workloads/BulkActions";
 import { DeleteWorkloadAction } from "@/components/workloads/DeleteWorkloadAction";
+import { getPortForwardHosts, openPortForward } from "@/lib/api/portForward";
 import {
   pauseDeploymentRollout,
   resumeDeploymentRollout,
@@ -24,6 +26,11 @@ import {
   deleteStatefulSet,
 } from "@/lib/api/workloadDelete";
 import { button, click, fill, lastButton } from "./helpers";
+
+vi.mock("@/lib/api/portForward", () => ({
+  getPortForwardHosts: vi.fn(async () => ({ separateHosts: false })),
+  openPortForward: vi.fn(),
+}));
 
 let hasController = true;
 let paused = false;
@@ -256,7 +263,11 @@ describe("a StatefulSet", () => {
       expect(scaleStatefulSet).not.toHaveBeenCalled();
       await apply();
       await click(button(`Scale to ${to}`));
-      expect(scaleStatefulSet).toHaveBeenCalledExactlyOnceWith("app", "web", to);
+      expect(scaleStatefulSet).toHaveBeenCalledExactlyOnceWith(
+        "app",
+        "web",
+        to,
+      );
     },
   );
 
@@ -284,7 +295,11 @@ describe("a StatefulSet", () => {
       await click(button("Scale"));
       fill("Replicas", String(to));
       await click(button("Apply"));
-      expect(scaleStatefulSet).toHaveBeenCalledExactlyOnceWith("app", "web", to);
+      expect(scaleStatefulSet).toHaveBeenCalledExactlyOnceWith(
+        "app",
+        "web",
+        to,
+      );
     },
   );
 });
@@ -342,19 +357,72 @@ describe("a shell in a pod", () => {
 });
 
 describe("forwarding a port", () => {
-  it("opens the proxied pod only on the button", async () => {
-    const opened = vi.spyOn(window, "open").mockReturnValue(null);
-    render(
+  const modal = () => (
+    <SWRConfig value={{ provider: () => new Map() }}>
       <ForwardPortModal
         namespace="app"
         pod="web"
         ports={[{ port: 80, name: "http", container: "c", protocol: "TCP" }]}
         onClose={() => {}}
-      />,
-    );
+      />
+    </SWRConfig>
+  );
+  const ready = () =>
+    waitFor(() => expect(button(/forward|open/i).disabled).toBe(false));
+
+  it("opens the proxied pod only on the button", async () => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    render(modal());
+    await ready();
     expect(opened).not.toHaveBeenCalled();
     await click(button(/forward|open/i));
     expect(opened).toHaveBeenCalledOnce();
     expect(String(opened.mock.calls[0][0])).toContain("/proxy/c/app/web/80/");
+    expect(openPortForward).not.toHaveBeenCalled();
+  });
+
+  it("posts the code from the new tab to the app's own host", async () => {
+    vi.mocked(getPortForwardHosts).mockResolvedValueOnce({
+      separateHosts: true,
+    });
+    vi.mocked(openPortForward).mockResolvedValueOnce({
+      url: "https://abc.ports.example.test/_vinaire/handoff",
+      code: "the-code",
+    });
+    const tab = {
+      opener: window as unknown,
+      document: document.implementation.createHTMLDocument(),
+      close: vi.fn(),
+    };
+    const submit = vi
+      .spyOn(HTMLFormElement.prototype, "submit")
+      .mockImplementation(() => {});
+    const opened = vi
+      .spyOn(window, "open")
+      .mockReturnValue(tab as unknown as Window);
+    render(modal());
+    await screen.findByText(/address of its own/);
+    expect(openPortForward).not.toHaveBeenCalled();
+    await click(button(/forward|open/i));
+    // the address has no code in it, and the tab cannot reach back
+    expect(opened.mock.calls[0][0]).toBe("about:blank");
+    expect(tab.opener).toBeNull();
+    expect(openPortForward).toHaveBeenCalledExactlyOnceWith({
+      namespace: "app",
+      pod: "web",
+      port: 80,
+      https: false,
+    });
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    const form = tab.document.querySelector("form")!;
+    expect(form.method).toBe("post");
+    expect(form.action).toBe("https://abc.ports.example.test/_vinaire/handoff");
+    expect(form.querySelector<HTMLInputElement>("[name=code]")!.value).toBe(
+      "the-code",
+    );
+    expect(
+      tab.document.querySelector<HTMLMetaElement>("meta[name=referrer]")!
+        .content,
+    ).toBe("origin");
   });
 });

@@ -101,7 +101,7 @@ func buildCSPIndex(dir string) cspIndex {
 // policy is the CSP for one HTML page served to host. Styles keep
 // 'unsafe-inline' (the UI sets style attributes, and Monaco injects styles);
 // scripts do not. WebSocket and fetch traffic may only go back to this host.
-func (c cspIndex) policy(page, host string) string {
+func (c cspIndex) policy(page, host string, formActions ...string) string {
 	script := "'self'"
 	if hashes := c[page]; len(hashes) > 0 {
 		script += " " + strings.Join(hashes, " ")
@@ -116,7 +116,7 @@ func (c cspIndex) policy(page, host string) string {
 		"worker-src 'self' blob:",
 		"object-src 'none'",
 		"base-uri 'self'",
-		"form-action 'self'",
+		strings.Join(append([]string{"form-action 'self'"}, formActions...), " "),
 		"frame-ancestors 'none'",
 	}, "; ")
 }

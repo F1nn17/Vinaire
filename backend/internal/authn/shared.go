@@ -141,11 +141,15 @@ type SharedStore struct {
 	mu       sync.Mutex
 	snap     map[string]*Session  // by key
 	blocks   map[string]time.Time // login blocks other replicas wrote (sharedblocks.go), by key
-	snapAt   time.Time
-	lastOK   time.Time // the last time the Secret was read successfully
-	failing  bool      // the last read failed: further reads happen in the background, never in a request
-	reading  bool      // such a background read is under way
-	forcedAt time.Time
+	forwards map[string]Forward   // codes and grants of the port-forward hosts (forwards.go), by key
+	// forwardKey names the apps' hosts; forwardForced is forcedAt for a code or grant this view does not have yet
+	forwardKey    []byte
+	forwardForced time.Time
+	snapAt        time.Time
+	lastOK        time.Time // the last time the Secret was read successfully
+	failing       bool      // the last read failed: further reads happen in the background, never in a request
+	reading       bool      // such a background read is under way
+	forcedAt      time.Time
 	// staleLimit: how long the last good view may keep admitting sessions while the Secret can't be read. Zero: no
 	// limit (availability first). (Roadmap Phase 111)
 	staleLimit time.Duration
@@ -266,7 +270,14 @@ func (s *SharedStore) load() {
 	now := time.Now()
 	next := make(map[string]*Session, len(raw))
 	nextBlocks := map[string]time.Time{}
+	nextForwards := map[string]Forward{}
 	for k, v := range raw {
+		if strings.HasPrefix(k, forwardPrefix) {
+			if f, ok := s.decodeForward(v, now); ok {
+				nextForwards[k] = f
+			}
+			continue
+		}
 		if strings.HasPrefix(k, blockPrefix) {
 			if until, ok := s.decodeBlock(v, now); ok {
 				nextBlocks[k] = until
@@ -283,6 +294,7 @@ func (s *SharedStore) load() {
 	s.mu.Lock()
 	s.snap = next
 	s.blocks = nextBlocks
+	s.forwards = nextForwards
 	s.lastOK = now
 	s.failing = false
 	s.mu.Unlock()
@@ -620,6 +632,12 @@ func (s *SharedStore) sweep(ctx context.Context) {
 		if strings.HasPrefix(k, blockPrefix) {
 			if _, ok := s.decodeBlock(v, now); !ok {
 				_ = s.kv.Remove(c, k) // an expired block
+			}
+			continue
+		}
+		if strings.HasPrefix(k, forwardPrefix) {
+			if _, ok := s.decodeForward(v, now); !ok {
+				_ = s.kv.Remove(c, k) // an expired code or grant
 			}
 			continue
 		}

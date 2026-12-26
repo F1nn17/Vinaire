@@ -218,6 +218,20 @@ hosts — и откройте `http://vinaire.k3s.home`. Нет Ingress? Вып�
 
 **4. Войдите** — см. [Два разных ServiceAccount](#two-serviceaccounts-ru).
 
+### Приложения на собственных адресах (по желанию)
+
+По умолчанию «Проброс порта» открывает страницу пода под адресом самого Vinaire, в песочнице: cookie у приложения нет, а его
+WebSocket не работает. С wildcard-доменом каждая проброшенная цель получает свой адрес, где всё это работает:
+
+1. DNS: wildcard-запись `*.ports.example.net` туда же, где Vinaire.
+2. TLS: сертификат на `*.ports.example.net` в Secret (у публичного CA это проверка DNS-01).
+3. Значения: `portForward.domain` и `portForward.tlsSecretName`, как в
+   [`examples/values-port-forward-hosts.yaml`](./charts/vinaire/examples/values-port-forward-hosts.yaml).
+
+Нужны https и вход. Берите регистрируемый домен, на котором больше ничего нет: приложение за прокси не доверенное, и на поддомене
+домена самого Vinaire оно получает cookie, которые другие системы ставят на этот домен. При включении cookie сессии Vinaire
+переименовывается в `__Host-vinaire_session`, и все входят заново. Подробности: [дизайн](./docs/adr/port-forward-hosts.ru.md).
+
 <a id="scenario-2-ru"></a>
 
 ### Сценарий 2 — обычный Kubernetes (образ из реестра + Ingress + токен)

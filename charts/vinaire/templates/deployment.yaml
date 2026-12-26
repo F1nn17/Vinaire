@@ -278,6 +278,23 @@ spec:
               value: {{ join "," .Values.nodeTerminal.allowedCIDRs | quote }}
             {{- end }}
             {{- end }}
+            {{- with .Values.portForward.domain }}
+            {{- if not $.Values.cookie.secure }}
+            {{- fail "portForward.domain needs https: it cannot be used with cookie.secure=false" }}
+            {{- end }}
+            {{- if eq $.Values.authMode "disabled" }}
+            {{- fail "portForward.domain needs sign-in: it cannot be used with authMode=disabled" }}
+            {{- end }}
+            {{- if $.Values.ingress.enabled }}
+            {{- range $.Values.ingress.hosts }}
+            {{- if hasSuffix (printf ".%s" (first (splitList ":" $.Values.portForward.domain))) .host }}
+            {{- fail (printf "ingress host %s is under portForward.domain: everything under that domain is a forwarded app, so give Vinaire a name outside it" .host) }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            - name: PORTFORWARD_DOMAIN
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .Values.trustedProxies }}
             - name: TRUSTED_PROXIES
               value: {{ join "," .Values.trustedProxies | quote }}

@@ -103,7 +103,7 @@ func (m *Manager) HandleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly is set; Secure is configurable (default true) and SameSite is Lax on purpose for the OIDC redirect
-		Name:     oidcPendingCookie,
+		Name:     m.cookieName(oidcPendingCookie),
 		Value:    base64.RawURLEncoding.EncodeToString(pending),
 		Path:     "/",
 		HttpOnly: true,
@@ -139,7 +139,7 @@ func (m *Manager) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pendingCookie, err := r.Cookie(oidcPendingCookie)
+	pendingCookie, err := m.cookie(r, oidcPendingCookie)
 	if err != nil {
 		respondError(w, http.StatusBadRequest, "login session expired or missing, try signing in again")
 		return
@@ -150,7 +150,7 @@ func (m *Manager) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusBadRequest, "invalid login state, try signing in again")
 		return
 	}
-	clearOIDCPendingCookie(w, m.CookieSecure)
+	clearOIDCPendingCookie(w, m.cookieName(oidcPendingCookie), m.CookieSecure)
 
 	query := r.URL.Query()
 	if query.Get("error") != "" {
@@ -207,7 +207,7 @@ func (m *Manager) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	if renewable {
 		expiry = m.capExpiry(time.Now().Add(m.maxSessionTTL()))
 	}
-	if old, err := r.Cookie(sessionCookie); err == nil {
+	if old, err := m.cookie(r, sessionCookie); err == nil {
 		m.Sessions.Delete(old.Value) // a new login never inherits an existing session
 	}
 	sess := &Session{
@@ -239,9 +239,9 @@ func (m *Manager) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, redirectTo, http.StatusFound)
 }
 
-func clearOIDCPendingCookie(w http.ResponseWriter, secure bool) {
+func clearOIDCPendingCookie(w http.ResponseWriter, name string, secure bool) {
 	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- clearing the OIDC state cookie, same attributes as when it was set
-		Name:     oidcPendingCookie,
+		Name:     name,
 		Value:    "",
 		Path:     "/",
 		MaxAge:   -1,

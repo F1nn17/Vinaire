@@ -22,13 +22,13 @@ import (
 // hashes of its own inline scripts (see cspIndex), and nothing outside dir can
 // be reached: a path with a backslash or NUL is refused outright, and a resolved
 // file path must stay under dir.
-func staticFileHandler(dir string) http.Handler {
+func staticFileHandler(dir string, formActions ...string) http.Handler {
 	fileServer := http.FileServer(http.Dir(dir))
 	csp := buildCSPIndex(dir)
 	absDir, _ := filepath.Abs(dir)
 
 	setPolicy := func(w http.ResponseWriter, r *http.Request, page string) {
-		w.Header().Set("Content-Security-Policy", csp.policy(page, r.Host))
+		w.Header().Set("Content-Security-Policy", csp.policy(page, r.Host, formActions...))
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

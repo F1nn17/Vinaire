@@ -21,6 +21,7 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/backup"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/forwardhost"
 	"github.com/f1nn17/vinaire/backend/internal/gitops"
 	"github.com/f1nn17/vinaire/backend/internal/helm"
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
@@ -45,6 +46,8 @@ type Handler struct {
 	// Guard ends a port-forwarded request with its session and its cluster (Roadmap Phase 165). main wires
 	// stream.Guard — api does not import stream; without it the port-forward proxy refuses.
 	Guard SessionGuard
+	// ForwardHosts, when set (PORTFORWARD_DOMAIN), serves forwarded apps on hosts of their own (portforward_hosts.go).
+	ForwardHosts forwardhost.Domain
 
 	// TrustedProxies are the reverse proxies whose X-Forwarded-Proto is believed (TRUSTED_PROXIES; Roadmap Phase 96).
 	// Zero value: nobody.

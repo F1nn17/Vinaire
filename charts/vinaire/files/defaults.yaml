@@ -146,6 +146,22 @@ ingress:
   #     hosts: [vinaire.example.com]
   tls: []
 
+# Forwarded apps on hosts of their own (Roadmap Phase 170, docs/adr/port-forward-hosts.md). Empty (the default): a
+# forwarded port opens under Vinaire's own address, sandboxed, and the app's own cookies and WebSocket do not work.
+# With a domain, each forwarded target gets an address <opaque>.<domain> where they do. You provide: a wildcard DNS
+# record *.<domain> pointing at the same place as Vinaire, and a certificate for *.<domain>. It needs https
+# (cookie.secure=true) and sign-in (authMode token or oidc). Vinaire itself must not be on a name under the domain.
+# SECURITY: a forwarded app is untrusted. Use a registrable domain of its own (ports-example.net, not
+# ports.example.com beside vinaire.example.com): otherwise it shares a site with Vinaire and everything else on that
+# domain, and any cookie those set with "Domain=example.com" is sent to the app too. Turning this on renames
+# Vinaire's session cookie to __Host-vinaire_session, so everyone signs in once more.
+portForward:
+  # e.g. ports.example.net (optionally with :port when the ingress is not on 443)
+  domain: ""
+  # the Secret with the certificate for *.<domain>, added to the Ingress's tls (ingress.enabled). Empty: no tls entry
+  # is added (the controller's default certificate, or TLS ending in front of the cluster).
+  tlsSecretName: ""
+
 # What the cluster picker in Vinaire's own UI shows for this install.
 # Kubernetes has no self-reported cluster name the API exposes, and
 # running in-cluster (this chart's whole point) means there's no
