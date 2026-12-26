@@ -16,6 +16,7 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/stream"
 )
 
 // ---- OriginGuard -----------------------------------------------------------------
@@ -187,7 +188,9 @@ func newHarness(t *testing.T, mode string) *harness {
 	for _, tok := range []string{"admin", "viewer"} {
 		_ = mgr.Sessions.Create(&authn.Session{ID: "sess-" + tok, K8sToken: tok, ExpiresAt: time.Now().Add(time.Hour)})
 	}
-	return &harness{api: f, h: NewHandler(reg, mgr, ObservabilityConfig{}), mgr: mgr, home: entry}
+	h := NewHandler(reg, mgr, ObservabilityConfig{})
+	h.Guard = stream.Guard // as main wires it
+	return &harness{api: f, h: h, mgr: mgr, home: entry}
 }
 
 // call runs handler as the logged-in `token` ("" = no cookie) through the real auth middleware.

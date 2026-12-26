@@ -26,6 +26,9 @@ func init() { sessionCheckIntervalNs.Store(int64(10 * time.Second)) }
 
 func sessionCheckInterval() time.Duration { return time.Duration(sessionCheckIntervalNs.Load()) }
 
+// SetSessionCheckIntervalForTest is setSessionCheckInterval for a test of another package that uses Guard.
+func SetSessionCheckIntervalForTest(d time.Duration) func() { return setSessionCheckInterval(d) }
+
 // setSessionCheckInterval is for tests; it returns the function that restores the old value.
 func setSessionCheckInterval(d time.Duration) func() {
 	old := sessionCheckIntervalNs.Swap(int64(d))
@@ -187,4 +190,12 @@ func streamCheck(auth *authn.Manager, sess *authn.Session, registry *clusters.Re
 		}
 		return ""
 	}
+}
+
+// Guard is the guard of a long-lived request served outside this package (the port-forward proxy, Roadmap Phase 165):
+// the context ends when parent does, when the session does, and when the registry entry the request was opened on is
+// removed or replaced. reason is why the guard ended it ("" if it did not). It sets no idle or lifetime limit.
+func Guard(parent context.Context, auth *authn.Manager, sess *authn.Session, registry *clusters.Registry, cluster string, opened *clusters.Entry) (ctx context.Context, reason func() string, stop context.CancelFunc) {
+	ctx, g := newGuardReason(parent, streamCheck(auth, sess, registry, cluster, opened), 0, 0)
+	return ctx, g.Reason, g.cancel
 }

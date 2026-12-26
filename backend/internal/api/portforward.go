@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
+	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
 	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
@@ -35,6 +37,11 @@ import (
 // conn closes, and the SPDY connection goes with it.
 //
 // The caller's own RBAC (`create` on `pods/portforward`) decides access.
+//
+// A request that stays open — an upgraded (WebSocket) connection, an event stream, a long download or poll — ends
+// with its session and with the registry entry it was opened on (Roadmap Phase 165, stream.Guard), like every other
+// long-lived stream. As there, RBAC taken away mid-way does not end it: the API server is asked when a connection
+// into the pod is opened.
 //
 // Because the proxied page is served from Vinaire's own origin, a hostile or
 // merely buggy pod web UI must not be able to act with the user's Vinaire
@@ -56,6 +63,14 @@ var (
 	proxyAuditMu sync.Mutex
 	proxyAudited = map[string]time.Time{}
 )
+
+// SessionGuard is stream.Guard's shape: a context that ends when parent does, when the session does, and when the
+// registry entry opened under cluster is removed or replaced; reason says why it ended it ("" if it did not).
+type SessionGuard func(parent context.Context, auth *authn.Manager, sess *authn.Session, registry *clusters.Registry,
+	cluster string, opened *clusters.Entry) (ctx context.Context, reason func() string, stop context.CancelFunc)
+
+// guardSessionEnded is stream.ReasonSessionEnded: the one reason the answer depends on.
+const guardSessionEnded = "session-ended"
 
 // parseProxyTarget reads "8080" or "https:8443".
 func parseProxyTarget(target string) (scheme string, port int, ok bool) {
@@ -136,6 +151,10 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 		}
 		cfg = entry.RESTConfigForToken(token)
 	}
+	if h.Guard == nil { // never a connection that nothing would end
+		http.Error(w, "port forwarding is not available", http.StatusInternalServerError)
+		return
+	}
 	clientset, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		http.Error(w, "failed to build kubernetes client: "+err.Error(), http.StatusInternalServerError)
@@ -153,6 +172,32 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 	prefix := fmt.Sprintf("/proxy/%s/%s/%s/%s", url.PathEscape(clusterName), namespace, pod, chi.URLParam(r, "target"))
 	rest := "/" + chi.URLParam(r, "*")
 	hostHeader := "localhost:" + strconv.Itoa(port)
+
+	// What follows lasts as long as the session and the cluster it was opened on, not only as long as the two ends like.
+	ctx, endedBy, stop := h.Guard(r.Context(), h.Auth, sess, h.Clusters, clusterName, entry)
+	defer stop()
+	r = r.WithContext(ctx)
+	out := &cuttable{ResponseWriter: w}
+	unhook := context.AfterFunc(ctx, func() {
+		defer safego.Recover(safego.PortForward)
+		if endedBy() != "" {
+			out.cut()
+		}
+	})
+	var fromPod, answeredHere bool
+	defer func() {
+		unhook()
+		out.finish()
+		why := endedBy()
+		if why == "" {
+			return
+		}
+		h.auditLog(r, "portforward-ended", namespace, pod, "port", port, "reason", why)
+		// A body cut short must not look complete (without a length, only the connection's end says which it is).
+		if fromPod && !answeredHere && !out.taken() {
+			panic(http.ErrAbortHandler)
+		}
+	}()
 
 	transport := &http.Transport{
 		// http.Transport dials on a goroutine of its own, which the router's recovery doesn't cover
@@ -189,6 +234,7 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 			pr.Out.Header.Set("X-Forwarded-Prefix", prefix)
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			fromPod = true
 			resp.Header.Del("Set-Cookie")
 			// Added, not replaced: a CSP the app sets itself stays enforced too.
 			resp.Header.Add("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads")
@@ -200,12 +246,82 @@ func (h *Handler) PortForwardProxy(w http.ResponseWriter, r *http.Request) {
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			answeredHere = true
 			status, msg := classifyProxyError(err, namespace, pod, port)
+			why := endedBy()
+			if why != "" {
+				w.Header().Set("Connection", "close") // the deadlines the cut set stay on the connection
+			}
+			switch why {
+			case "":
+			case guardSessionEnded:
+				status, msg = http.StatusUnauthorized, "the session ended"
+			default:
+				status, msg = http.StatusBadGateway, "the cluster was removed or its credentials were replaced"
+			}
 			slog.Warn("portforward proxy request failed", "namespace", namespace, "pod", pod, "port", port, "error", err)
 			http.Error(w, msg, status)
 		},
 	}
-	proxy.ServeHTTP(w, r)
+	proxy.ServeHTTP(out, r)
+}
+
+// cutAnswerGrace is what is left to say why, before a client that does not read is given up on.
+const cutAnswerGrace = 5 * time.Second
+
+// cuttable is a response that can be ended from outside the goroutine serving it. Cancelling the context closes the
+// way into the pod; it does not close a connection taken over for an upgrade (httputil.ReverseProxy then waits for
+// the client to hang up), nor wake a write to a client that stopped reading or a read of an upload that stalled.
+type cuttable struct {
+	http.ResponseWriter
+
+	mu         sync.Mutex
+	conn       net.Conn // set once the connection is taken over
+	over, done bool     // cut; the handler has returned
+}
+
+// Unwrap lets http.ResponseController reach the writer underneath (to flush).
+func (c *cuttable) Unwrap() http.ResponseWriter { return c.ResponseWriter }
+
+func (c *cuttable) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, brw, err := http.NewResponseController(c.ResponseWriter).Hijack()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil {
+		c.conn = conn
+		if c.over {
+			_ = conn.Close()
+		}
+	}
+	return conn, brw, err
+}
+
+func (c *cuttable) cut() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.over = true
+	switch {
+	case c.conn != nil:
+		_ = c.conn.Close()
+	case !c.done:
+		rc := http.NewResponseController(c.ResponseWriter)
+		// a writer with no deadlines has no connection that could be holding the handler
+		_ = rc.SetReadDeadline(time.Now())
+		_ = rc.SetWriteDeadline(time.Now().Add(cutAnswerGrace))
+	}
+}
+
+// finish says the handler is returning: the response is not to be touched after it.
+func (c *cuttable) finish() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.done = true
+}
+
+func (c *cuttable) taken() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.conn != nil
 }
 
 // rewriteProxyLocation keeps a redirect inside the proxy: a root-relative

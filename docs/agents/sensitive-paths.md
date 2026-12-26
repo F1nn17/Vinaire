@@ -20,6 +20,12 @@ so its guard rails live in `internal/api/portforward.go` and
   it: closing the tab cancels the request and tears the connection down.
   Concurrency is capped, and `k8s.ActivePortForwardConns` is the gauge the
   tests read to prove nothing leaks.
+- A request that stays open — upgraded (WebSocket), event stream, download, long poll, upload — **ends with the session
+  and with the registry entry it was opened on** (Roadmap Phase 165): the request runs under `stream.Guard` (wired into
+  `api.Handler.Guard` by `main`, since `api` doesn't import `stream`; without it the proxy refuses). Cancelling the context
+  is not enough: the taken-over client connection is closed and read/write deadlines are set (`cuttable`), and a response
+  cut mid-body is aborted, never finished. Audited `portforward-ended` with the reason. No idle or lifetime limit. As for
+  the other streams, RBAC taken away mid-way does not close an open connection.
 - The proxied page is served from Vinaire's own origin, so it is sandboxed:
   `Content-Security-Policy: sandbox` (opaque origin — it can't use the user's
   Vinaire session or API), the session `Cookie`/`Authorization` are **never**
