@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Watching a provisioning run ends with the session** (Roadmap Phase 162). After a sign-out, a revoke or the session's
   expiry the progress log of a node or cluster run stayed connected until the run ended. It now closes within about 10 s
   with `[session closed: session-ended]`, and `provision-watch-ended` is written to the audit log. The run itself goes on.
+- **Terminals and port-forwards of an added cluster go through the dial guard** (Roadmap Phase 163). Vinaire refuses to
+  connect an added cluster to link-local (cloud metadata), multicast and unspecified addresses, but pod terminals,
+  volume measurements and port-forwards did not pass that check: client-go's SPDY transport does not use it. They do now;
+  TLS verification and the use of an HTTP proxy are as before.
 - **A panic in a request no longer prints its value** (Roadmap Phase 159). The router's recovery wrote it to stderr, and it
   can quote cluster data. The log now has the panic's type, the stack, the request id and the route pattern; the value only
   for Go's own runtime errors. The answer is `500` with `{"error":"internal error"}` (before, an empty body), and
