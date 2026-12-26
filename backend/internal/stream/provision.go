@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -25,8 +26,8 @@ import (
 // Like every stream it ends with its session (guard.go): the person is told why in a last line, and the cut is audited
 // as provision-watch-ended. Only the watching ends — the run goes on. It is bound to no cluster entry: it reads the run's
 // log from memory and holds no cluster credential.
-func ServeProvision(reg *provision.Registry, auth *authn.Manager, allowedOrigins []string, audit AuditFunc) http.HandlerFunc {
-	upgrader := websocket.Upgrader{CheckOrigin: originChecker(allowedOrigins)}
+func ServeProvision(reg *provision.Registry, auth *authn.Manager, origins originrule.Rule, audit AuditFunc) http.HandlerFunc {
+	upgrader := websocket.Upgrader{CheckOrigin: originChecker(origins)}
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		sess, ok := auth.Authenticate(r)

@@ -713,6 +713,24 @@ WebSocket приложения за прокси не работает (`401` с
 
 **Не проверено:** настоящим браузером после исправления, в кластере, `-race`, `golangci-lint`.
 
+## Phase 169 — схема в проверке Origin и предупреждение при правке YAML StatefulSet (размер S) ✅ done
+
+Оба пункта одобрены владельцем до релиза 1.10.0.
+
+1. `Origin` сравнивался только по хосту. Теперь правило «это мы» одно (`internal/originrule`) для `OriginGuard` и
+   WebSocket-апгрейдеров: `http`-origin того же хоста отклоняется, если запрос пришёл по TLS (свой или прокси из
+   `trustedProxies`) либо `cookie.secure=true` при включённом входе. Loopback по http при сигнале от cookie разрешён
+   (`kubectl port-forward`, разработка); `CORS_ALLOWED_ORIGINS` сравниваются как целые origin.
+2. Правка YAML, уменьшающая `spec.replicas` StatefulSet с `whenScaled: Delete` (в том числе выставляемым этой же
+   правкой), перед записью спрашивает тем же диалогом, что и кнопка Scale. Решение берётся из результата dry-run.
+   Нового пути записи нет. `scaleDownMessage` вынесен в `components/workloads/scaleDownMessage.ts`.
+
+**Остаток:** при `cookie.secure=false` (или без входа) за TLS-прокси вне `trustedProxies` схема не проверяется.
+Синхронизация GitOps и upgrade/rollback Helm, уменьшающие реплики, не спрашивают.
+
+**Не проверено:** настоящим браузером, в кластере, `-race`; компонентные тесты локально не запускались (в
+`node_modules` основной копии нет vitest), их запускает CI.
+
 ## Phase 170 — port-forward: приложения на собственных адресах (размер L) ✅ done
 
 Решение владельца от 2026-12-26. С `portForward.domain` (`PORTFORWARD_DOMAIN`) каждая проброшенная цель открывается на

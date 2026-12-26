@@ -369,8 +369,8 @@ kubectl auth can-i create clusterrolebindings --as=system:serviceaccount:vinaire
 
 Cookie сессии по умолчанию помечена `Secure`. Браузер сохраняет `Secure`-cookie только для
 страницы по **HTTPS** (Chrome и Firefox принимают её и на `http://localhost`), поэтому по
-обычному HTTP на любом другом адресе вы вводите верный токен и сразу попадаете обратно на
-экран входа. Для HTTPS значение по умолчанию правильное — оставьте его. Для **локальной
+обычному HTTP на любом другом адресе вход не работает: Vinaire отклоняет его как запрос с
+чужого сайта и пишет, что страница открыта по http. Для HTTPS значение по умолчанию правильное — оставьте его. Для **локальной
 пробы только по HTTP**:
 
 ```bash
@@ -589,7 +589,8 @@ cluster-admin). (5) Бэкенд по умолчанию принимает за
 | --- | --- |
 | `ImagePullBackOff` у пода Vinaire | На ноде нет `vinaire:latest`. Импортируйте его (см. сценарий 1) и проверьте `sudo k3s ctr images list \| grep vinaire`; убедитесь, что `image.pullPolicy` — `IfNotPresent`/`Never`, а тег в `kubectl describe pod` — тот, что вы импортировали. |
 | `clusterrole "vinaire-viewer" not found` при привязке | Vinaire развёрнут без чарта (рукописный Deployment), поэтому роли не создавались. Установите через `helm upgrade --install` — чарт их создаёт. |
-| После ввода токена вас возвращает на экран входа | (1) `cookie.secure` равен `true`, а вы на обычном HTTP — используйте HTTPS или `--set cookie.secure=false` для локальной пробы; (2) `authMode` не `token`; (3) токен истёк (`--duration`). |
+| Вход не проходит с сообщением «this page was opened over http, but Vinaire is set up for https» | `cookie.secure` равен `true`, а вы на обычном HTTP — используйте HTTPS или `--set cookie.secure=false` для локальной пробы. |
+| После ввода токена вас возвращает на экран входа | (1) `cookie.secure` равен `true`, а браузер не сохраняет cookie — используйте HTTPS; (2) `authMode` не `token`; (3) токен истёк (`--duration`). |
 | Ввод пароля, токена или SSH-ключа заканчивается «may only be sent over HTTPS», хотя адрес https | TLS заканчивается на обратном прокси, а Vinaire не знает, что ему верить: укажите прокси в `trustedProxies` — в сообщении написан адрес, который увидел Vinaire (см. [За обратным прокси, который заканчивает TLS](#за-обратным-прокси-который-заканчивает-tls-trustedproxies)). |
 | `pods is forbidden` / `403` везде | У учётной записи, токен которой вы вставили, нет прав. Проверьте `kubectl auth can-i … --as=system:serviceaccount:<ns>:<имя>` и убедитесь, что роль **viewer** привязана к *вашему* ServiceAccount, а не к собственному аккаунту Vinaire. |
 | Установка из Marketplace: «you don't have the permissions this chart needs» | Привяжите `-installer` (вдобавок к `-viewer`). Помните, что `-admin` прав в кластере не даёт. |

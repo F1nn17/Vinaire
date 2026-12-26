@@ -22,6 +22,7 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"github.com/f1nn17/vinaire/backend/internal/stream"
 )
 
@@ -41,7 +42,7 @@ func logsServer(t *testing.T, reg *clusters.Registry) func(cluster string) *webs
 	t.Helper()
 	auth := &authn.Manager{Mode: authn.ModeDisabled}
 	r := chi.NewRouter()
-	r.Get("/ws/logs/{namespace}/{name}", stream.ServeLogs(reg, auth, nil))
+	r.Get("/ws/logs/{namespace}/{name}", stream.ServeLogs(reg, auth, originrule.Rule{}))
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 	return func(cluster string) *websocket.Conn {
@@ -138,7 +139,7 @@ func TestAnOpenLogStreamEndsWhenItsClusterEntryIsReplacedOrRemoved(t *testing.T)
 func httptestURL(t *testing.T, reg *clusters.Registry) string {
 	t.Helper()
 	r := chi.NewRouter()
-	r.Get("/ws/logs/{namespace}/{name}", stream.ServeLogs(reg, &authn.Manager{Mode: authn.ModeDisabled}, nil))
+	r.Get("/ws/logs/{namespace}/{name}", stream.ServeLogs(reg, &authn.Manager{Mode: authn.ModeDisabled}, originrule.Rule{}))
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 	return srv.URL
@@ -151,7 +152,7 @@ func TestAnOpenTerminalEndsWhenItsClusterEntryIsReplaced(t *testing.T) {
 	reg := clusters.NewRegistry()
 	reg.AddDynamic(liveEntry(t, "primary"))
 	r := chi.NewRouter()
-	r.Get("/ws/exec/{namespace}/{name}", stream.ServeExec(reg, &authn.Manager{Mode: authn.ModeDisabled}, nil, nil))
+	r.Get("/ws/exec/{namespace}/{name}", stream.ServeExec(reg, &authn.Manager{Mode: authn.ModeDisabled}, originrule.Rule{}, nil))
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 	u := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws/exec/" + streamNS + "/chatty?cluster=primary"

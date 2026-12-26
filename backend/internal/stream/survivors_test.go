@@ -18,6 +18,7 @@ import (
 	auditlog "github.com/f1nn17/vinaire/backend/internal/audit"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 )
 
 func signedIn(t *testing.T, s *authn.Session) (*authn.Manager, http.Header) {
@@ -55,7 +56,7 @@ func TestAMessageFromTheClientDoesNotEndTheLiveStream(t *testing.T) {
 	hubs, hub := NewHubRegistry(), NewHub()
 	hubs.Set("home", hub)
 	before := Stats().Clients
-	c := dialWS(t, ServeWS(hubs, clusters.NewRegistry(), "home", nil, mgr), "/", nil)
+	c := dialWS(t, ServeWS(hubs, clusters.NewRegistry(), "home", originrule.Rule{}, mgr), "/", nil)
 	for start := time.Now(); Stats().Clients == before; time.Sleep(5 * time.Millisecond) {
 		if time.Since(start) > 5*time.Second {
 			t.Fatal("never subscribed")
@@ -91,7 +92,7 @@ func TestAMessageFromTheClientDoesNotEndTheLogs(t *testing.T) {
 	reg.Add(entry)
 	mgr, header := signedIn(t, &authn.Session{K8sToken: "t", Cluster: "home"})
 	r := chi.NewRouter()
-	r.Get("/logs/{namespace}/{name}", ServeLogs(reg, mgr, nil))
+	r.Get("/logs/{namespace}/{name}", ServeLogs(reg, mgr, originrule.Rule{}))
 	c := dialWS(t, r, "/logs/ns/p?container=c", header)
 	read := func(want string) {
 		t.Helper()
@@ -128,7 +129,7 @@ func TestTheTerminalRecordNamesWhoOpenedIt(t *testing.T) {
 			detail map[string]any
 		}
 		records := make(chan record, 4)
-		h := ServeNodeTerminal(nil, mgr, nil, testGate{target: passwordTarget(node.address, node.fingerprint, "wrong")},
+		h := ServeNodeTerminal(nil, mgr, originrule.Rule{}, testGate{target: passwordTarget(node.address, node.fingerprint, "wrong")},
 			func(_, _, who string, detail map[string]any) { records <- record{who, detail} })
 		c := dialWS(t, h, "/", header)
 		if err := c.WriteMessage(websocket.TextMessage, []byte("{}")); err != nil {

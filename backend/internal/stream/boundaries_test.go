@@ -26,6 +26,7 @@ import (
 	auditlog "github.com/f1nn17/vinaire/backend/internal/audit"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 	"github.com/f1nn17/vinaire/backend/internal/safego"
 )
@@ -181,7 +182,7 @@ func TestARevokedTerminalIsAuditedWithWhy(t *testing.T) {
 	}
 	records := &auditRecords{list: map[string]map[string]any{}}
 	r := chi.NewRouter()
-	r.Get("/exec/{namespace}/{name}", ServeExec(reg, mgr, nil, func(action, _, _ string, detail map[string]any) {
+	r.Get("/exec/{namespace}/{name}", ServeExec(reg, mgr, originrule.Rule{}, func(action, _, _ string, detail map[string]any) {
 		records.mu.Lock()
 		defer records.mu.Unlock()
 		records.list[action] = detail
@@ -366,7 +367,7 @@ func TestALogLineLongerThanTheFirstBufferArrivesWhole(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
-	r.Get("/logs/{namespace}/{name}", ServeLogs(reg, mgr, nil))
+	r.Get("/logs/{namespace}/{name}", ServeLogs(reg, mgr, originrule.Rule{}))
 	ui := httptest.NewServer(r)
 	t.Cleanup(ui.Close)
 	h := http.Header{"Cookie": {"vinaire_session=s"}}

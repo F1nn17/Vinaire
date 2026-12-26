@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scripts that send `vinaire_session` must send the new name.
 
 ### Security
+- **The `http` address of an `https` installation is no longer accepted as Vinaire itself** (Roadmap Phase 169). `Origin`
+  was compared by host alone, so a page served at `http://<host>` passed the cross-site check for changes, for
+  WebSockets and for upgrades under `/proxy/`. It is now refused (`403`) when the request came over TLS (Vinaire's own,
+  or a proxy in `trustedProxies`) or when `cookie.secure` is `true` and sign-in is on. `localhost` / `127.0.0.1` /
+  `::1` over http (`kubectl port-forward`) and `CORS_ALLOWED_ORIGINS` entries work as before, as do installations with
+  `cookie.secure: false` behind no listed proxy. Who can notice: someone who opens a `cookie.secure: true` installation
+  over plain http now gets this `403` with an explanation at sign-in, instead of landing back on the sign-in screen.
+- **Editing a StatefulSet's YAML to fewer replicas asks first when that deletes volume claims** (Roadmap Phase 169), as
+  the Scale button does: `persistentVolumeClaimRetentionPolicy.whenScaled: Delete`, also when the same edit sets it.
+  It covers the YAML editor only, not GitOps syncs or Helm upgrades and rollbacks.
 - **A forwarded pod's interim answers no longer reach the browser** (Roadmap Phase 168). The port-forward proxy passed
   `1xx` answers (`103 Early Hints` and the like) on with the pod's headers, `Set-Cookie` among them, and the final answer
   then lacked the headers Vinaire itself had set, such as its CORS ones. They are now dropped; `101` and uploads with

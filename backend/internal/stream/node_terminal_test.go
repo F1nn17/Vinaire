@@ -21,6 +21,7 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 )
 
@@ -229,7 +230,7 @@ func serveTerminal(t *testing.T, gate testGate) (*websocket.Conn, *authn.Manager
 	}
 	_ = mgr.Sessions.Create(&authn.Session{ID: "s-live", K8sToken: "t", ExpiresAt: time.Now().Add(time.Hour)})
 	records := &auditRecords{list: map[string]map[string]any{}}
-	handler := ServeNodeTerminal(nil, mgr, nil, gate, func(action, _, _ string, detail map[string]any) {
+	handler := ServeNodeTerminal(nil, mgr, originrule.Rule{}, gate, func(action, _, _ string, detail map[string]any) {
 		records.mu.Lock()
 		defer records.mu.Unlock()
 		records.list[action] = detail

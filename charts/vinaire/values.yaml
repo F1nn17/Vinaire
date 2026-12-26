@@ -277,8 +277,8 @@ frontendURL: ""
 
 cookie:
   # true (the default) is right for HTTPS: the browser only keeps a Secure cookie
-  # set over an https:// page. Over plain HTTP it drops the cookie and you land
-  # back on the login screen after entering a token — set false ONLY for a
+  # set over an https:// page. Over plain HTTP (not localhost) it drops the cookie, and
+  # Vinaire refuses the sign-in: the page was opened over http. Set false ONLY for a
   # local, HTTP-only trial (see examples/values-local.yaml), never on a real install.
   secure: true
   # strict: the session cookie is never sent on a cross-site request. Use "lax"

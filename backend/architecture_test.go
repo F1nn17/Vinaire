@@ -24,12 +24,12 @@ import (
 // Only non-test files are read: a test may reach further.
 var allowedImports = map[string][]string{
 	".": {"api", "api/nodes", "audit", "authn", "backup", "clusters", "config", "gitops", "helm", "k8s", "keyprovider", "leader", "metrics", "netguard",
-		"provision", "redisstore", "safego", "securitychecks", "stream", "tracing", "trustedproxy", "forwardhost"},
+		"originrule", "provision", "redisstore", "safego", "securitychecks", "stream", "tracing", "trustedproxy", "forwardhost"},
 	"cmd/vinaire-audit-verify": {"audit"},
 	"cmd/vinaire-loadtest":     {},
 
 	"api": {"api/backups", "api/catalog", "api/clusteradmin", "api/nodes", "api/respond", "api/signin", "apps", "audit", "authn", "backup", "clusters", "diagnose", "forwardhost", "gitops", "helm", "k8s",
-		"logging", "metricsstack", "provision", "rows", "safego", "securitychecks", "trustedproxy"},
+		"logging", "metricsstack", "originrule", "provision", "rows", "safego", "securitychecks", "trustedproxy"},
 	// an area of the REST layer (docs/adr/split-api-by-area.md): it never imports api, and learns of the caller only through
 	// the Host it is given. An area is allowed authn or clusters only where what it manages is Vinaire's own configuration
 	// (signin, clusteradmin)
@@ -40,7 +40,7 @@ var allowedImports = map[string][]string{
 	"api/machine":      {"api/respond", "provision"},
 	"api/clusteradmin": {"api/machine", "api/respond", "clusters", "provision", "safego"},
 	"api/signin":       {"api/respond", "authn", "clusters", "keycloak", "netguard", "oidcbroker", "trustedproxy"},
-	"stream":           {"audit", "authn", "clusters", "k8s", "kubeclient", "provision", "rows", "safego"},
+	"stream":           {"audit", "authn", "clusters", "k8s", "kubeclient", "originrule", "provision", "rows", "safego"},
 
 	"authn":      {"safego", "trustedproxy"},
 	"clusters":   {"keyprovider", "kubeclient", "netguard", "safego"},
@@ -52,7 +52,7 @@ var allowedImports = map[string][]string{
 
 	"apps": {}, "audit": {}, "backup": {}, "config": {}, "diagnose": {}, "forwardhost": {}, "instances": {}, "keycloak": {}, "keyprovider": {},
 	"kubeclient": {"netguard"}, "leader": {}, "logging": {}, "metrics": {}, "metricsstack": {}, "netguard": {}, "provision": {"safego"},
-	"redisstore": {}, "rows": {}, "safego": {}, "securitychecks": {}, "tracing": {}, "trustedproxy": {},
+	"originrule": {"trustedproxy"}, "redisstore": {}, "rows": {}, "safego": {}, "securitychecks": {}, "tracing": {}, "trustedproxy": {},
 }
 
 func TestPackagesImportOnlyWhatTheyMay(t *testing.T) {

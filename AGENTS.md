@@ -101,7 +101,8 @@ records what was verified and how.
 - **The chart's NetworkPolicy never opens egress to a public address or 169.254.0.0/16**; the one http rule is TCP/80 to the RFC 1918 ranges, only with `networkPolicy.enabled` and `keycloak.allowHttpPrivateNetwork` (Roadmap Phase 103, docs/decisions.md).
 - **A forwarded header (`X-Forwarded-Proto`, `X-Forwarded-For`) is believed only from `trustedproxy.Set`** — never read directly from a request for a decision (Roadmap Phases 96 and 102). `trustForwardedFor` with an empty list is ignored.
 - **A new WebSocket endpoint** must use `originChecker` (a test fails the build otherwise); a new
-  state-changing REST route is covered by `OriginGuard` automatically.
+  state-changing REST route is covered by `OriginGuard` automatically. What "this site" means, scheme included, is
+  `internal/originrule` alone (Roadmap Phase 169) — don't compare `Origin` with `Host` anywhere else.
 - **Cluster data is untrusted input in the UI**: render as text; `dangerouslySetInnerHTML`, `innerHTML`,
   `eval` and web storage are lint errors.
 - **Don't weaken a guard to make something work** (CSP, SameSite, origin check, TLS verification, the

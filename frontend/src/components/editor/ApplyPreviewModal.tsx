@@ -1,8 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import type { DryRunResult } from "@/lib/api/resources";
 import { YamlDiff } from "./YamlEditor";
 import { Dialog } from "@/components/ui/Dialog";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { scaleDownMessage } from "@/components/workloads/scaleDownMessage";
+import { t } from "@/lib/i18n/translate";
+import { claimDeletingScaleDown } from "./claimDeletingScaleDown";
 
 export function ApplyPreviewModal({
   result,
@@ -21,6 +26,32 @@ export function ApplyPreviewModal({
 }) {
   const unchanged = mode === "update" && result.before === result.after;
   const target = `${result.kind} ${result.namespace ? `${result.namespace}/` : ""}${result.name}`;
+  // An edit that lowers a StatefulSet's replicas can delete volume claims: it is
+  // asked about like the Scale button, before anything is written.
+  const claimsTarget =
+    mode === "update" ? claimDeletingScaleDown(result) : null;
+  const [asking, setAsking] = useState(false);
+
+  if (asking && claimsTarget !== null)
+    return (
+      <ConfirmModal
+        open
+        title={t("Scale to {n}?", { n: claimsTarget })}
+        message={scaleDownMessage(
+          "StatefulSet",
+          "deleted",
+          result.name,
+          claimsTarget,
+        )}
+        confirmLabel={t("Scale to {n}", { n: claimsTarget })}
+        danger
+        onConfirm={() => {
+          setAsking(false);
+          onConfirm();
+        }}
+        onCancel={() => setAsking(false)}
+      />
+    );
 
   return (
     <Dialog
@@ -68,7 +99,7 @@ export function ApplyPreviewModal({
           </button>
           <button
             type="button"
-            onClick={onConfirm}
+            onClick={claimsTarget === null ? onConfirm : () => setAsking(true)}
             disabled={busy || unchanged}
             className="rounded-lg bg-accent px-3.5 py-2 text-[12.5px] font-semibold text-white disabled:opacity-60"
           >

@@ -2,6 +2,7 @@ package stream
 
 import (
 	"bufio"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -38,8 +39,8 @@ const tailLines = 200
 // authenticates as the caller's own logged-in identity, so an
 // unauthorized pod/namespace fails with a real 403 from the Kubernetes API
 // itself when GetLogs is called below, same as `kubectl logs` would.
-func ServeLogs(registry *clusters.Registry, auth *authn.Manager, allowedOrigins []string) http.HandlerFunc {
-	upgrader := websocket.Upgrader{CheckOrigin: originChecker(allowedOrigins)}
+func ServeLogs(registry *clusters.Registry, auth *authn.Manager, origins originrule.Rule) http.HandlerFunc {
+	upgrader := websocket.Upgrader{CheckOrigin: originChecker(origins)}
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		sess, ok := auth.Authenticate(r)

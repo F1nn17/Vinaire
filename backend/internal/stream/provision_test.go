@@ -14,6 +14,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 )
 
@@ -34,7 +35,7 @@ func watchRun(t *testing.T, lifetime time.Duration) (*websocket.Conn, *authn.Man
 	job.Step("Starting")
 	records := &auditRecords{list: map[string]map[string]any{}}
 	router := chi.NewRouter()
-	router.Get("/{id}", ServeProvision(reg, mgr, nil, func(action, name, _ string, detail map[string]any) {
+	router.Get("/{id}", ServeProvision(reg, mgr, originrule.Rule{}, func(action, name, _ string, detail map[string]any) {
 		records.mu.Lock()
 		defer records.mu.Unlock()
 		detail["name"] = name

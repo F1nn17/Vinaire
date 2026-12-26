@@ -3,6 +3,7 @@ package stream
 import (
 	"context"
 	"errors"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"log/slog"
 	"net/http"
 
@@ -30,8 +31,8 @@ import (
 // user, against the cluster's RBAC before it is sent (see authz.go): a
 // namespace the user's own token can't list never surfaces here either.
 // authn.ModeDisabled has no user identity and skips the check.
-func ServeWS(hubs *HubRegistry, registry *clusters.Registry, defaultCluster string, allowedOrigins []string, auth *authn.Manager) http.HandlerFunc {
-	upgrader := websocket.Upgrader{CheckOrigin: originChecker(allowedOrigins)}
+func ServeWS(hubs *HubRegistry, registry *clusters.Registry, defaultCluster string, origins originrule.Rule, auth *authn.Manager) http.HandlerFunc {
+	upgrader := websocket.Upgrader{CheckOrigin: originChecker(origins)}
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		sess, ok := auth.Authenticate(r)

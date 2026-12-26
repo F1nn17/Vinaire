@@ -16,6 +16,7 @@ import (
 
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"github.com/f1nn17/vinaire/backend/internal/stream"
 )
 
@@ -23,7 +24,7 @@ import (
 
 func TestOriginGuard(t *testing.T) {
 	reached := false
-	h := OriginGuard([]string{"https://vinaire.example.com", "http://localhost:3100"})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := OriginGuard(originrule.Rule{Allowed: []string{"https://vinaire.example.com", "http://localhost:3100"}})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		reached = true
 	}))
 	cases := []struct {
@@ -65,6 +66,39 @@ func TestOriginGuard(t *testing.T) {
 		h.ServeHTTP(w, r)
 		if w.Code != c.want || reached != (c.want == 200) {
 			t.Errorf("%s: status %d (handler reached=%v), want %d", c.name, w.Code, reached, c.want)
+		}
+	}
+}
+
+// Where the site is https (here: a Secure session cookie), http://<the same host> is refused for writes and for a
+// protocol upgrade through /proxy/ (Roadmap Phase 169).
+func TestOriginGuardRefusesTheHTTPTwinOfAnHTTPSSite(t *testing.T) {
+	h := OriginGuard(originrule.Rule{SecureCookie: true})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	for _, c := range []struct {
+		method, path, origin string
+		upgrade              bool
+		want                 int
+	}{
+		{"POST", "/api/v1/x", "https://vinaire.example.com", false, 200},
+		{"POST", "/api/v1/x", "http://vinaire.example.com", false, 403},
+		{"POST", "/proxy/c/ns/pod/80/save", "http://vinaire.example.com", false, 403},
+		{"GET", "/proxy/c/ns/pod/80/ws", "http://vinaire.example.com", true, 403},
+		{"GET", "/proxy/c/ns/pod/80/ws", "https://vinaire.example.com", true, 200},
+		{"GET", "/api/v1/x", "http://vinaire.example.com", false, 200},
+	} {
+		r := httptest.NewRequest(c.method, c.path, nil)
+		r.Host = "vinaire.example.com"
+		r.Header.Set("Origin", c.origin)
+		if c.upgrade {
+			r.Header.Set("Upgrade", "websocket")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("%s %s from %s: %d, want %d", c.method, c.path, c.origin, w.Code, c.want)
+		}
+		if c.want == 403 && !strings.Contains(w.Body.String(), "over http") {
+			t.Errorf("%s %s: the refusal doesn't say why: %q", c.method, c.path, w.Body.String())
 		}
 	}
 }
@@ -318,7 +352,7 @@ func TestMetricsAndGatewayClientsUseTheCallersToken(t *testing.T) {
 
 // With a SameSite=None cookie the sandboxed page's "null" origin can't be told from a hostile frame: refused on /proxy/ too.
 func TestOriginGuardRefusesNullProxyOriginWhenTheCookieIsSameSiteNone(t *testing.T) {
-	h := OriginGuard(nil, WithoutNullProxyOrigin())(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	h := OriginGuard(originrule.Rule{}, WithoutNullProxyOrigin())(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	r := httptest.NewRequest("POST", "/proxy/c/ns/pod/8080/save", nil)
 	r.Host = "vinaire.example.com"
 	r.Header.Set("Origin", "null")

@@ -16,6 +16,7 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/config"
 	"github.com/f1nn17/vinaire/backend/internal/forwardhost"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"github.com/f1nn17/vinaire/backend/internal/stream"
 )
 
@@ -39,7 +40,7 @@ func forwardRouter(t *testing.T, static string) *chi.Mux {
 	r := newRouter(routerDeps{
 		cfg: cfg, auth: auth, h: h,
 		streamHandler: unavailableWSHandler, logsHandler: unavailableWSHandler, execHandler: unavailableWSHandler,
-		provisionStream: stream.ServeProvision(nil, auth, nil, nil),
+		provisionStream: stream.ServeProvision(nil, auth, originrule.Rule{}, nil),
 		writeLimiter:    api.NewWriteRateLimiter(100, 100),
 	})
 	if !auth.HostOnlyCookies {

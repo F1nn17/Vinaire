@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/f1nn17/vinaire/backend/internal/k8s"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 )
 
 // upgrade sends a handshake with these headers and returns the status of the answer.
@@ -58,7 +59,7 @@ func TestAPortForwardUpgradeChecksTheOrigin(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			rig := newProxyRig(t, OriginGuard(nil, c.opts...))
+			rig := newProxyRig(t, OriginGuard(originrule.Rule{}, c.opts...))
 			if got := rig.upgrade(t, c.headers(rig.addr)); got != c.want {
 				t.Fatalf("status %d, want %d", got, c.want)
 			}
@@ -85,7 +86,7 @@ func TestAPortForwardNavigationIsNotOriginChecked(t *testing.T) {
 		"an Upgrade the proxy strips": "Upgrade: \r\nConnection: Upgrade\r\nSec-Fetch-Site: cross-site\r\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			rig := newProxyRig(t, OriginGuard(nil))
+			rig := newProxyRig(t, OriginGuard(originrule.Rule{}))
 			c, br := rig.open(t, "GET", "/sse", headers, "")
 			res, err := http.ReadResponse(br, &http.Request{Method: "GET"})
 			if err != nil || res.StatusCode != http.StatusOK {

@@ -17,6 +17,7 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/clusters"
 	"github.com/f1nn17/vinaire/backend/internal/config"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"github.com/f1nn17/vinaire/backend/internal/stream"
 )
 
@@ -43,7 +44,7 @@ func testRouter(t *testing.T) (*chi.Mux, *authn.Manager, *api.WriteRateLimiter) 
 	r := newRouter(routerDeps{
 		cfg: cfg, auth: auth, h: h,
 		streamHandler: unavailableWSHandler, logsHandler: unavailableWSHandler, execHandler: unavailableWSHandler,
-		provisionStream: stream.ServeProvision(nil, auth, cfg.CORSAllowedOrigins, nil),
+		provisionStream: stream.ServeProvision(nil, auth, originrule.Rule{Allowed: cfg.CORSAllowedOrigins}, nil),
 		writeLimiter:    limiter,
 	})
 	return r, auth, limiter
@@ -216,7 +217,7 @@ func TestEmptyCORSListDoesNotOpenTheAPIToOtherSites(t *testing.T) {
 	r := newRouter(routerDeps{
 		cfg: cfg, auth: auth, h: api.NewHandler(clusters.NewRegistry(), auth, api.ObservabilityConfig{}),
 		streamHandler: unavailableWSHandler, logsHandler: unavailableWSHandler, execHandler: unavailableWSHandler,
-		provisionStream: stream.ServeProvision(nil, auth, cfg.CORSAllowedOrigins, nil),
+		provisionStream: stream.ServeProvision(nil, auth, originrule.Rule{Allowed: cfg.CORSAllowedOrigins}, nil),
 		writeLimiter:    api.NewWriteRateLimiter(1, 1),
 	})
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
@@ -246,7 +247,7 @@ func TestReadsAreBoundedAndSocketsAreNot(t *testing.T) {
 		cfg: cfg, auth: auth, h: api.NewHandler(clusters.NewRegistry(), auth, api.ObservabilityConfig{}),
 		streamHandler: func(_ http.ResponseWriter, req *http.Request) { _, bounded = req.Context().Deadline() },
 		logsHandler:   unavailableWSHandler, execHandler: unavailableWSHandler,
-		provisionStream: stream.ServeProvision(nil, auth, nil, nil),
+		provisionStream: stream.ServeProvision(nil, auth, originrule.Rule{}, nil),
 		writeLimiter:    api.NewWriteRateLimiter(1, 1),
 	})
 	for _, upgrade := range []bool{false, true} {
@@ -285,7 +286,7 @@ func TestTheRouterChecksTheOriginOfAProxiedUpgrade(t *testing.T) {
 		r := newRouter(routerDeps{
 			cfg: cfg, auth: auth, h: api.NewHandler(clusters.NewRegistry(), auth, api.ObservabilityConfig{}),
 			streamHandler: unavailableWSHandler, logsHandler: unavailableWSHandler, execHandler: unavailableWSHandler,
-			provisionStream: stream.ServeProvision(nil, auth, nil, nil),
+			provisionStream: stream.ServeProvision(nil, auth, originrule.Rule{}, nil),
 			writeLimiter:    api.NewWriteRateLimiter(1, 1),
 		})
 		req := httptest.NewRequest(http.MethodGet, "/proxy/c/ns/pod/8080/ws", nil)
@@ -296,6 +297,40 @@ func TestTheRouterChecksTheOriginOfAProxiedUpgrade(t *testing.T) {
 		r.ServeHTTP(rec, req)
 		if rec.Code != c.want {
 			t.Errorf("SameSite=%s, Origin %q: %d, want %d", c.sameSite, c.origin, rec.Code, c.want)
+		}
+	}
+}
+
+// The scheme is judged only where the site is known to be https: a Secure cookie counts when there is a sign-in, so an
+// install without one stays usable over plain http (Roadmap Phase 169).
+func TestTheRouterRefusesTheHTTPTwinOnlyWhereTheSiteIsHTTPS(t *testing.T) {
+	for _, c := range []struct {
+		mode   string
+		secure bool
+		want   int
+	}{
+		{"token", true, http.StatusForbidden},
+		{"token", false, http.StatusUnauthorized},
+		{"disabled", true, http.StatusNotFound},
+	} {
+		cfg := config.Config{CookieSecure: c.secure}
+		auth, err := authn.NewManager(t.Context(), authn.ManagerConfig{AuthMode: c.mode, CookieSameSite: "strict"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := newRouter(routerDeps{
+			cfg: cfg, auth: auth, h: api.NewHandler(clusters.NewRegistry(), auth, api.ObservabilityConfig{}),
+			streamHandler: unavailableWSHandler, logsHandler: unavailableWSHandler, execHandler: unavailableWSHandler,
+			provisionStream: stream.ServeProvision(nil, auth, originrule.Rule{}, nil),
+			writeLimiter:    api.NewWriteRateLimiter(1, 1),
+		})
+		// a route that doesn't exist: the guard runs first, so anything but 403 means it let the request through
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/no-such-route", nil)
+		req.Header.Set("Origin", "http://example.com") // httptest's host
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if (rec.Code == http.StatusForbidden) != (c.want == http.StatusForbidden) {
+			t.Errorf("AUTH_MODE=%s cookie.secure=%v: %d", c.mode, c.secure, rec.Code)
 		}
 	}
 }

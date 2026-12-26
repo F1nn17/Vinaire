@@ -2,8 +2,9 @@ package api
 
 import (
 	"net/http"
-	"net/url"
 	"strings"
+
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 )
 
 // OriginGuard is CSRF defence in depth for every state-changing request
@@ -25,9 +26,12 @@ import (
 // protocol upgrade is judged like a write (Roadmap Phase 166). SameSite does not help there: a page on a sibling
 // subdomain is the same site, and its handshake carries the session cookie. Vinaire's own WebSocket endpoints are not
 // under /proxy/ and check the Origin themselves (stream.originChecker).
-func OriginGuard(allowedOrigins []string, opts ...OriginOption) func(http.Handler) http.Handler {
+//
+// "This site" includes the scheme where the site is known to be https (originrule.Rule, Roadmap Phase 169): the page at
+// http://<the same host> is someone else's to serve.
+func OriginGuard(rule originrule.Rule, opts ...OriginOption) func(http.Handler) http.Handler {
 	allowed := map[string]bool{}
-	for _, o := range allowedOrigins {
+	for _, o := range rule.Allowed {
 		allowed[strings.TrimRight(o, "/")] = true
 	}
 	var cfg originOptions
@@ -46,12 +50,16 @@ func OriginGuard(allowedOrigins []string, opts ...OriginOption) func(http.Handle
 			}
 			ok := false
 			if proxied {
-				ok = proxyOriginOK(r, allowed, cfg.refuseNullProxy || (cfg.refuseSiblingNull && r.Header.Get("Sec-Fetch-Site") == "same-site"))
+				ok = proxyOriginOK(r, rule, allowed, cfg.refuseNullProxy || (cfg.refuseSiblingNull && r.Header.Get("Sec-Fetch-Site") == "same-site"))
 			} else {
-				ok = requestOriginOK(r, allowed)
+				ok = requestOriginOK(r, rule, allowed)
 			}
 			if !ok {
-				http.Error(w, "cross-site request refused", http.StatusForbidden)
+				msg := "cross-site request refused"
+				if rule.Downgraded(r, r.Header.Get("Origin")) {
+					msg += ": this page was opened over http, but Vinaire is set up for https - open it over https (a local trial without TLS: cookie.secure=false)"
+				}
+				http.Error(w, msg, http.StatusForbidden)
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -91,14 +99,14 @@ func WithoutSiblingNullOrigin() OriginOption {
 }
 
 // proxyOriginOK is requestOriginOK for /proxy/, where the opaque origin "null" of the sandboxed page is expected.
-func proxyOriginOK(r *http.Request, allowed map[string]bool, refuseNull bool) bool {
+func proxyOriginOK(r *http.Request, rule originrule.Rule, allowed map[string]bool, refuseNull bool) bool {
 	if r.Header.Get("Origin") == "null" {
 		return !refuseNull
 	}
-	return requestOriginOK(r, allowed)
+	return requestOriginOK(r, rule, allowed)
 }
 
-func requestOriginOK(r *http.Request, allowed map[string]bool) bool {
+func requestOriginOK(r *http.Request, rule originrule.Rule, allowed map[string]bool) bool {
 	origin := r.Header.Get("Origin")
 	site := r.Header.Get("Sec-Fetch-Site")
 	if origin == "" {
@@ -113,9 +121,5 @@ func requestOriginOK(r *http.Request, allowed map[string]bool) bool {
 	if allowed[strings.TrimRight(origin, "/")] {
 		return true
 	}
-	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
-		return false
-	}
-	return u.Host == r.Host // same origin
+	return rule.SameSite(r, origin)
 }

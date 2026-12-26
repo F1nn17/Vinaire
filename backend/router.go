@@ -13,8 +13,10 @@ import (
 	"github.com/f1nn17/vinaire/backend/internal/api"
 	"github.com/f1nn17/vinaire/backend/internal/authn"
 	"github.com/f1nn17/vinaire/backend/internal/config"
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 	"github.com/f1nn17/vinaire/backend/internal/provision"
 	"github.com/f1nn17/vinaire/backend/internal/safego"
+	"github.com/f1nn17/vinaire/backend/internal/trustedproxy"
 )
 
 // routerDeps is everything the HTTP routes need. Building the router is its own
@@ -37,6 +39,16 @@ type routerDeps struct {
 	metrics func(http.Handler) http.Handler
 	// tracing, when set (TRACING_ENABLED), records one span per request (internal/tracing). nil: off.
 	tracing func(http.Handler) http.Handler
+}
+
+// originRule is what "this site" means to the CSRF guard and to the WebSocket upgraders. The Secure cookie says the
+// site is https only where there is a sign-in to have a cookie for.
+func originRule(cfg config.Config, proxies trustedproxy.Set, mode authn.Mode) originrule.Rule {
+	return originrule.Rule{
+		Allowed:      cfg.CORSAllowedOrigins,
+		Proxies:      proxies,
+		SecureCookie: cfg.CookieSecure && mode != authn.ModeDisabled,
+	}
 }
 
 func newRouter(d routerDeps) *chi.Mux {
@@ -73,7 +85,7 @@ func newRouter(d routerDeps) *chi.Mux {
 	if workloadsHandler.ForwardHosts.Enabled() {
 		originOpts = append(originOpts, api.WithoutSiblingNullOrigin())
 	}
-	r.Use(api.OriginGuard(cfg.CORSAllowedOrigins, originOpts...))
+	r.Use(api.OriginGuard(originRule(cfg, d.h.TrustedProxies, auth.Mode), originOpts...))
 	// With no allowed origins the API is same-origin only and needs no CORS at all. The middleware must
 	// not be installed then: go-chi/cors treats an empty list as "*", which with credentials would
 	// reflect every origin.

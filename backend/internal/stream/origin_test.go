@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/f1nn17/vinaire/backend/internal/originrule"
 )
 
 func TestOriginChecker(t *testing.T) {
-	check := originChecker([]string{"https://vinaire.example.com", "http://localhost:3100"})
+	check := originChecker(originrule.Rule{Allowed: []string{"https://vinaire.example.com", "http://localhost:3100"}})
 	cases := []struct {
 		origin, host string
 		want         bool
@@ -30,6 +32,27 @@ func TestOriginChecker(t *testing.T) {
 		if c.origin != "" {
 			r.Header.Set("Origin", c.origin)
 		}
+		if got := check(r); got != c.want {
+			t.Errorf("Origin %q on host %q: %v, want %v", c.origin, c.host, got, c.want)
+		}
+	}
+}
+
+// On an https site the http twin of the same host is not this site; a listed origin stays a whole origin.
+func TestOriginCheckerRefusesTheHTTPTwin(t *testing.T) {
+	check := originChecker(originrule.Rule{SecureCookie: true, Allowed: []string{"http://dev.example"}})
+	for _, c := range []struct {
+		origin, host string
+		want         bool
+	}{
+		{"http://vinaire.example.com", "vinaire.example.com", false},
+		{"https://vinaire.example.com", "vinaire.example.com", true},
+		{"http://localhost:8080", "localhost:8080", true}, // kubectl port-forward
+		{"http://dev.example", "vinaire.example.com", true},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/ws", nil)
+		r.Host = c.host
+		r.Header.Set("Origin", c.origin)
 		if got := check(r); got != c.want {
 			t.Errorf("Origin %q on host %q: %v, want %v", c.origin, c.host, got, c.want)
 		}
