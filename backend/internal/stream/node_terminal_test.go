@@ -140,7 +140,8 @@ func (s *testSSH) serve(c net.Conn, cfg *ssh.ServerConfig) {
 type testGate struct {
 	target provision.NodeTerminalTarget
 	counts *gateCounts
-	hang   bool // Prepare waits until its context ends: a cluster that accepts and says nothing
+	entry  *clusters.Entry // the cluster the terminal is opened on (none: no rights are re-checked)
+	hang   bool            // Prepare waits until its context ends: a cluster that accepts and says nothing
 }
 
 // gateCounts is what the metrics would have been told.
@@ -174,7 +175,7 @@ func (g testGate) Closed(reason string) {
 }
 
 func (g testGate) Authorize(http.ResponseWriter, *http.Request) (*clusters.Entry, bool) {
-	return nil, true
+	return g.entry, true
 }
 
 func (g testGate) Prepare(ctx context.Context, _ *http.Request, _ []byte) (provision.NodeTerminalTarget, error) {

@@ -331,3 +331,12 @@ time. Kept in case a change reintroduces server-side Node code on that machine.
 - PR #201 was merged with CI red, knowingly (the owner expected the update to work); `main` did not build until #205 put the
   0.37 libraries back. The owner keeps the administrator's right to bypass the `protect-main` rules.
 - A weekly check for a Helm release that supports a newer client-go is deferred until the update is possible.
+
+## A right taken away closes what is already open (owner's decision of 2026-12-26, Roadmap Phase 171)
+
+- A terminal, node terminal, log follow or forwarded connection asks the cluster again every 10 seconds, as the caller.
+- An explicit "no" closes it at once. A cluster that does not answer is tolerated: the third failed check in a row closes it.
+- The check uses the session as it is now, so it renews a sign-in that is due, as a request would: an open stream counts as use.
+  Without that a terminal would be closed when the token it was opened with runs out.
+- No answer is cached: the cost is one review per open stream and right every 10 seconds, and a cache would delay the closing.
+- Watching a provisioning run asks nothing: opening it needed no Kubernetes right.

@@ -31,6 +31,22 @@ func (m *Manager) SessionActive(sess *Session) bool {
 	return ok
 }
 
+// Current is the session as it stands now — renewed if it is due, as for a request — for work that goes on after
+// the request that started it (an open stream re-asking the cluster about its caller's rights). false: it has ended.
+func (m *Manager) Current(ctx context.Context, sess *Session) (*Session, bool) {
+	if m.Mode == ModeDisabled {
+		return disabledSession, true
+	}
+	if sess == nil || sess.ID == "" {
+		return nil, false
+	}
+	cur, ok := m.Sessions.Get(sess.ID)
+	if !ok {
+		return nil, false
+	}
+	return m.renewIfDue(ctx, cur)
+}
+
 // TokenForCluster is the credential a session may present to cluster (the name of a registry entry). A session's
 // credential was accepted by one cluster at sign-in (Session.Cluster); sending it to any other registered cluster
 // would hand a bearer token to an API server that never vouched for it — and, if that server is not what its owner

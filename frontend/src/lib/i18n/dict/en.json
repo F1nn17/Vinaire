@@ -258,6 +258,7 @@
   "По умолчанию Vinaire работает в режиме": "By default Vinaire works in the mode",
   "Под → «Forward port» — откроется в новой вкладке через защищённый прокси Vinaire; на сервере никакой порт не открывается.": "A pod → “Forward port” — opens in a new tab through Vinaire's protected proxy; no port is opened on the server.",
   "Под → вкладка Terminal (нужно право": "A pod → the Terminal tab (requires the permission",
+  "). Если право отберут, открытый терминал, логи и проброс порта закроются примерно через 10 секунд.": "). If the permission is taken away, an open terminal, logs and port forwarding close within about 10 seconds.",
   "Подключение кластера": "Connecting a cluster",
   "Подключение своего Keycloak": "Connecting your own Keycloak",
   "Подробности по каждой теме — в соседних разделах слева: подключение кластера, добавление ноды, Marketplace, GitOps, кастомные ресурсы, вход по логину и паролю, метрики и логи.": "Details on each topic are in the neighbouring sections on the left: connecting a cluster, adding a node, Marketplace, GitOps, custom resources, login with a username and password, metrics and logs.",
