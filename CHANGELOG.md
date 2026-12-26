@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **A forwarded pod's interim answers no longer reach the browser** (Roadmap Phase 168). The port-forward proxy passed
+  `1xx` answers (`103 Early Hints` and the like) on with the pod's headers, `Set-Cookie` among them, and the final answer
+  then lacked the headers Vinaire itself had set, such as its CORS ones. They are now dropped; `101` and uploads with
+  `Expect: 100-continue` work as before. An app that relies on Early Hints or `102 Processing` no longer gets them
+  through the proxy.
 - **A forwarded pod can no longer let another origin read it with your session** (Roadmap Phase 167). The port-forward
   proxy now removes `Access-Control-Allow-Credentials` from everything a pod answers; the app's other `Access-Control-*`
   headers pass as before. Before, an app that allowed the origin of a page on a sibling subdomain, with credentials,
@@ -18,9 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than the one asked for.
 - **A WebSocket through the port-forward proxy is checked for its `Origin`** (Roadmap Phase 166). Before, a page on a
   sibling subdomain of the same domain could open a WebSocket into a forwarded pod with your session. Such a handshake
-  now gets `403` (the browser reports a failed connection, close code 1006). The page of the forwarded app, this site,
-  `CORS_ALLOWED_ORIGINS` and tools that send no `Origin` pass as before; with `cookie.sameSite: none` the forwarded
-  app's own WebSocket (`Origin: null`) is refused, as its writes already are. If a reverse proxy in front of Vinaire
+  now gets `403` (the browser reports a failed connection, close code 1006). This site, `CORS_ALLOWED_ORIGINS` and
+  tools that send no `Origin` pass as before. The forwarded app's own WebSocket (`Origin: null`) does not work: with
+  the default cookie the browser sends no session with it (`401`), with `cookie.sameSite: none` it is refused (`403`). If a reverse proxy in front of Vinaire
   changes the `Host` header, an upgrade from Vinaire's own address is refused, as the other WebSockets already are.
 
 ### Changed

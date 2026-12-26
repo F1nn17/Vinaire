@@ -26,6 +26,9 @@ so its guard rails live in `internal/api/portforward.go` and
   is not enough: the taken-over client connection is closed and read/write deadlines are set (`cuttable`), and a response
   cut mid-body is aborted, never finished. Audited `portforward-ended` with the reason. No idle or lifetime limit. As for
   the other streams, RBAC taken away mid-way does not close an open connection.
+- **The pod's interim (1xx) answers are never passed on** (Roadmap Phase 168): `httputil.ReverseProxy` would send them
+  with the pod's headers, past `ModifyResponse`, and clear the headers Vinaire had set. The transport gets a context
+  without the `httptrace` hook that does it; a new transport or wrapper must keep that.
 - The proxied page is served from Vinaire's own origin, so it is sandboxed:
   `Content-Security-Policy: sandbox` (opaque origin — it can't use the user's
   Vinaire session or API), the session `Cookie`/`Authorization` are **never**
