@@ -32,6 +32,8 @@ type Request struct {
 	Token        Secret  // optional if ControlPlane is set
 	Version      string
 	NodeName     string
+	// Dial opens the SSH sessions; nil means Dial (see ClusterRequest.Dial).
+	Dial DialFunc
 }
 
 // Hooks are the bits of Run that talk to the Kubernetes API, supplied by the
@@ -150,6 +152,8 @@ func run(ctx context.Context, job *Job, red *Redactor, req Request, hooks Hooks,
 		return "", err
 	}
 
+	dial := dialer(req.Dial)
+
 	// 1. Where does the join token come from?
 	serverURL, token := req.ServerURL, req.Token
 	if token == "" {
@@ -161,7 +165,7 @@ func run(ctx context.Context, job *Job, red *Redactor, req Request, hooks Hooks,
 		if err != nil {
 			return "", fmt.Errorf("control plane: %w", err)
 		}
-		cp, err := Dial(ctx, cpAddr, req.ControlPlane.Creds, req.ControlPlane.HostKeyFingerprint)
+		cp, err := dial(ctx, cpAddr, req.ControlPlane.Creds, req.ControlPlane.HostKeyFingerprint)
 		if err != nil {
 			return "", fmt.Errorf("control plane: %w", err)
 		}
@@ -190,7 +194,7 @@ func run(ctx context.Context, job *Job, red *Redactor, req Request, hooks Hooks,
 	if err != nil {
 		return "", err
 	}
-	node, err := Dial(ctx, addr, req.Node.Creds, req.Node.HostKeyFingerprint)
+	node, err := dial(ctx, addr, req.Node.Creds, req.Node.HostKeyFingerprint)
 	if err != nil {
 		return "", err
 	}
