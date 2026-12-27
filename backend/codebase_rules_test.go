@@ -580,6 +580,27 @@ func TestToolVersionsFileHasWhatTheInstallerNeeds(t *testing.T) {
 	}
 }
 
+// The Helm CLI that CI installs is the version of the SDK Vinaire renders charts with, so both render the same way. The
+// comment in tool-versions.env promises it; a dependency bump of go.mod alone would otherwise break the promise silently.
+func TestHelmCLIMatchesTheSDK(t *testing.T) {
+	versionIn := func(path, pattern string) string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := regexp.MustCompile(pattern).FindStringSubmatch(strings.ReplaceAll(string(b), "\r\n", "\n"))
+		if m == nil {
+			t.Fatalf("no Helm version found in %s", path)
+		}
+		return m[1]
+	}
+	cli := versionIn("../.github/tool-versions.env", `(?m)^HELM_VERSION=(\S+)$`)
+	sdk := versionIn("go.mod", `(?m)^\s*helm\.sh/helm/v3 v(\S+)`)
+	if cli != sdk {
+		t.Errorf("HELM_VERSION in .github/tool-versions.env is %s, helm.sh/helm/v3 in backend/go.mod is %s: update the version and its sha256", cli, sdk)
+	}
+}
+
 // "Who is this" is Session.OwnerKey (issuer + subject, or the pasted token), never a user name: two people can share a
 // preferred_username under different realms. A name may be shown and audited, but not used as a map key or an identity
 // (Roadmap Phase 101).
