@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New metric `vinaire_port_forward_grants` (no labels), with `portForward.domain` set.
 
 ### Fixed
+- **Every replica shows the same status of a native GitOps source** (Roadmap Phase 176). With two or more replicas only
+  the leader polls git, so the page alternated between its result ("OutOfSync", "waiting for you") and "Pending". The
+  result is now shared through a sealed document in Vinaire's own Secret (no new right), for display only: "Sync now"
+  still looks at git and the cluster itself. With several replicas an error's own text (from the API server, the
+  repository or a manifest) is no longer shown: the source and the object say what kind of error it was. A result
+  nobody has refreshed for too long, or that cannot be read, is shown as "Pending" with the reason, never as "Synced".
 - **With two or more replicas a new sign-in is no longer thrown back to the sign-in page** (Roadmap Phase 173). A replica
   that had not seen the login yet read the shared store for the first request and refused the others that arrived while it
   was reading. They now wait for a read that started after they arrived; unknown cookies still cost at most one such read
@@ -51,8 +57,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (fewer replicas, or a moved `spec.ordinals.start`) of one with `whenScaled: Delete`. Such a request gets `409` until it
   carries `"confirmClaimDeletion": true` (a git source also needs `"revision"`); `DELETE
   /api/v1/statefulsets/{namespace}/{name}` takes it in a JSON body. These routes now read the StatefulSet as the caller
-  first and refuse if they cannot, so a role with `delete` or `statefulsets/scale` needs `get` on StatefulSets too, and
-  Helm uninstall needs it for the release's StatefulSets. Cancelling an install whose release would take claims with it
+  first **when the request is not confirmed**, and refuse if they cannot: a role with `delete` or `statefulsets/scale`
+  and no `get` on StatefulSets now gets `403` for an unconfirmed delete or scale, and should be given `get`. A request
+  that carries `"confirmClaimDeletion": true` skips that look and is decided by the caller's own rights to delete or
+  scale, by design. An unconfirmed Helm uninstall is likewise refused if the release's StatefulSets cannot be read. Cancelling an install whose release would take claims with it
   leaves the release installed and says so. Automatic native sync does not apply such a StatefulSet: the source shows it
   as waiting for you, and the audit log records it. Argo CD "Sync now" asks whenever an out-of-sync StatefulSet has
   volume claims or cannot be looked at; **Argo CD's automatic sync is not covered**.

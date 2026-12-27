@@ -71,6 +71,12 @@ type Manager struct {
 	haveHash bool
 	// gen is bumped by every applyLocked (every local change of the configuration); see Sync.
 	gen atomic.Uint64
+
+	// the status document shared between replicas, as last read (shared.go)
+	sharedMu  sync.Mutex
+	shared    sharedDoc
+	sharedErr error
+	sharedAt  time.Time
 }
 
 type runtime struct {
@@ -83,6 +89,9 @@ type runtime struct {
 	lastKeys map[string]ObjectRef
 	warnings []string
 	heldSeen string // what was last put on record as waiting for a person
+	manual   bool   // the sync in progress, or the last one, was a "Sync now"
+	// sharedUpTo is the CheckedAt of the newest result of this replica that the shared document already covers
+	sharedUpTo time.Time
 }
 
 // NewManager builds a manager. store may be nil, in which case every write

@@ -246,6 +246,7 @@ func (m *Manager) Sources(cluster string) []SourceView {
 	for _, rt := range rts {
 		out = append(out, rt.view())
 	}
+	m.present(rts, out)
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
@@ -258,7 +259,14 @@ func (m *Manager) Source(id string) (SourceView, error) {
 	if !ok {
 		return SourceView{}, fmt.Errorf("source: %w", ErrNotFound)
 	}
-	return rt.view(), nil
+	return m.shownView(rt), nil
+}
+
+// shownView is a source as this replica shows it.
+func (m *Manager) shownView(rt *runtime) SourceView {
+	out := []SourceView{rt.view()}
+	m.present([]*runtime{rt}, out)
+	return out[0]
 }
 
 // Caller is who asked for a manual sync: the display name (untrusted text) and what else the audit record of what it
@@ -289,7 +297,7 @@ func (m *Manager) SyncNow(id string, by Caller) (SourceView, error) {
 	case rt.trigger <- by:
 	default: // one is already queued
 	}
-	return rt.view(), nil
+	return m.shownView(rt), nil
 }
 
 // PreviewClaims says what a "Sync now" of the source would delete volume claims of, at which commit, so the person can

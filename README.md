@@ -541,7 +541,9 @@ For the next release; what it brings is listed under `[Unreleased]` in the [chan
    some text is smaller or bolder, and buttons that were never drawn in some tables (for example **Remove** on Clusters) appear.
 5. **Scripts that delete or shrink StatefulSets may now get `409`.** Where volume claims would be deleted (retention policy
    `whenDeleted` or `whenScaled: Delete`), delete, scale, YAML update, Helm uninstall/upgrade/rollback and GitOps "Sync now"
-   need `"confirmClaimDeletion": true` in the request. A role that may delete or scale StatefulSets also needs `get` on them.
+   need `"confirmClaimDeletion": true` in the request. A role that may delete or scale StatefulSets should also have `get`
+   on them: without it an unconfirmed delete or scale is `403`. A confirmed one is decided by the right to delete or scale
+   alone, by design.
    Details in the [changelog](./CHANGELOG.md).
 
 **Upgrading to 1.7.0 — one thing to check if you run more than one replica** (full list in the [changelog](./CHANGELOG.md)). (1) With `replicaCount > 1` and `configMaxStaleness` unset, the limit is now `auto` (2 minutes, or four `configSyncInterval`s): a replica that cannot read or apply the saved settings for that long leaves the Service (`/readyz` 503) and refuses new sign-ins until it can; set `configMaxStaleness: "0"` to keep the old behaviour. With one replica nothing changes. (2) With the limit on, a cluster whose saved credentials were replaced elsewhere and could not be applied on a replica is dropped on that replica after the limit (that cluster only). (3) Audit records now carry `subject` and `kubernetesUser` next to the name; the audit page filters by it. (4) New, optional: `oidc.usernameClaim` and `oidc.offlineAccess` for a company's own OIDC provider (the name falls back to `name`, then `email`, when there is no `preferred_username`) — see [docs/sso.md](./docs/sso.md).

@@ -70,9 +70,14 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, by Caller) {
 	defer cancel()
 	src := rt.src
 	manual := by.Name != ""
-	rt.update(func(s *Status) { s.Phase = PhaseSyncing })
+	m.seed(rt)
+	rt.mu.Lock()
+	rt.status.Phase, rt.manual = PhaseSyncing, manual
+	rt.mu.Unlock()
+	// deferred first, so it runs last: whatever this sync ends with is what the other replicas are told
+	defer m.publish(rt)
 
-	var fail func(msg string)
+	var fail func(msg, shared string)
 	// what a repository holds is outside text: a panic on it fails this source's sync, not the process, and the
 	// next poll still happens
 	applying := false
@@ -82,7 +87,7 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, by Caller) {
 			return
 		}
 		err := safego.Report(safego.GitOps, v)
-		fail(err.Error())
+		fail(err.Error(), "the sync was interrupted by an internal error")
 		// some objects may have been applied before it: that stays on record
 		if applying && m.audit != nil {
 			who := "gitops:" + src.Name
@@ -98,9 +103,10 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, by Caller) {
 		}
 	}()
 
-	fail = func(msg string) {
+	// shared is what other replicas are told instead of msg, which may quote the repository or a server
+	fail = func(msg, shared string) {
 		rt.update(func(s *Status) {
-			s.Phase, s.Message = PhaseError, msg
+			s.Phase, s.Message, s.sharedMessage = PhaseError, msg, shared
 			t := m.now().UTC()
 			s.CheckedAt = &t
 		})
@@ -108,22 +114,22 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, by Caller) {
 
 	entry, ok := m.registry.Get(src.Cluster)
 	if !ok {
-		fail("the cluster is no longer registered")
+		fail("the cluster is no longer registered", "")
 		return
 	}
 	snap, err := m.fetcher.Fetch(ctx, src)
 	if err != nil {
-		fail("git: " + err.Error())
+		fail("git: "+err.Error(), "git: "+gitErrorText(err))
 		return
 	}
 	objs, err := ParseManifests(snap.Files)
 	if err != nil {
-		fail("manifests: " + err.Error())
+		fail("manifests: "+err.Error(), "manifests: the files couldn't be read as Kubernetes manifests")
 		return
 	}
 	ap, err := m.newApplier(entry.RESTConfigForToken(src.ApplyToken.Reveal()), src)
 	if err != nil {
-		fail(err.Error())
+		fail(err.Error(), "couldn't set up the client for the cluster")
 		return
 	}
 
@@ -204,6 +210,7 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, by Caller) {
 	}
 	rt.update(func(s *Status) {
 		s.Phase, s.Message, s.Revision = phase, msg, snap.Commit
+		s.sharedMessage, s.orphansUnknown = "", rt.lastKeys == nil
 		s.CheckedAt = &now
 		s.Objects = statuses
 		if applied > 0 {
@@ -265,6 +272,10 @@ func applyPending(ctx context.Context, ap Applier, objs []*unstructured.Unstruct
 				return true // held, not failed: nothing to retry
 			}
 			statuses[i].State, statuses[i].Message = StateError, err.Error()
+			var refused *applyError
+			if errors.As(err, &refused) {
+				statuses[i].reason = refused.reason
+			}
 			return false
 		}
 		statuses[i].State, statuses[i].Message, statuses[i].DeletesClaimsAt = StateSynced, "applied", nil
