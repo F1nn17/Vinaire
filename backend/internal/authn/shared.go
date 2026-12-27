@@ -119,6 +119,8 @@ type storedSession struct {
 	Username string `json:"u,omitempty"`
 	K8sUser  string `json:"k,omitempty"`
 	Expires  int64  `json:"e"`
+	// when the person signed in, in nanoseconds (several sign-ins can share a second); absent in sessions stored before
+	SignedIn int64 `json:"si,omitempty"`
 	// renewal (Phase 84); the whole blob is sealed
 	RefreshToken string `json:"r,omitempty"`
 	Subject      string `json:"s,omitempty"`
@@ -211,6 +213,9 @@ func (s *SharedStore) decode(sealed []byte, now time.Time) (*Session, bool) {
 	}
 	out := &Session{K8sToken: st.Token, Username: st.Username, KubernetesUser: st.K8sUser, ExpiresAt: exp,
 		RefreshToken: st.RefreshToken, Subject: st.Subject, Issuer: st.Issuer, Cluster: st.Cluster, Sid: st.Sid}
+	if st.SignedIn > 0 {
+		out.SignedInAt = time.Unix(0, st.SignedIn)
+	}
 	if st.TokenExpires > 0 {
 		out.TokenExpiresAt = time.Unix(st.TokenExpires, 0)
 	}
@@ -432,6 +437,9 @@ func (s *SharedStore) lookup(key, id string) (*Session, bool) {
 func encodeSession(sess *Session) ([]byte, error) {
 	st := storedSession{Token: sess.K8sToken, Username: sess.Username, K8sUser: sess.KubernetesUser, Expires: sess.ExpiresAt.Unix(),
 		RefreshToken: sess.RefreshToken, Subject: sess.Subject, Issuer: sess.Issuer, Cluster: sess.Cluster, Sid: sess.Sid}
+	if !sess.SignedInAt.IsZero() {
+		st.SignedIn = sess.SignedInAt.UnixNano()
+	}
 	if !sess.TokenExpiresAt.IsZero() {
 		st.TokenExpires = sess.TokenExpiresAt.Unix()
 	}
@@ -633,6 +641,8 @@ type SessionInfo struct {
 	Owner     string    `json:"owner"`
 	Username  string    `json:"username,omitempty"`
 	ExpiresAt time.Time `json:"expiresAt"`
+	// SignedInAt orders the sessions for the limit per identity; it is not part of the list an administrator sees.
+	SignedInAt time.Time `json:"-"`
 }
 
 func (s *SharedStore) List() []SessionInfo {
@@ -643,7 +653,7 @@ func (s *SharedStore) List() []SessionInfo {
 	out := make([]SessionInfo, 0, len(s.snap))
 	for k, v := range s.snap {
 		if v.ExpiresAt.After(now) {
-			out = append(out, SessionInfo{Ref: k[2:18], Owner: v.OwnerKey(), Username: v.Username, ExpiresAt: v.ExpiresAt})
+			out = append(out, SessionInfo{Ref: k[2:18], Owner: v.OwnerKey(), Username: v.Username, ExpiresAt: v.ExpiresAt, SignedInAt: v.SignedInAt})
 		}
 	}
 	return out

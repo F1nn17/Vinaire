@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New metric `vinaire_port_forward_grants` (no labels), with `portForward.domain` set.
 
 ### Fixed
+- **The limit of 10 sessions per person ends the oldest one** (Roadmap Phase 175; present since 1.5.0). Sessions were
+  ordered by when they expire, and every sign-in with one pasted token expires when the token does, so an arbitrary one
+  was ended. They are now ordered by when they were signed in, on every replica; a renewal keeps that time. Sessions
+  stored by an earlier version have none and are ended first. While replicas of both versions run, the older one still
+  ends an arbitrary session, and a session it renews loses its sign-in time and counts as oldest.
 - **With two or more replicas a new sign-in is no longer thrown back to the sign-in page** (Roadmap Phase 173). A replica
   that had not seen the login yet read the shared store for the first request and refused the others that arrived while it
   was reading. They now wait for a read that started after they arrived; unknown cookies still cost at most one such read
