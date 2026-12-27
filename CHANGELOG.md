@@ -24,6 +24,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New metric `vinaire_port_forward_grants` (no labels), with `portForward.domain` set.
 
 ### Fixed
+- **With several replicas a GitOps error now says where it is** (Roadmap Phase 178). Since Phase 176 the page named only
+  the kind, such as `(Invalid)`. It now adds, without any of the error's own text: for a refusal by the API server the
+  type and field of up to three causes (the path is cut before names a person chose, such as keys of a Secret's data or
+  labels); for a manifest the file and line; for git whether it was DNS, TLS, a timeout or refused access. The page says
+  how to read the full text yourself.
+- **The documented Redis ACL line works on Redis 7.0** (Roadmap Phase 177). It ended with `+client|setinfo`, a subcommand
+  Redis 7.0 does not know, so the whole `ACL SETUSER` was refused and no rights changed. The word is gone from the line in
+  the READMEs and in `docs/session-store`; on Redis 7.2 or newer it can be added separately
+  (`ACL SETUSER vinaire +client|setinfo`), and Vinaire works without it. CI now runs the documented line on Redis 7.0 and
+  7.4 and the session store's tests as that user.
 - **The limit of 10 sessions per person ends the oldest one** (Roadmap Phase 175; present since 1.5.0). Sessions were
   ordered by when they expire, and every sign-in with one pasted token expires when the token does, so an arbitrary one
   was ended. They are now ordered by when they were signed in, on every replica; a renewal keeps that time. Sessions
@@ -33,7 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the leader polls git, so the page alternated between its result ("OutOfSync", "waiting for you") and "Pending". The
   result is now shared through a sealed document in Vinaire's own Secret (no new right), for display only: "Sync now"
   still looks at git and the cluster itself. With several replicas an error's own text (from the API server, the
-  repository or a manifest) is no longer shown: the source and the object say what kind of error it was. A result
+  repository or a manifest) is no longer shown: the source and the object say what kind of error it was (and, since
+  Phase 178, where). A result
   nobody has refreshed for too long, or that cannot be read, is shown as "Pending" with the reason, never as "Synced".
 - **With two or more replicas a new sign-in is no longer thrown back to the sign-in page** (Roadmap Phase 173). A replica
   that had not seen the login yet read the shared store for the first request and refused the others that arrived while it

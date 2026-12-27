@@ -150,7 +150,7 @@ func (a *dynamicApplier) Check(ctx context.Context, obj *unstructured.Unstructur
 		st.State = StateMissing
 		return st
 	case err != nil:
-		st.Message, st.reason = apiMessage(err), errorKind(err)
+		st.Message, st.reason, st.cause = apiMessage(err), errorKind(err), causeSummary(err)
 		return st
 	}
 	body, err := u.MarshalJSON()
@@ -161,11 +161,11 @@ func (a *dynamicApplier) Check(ctx context.Context, obj *unstructured.Unstructur
 	dry, err := res.Patch(ctx, u.GetName(), types.ApplyPatchType, body, a.patchOptions(true))
 	switch {
 	case apierrors.IsConflict(err):
-		st.State, st.reason = StateOutOfSync, errorKind(err)
+		st.State, st.reason, st.cause = StateOutOfSync, errorKind(err), causeSummary(err)
 		st.Message = apiMessage(err) + " — enable \"take over\" on the source to let it adopt those fields"
 		return st
 	case err != nil:
-		st.Message, st.reason = apiMessage(err), errorKind(err)
+		st.Message, st.reason, st.cause = apiMessage(err), errorKind(err), causeSummary(err)
 		return st
 	}
 	if sameContent(live, dry) {
@@ -237,7 +237,7 @@ func (a *dynamicApplier) Apply(ctx context.Context, obj *unstructured.Unstructur
 		if apierrors.IsConflict(err) && !a.force {
 			msg += " — enable \"take over\" on the source to let it overwrite fields other tools changed"
 		}
-		return &applyError{msg: msg, reason: errorKind(err)}
+		return &applyError{msg: msg, reason: errorKind(err), cause: causeSummary(err)}
 	}
 	return nil
 }
@@ -246,6 +246,7 @@ func (a *dynamicApplier) Apply(ctx context.Context, obj *unstructured.Unstructur
 type applyError struct {
 	msg    string
 	reason metav1.StatusReason
+	cause  string
 }
 
 func (e *applyError) Error() string { return e.msg }
@@ -256,11 +257,11 @@ func (a *dynamicApplier) refuseIfClaimsDeleted(ctx context.Context, res dynamic.
 		return nil // it is created: there is nothing to remove
 	}
 	if err != nil {
-		return errors.New("not applied, the volume claims couldn't be checked: " + apiMessage(err))
+		return &applyError{msg: "not applied, the volume claims couldn't be checked: " + apiMessage(err), reason: errorKind(err), cause: causeSummary(err)}
 	}
 	dry, err := res.Patch(ctx, name, types.ApplyPatchType, body, a.patchOptions(true))
 	if err != nil {
-		return errors.New("not applied, the volume claims couldn't be checked: " + apiMessage(err))
+		return &applyError{msg: "not applied, the volume claims couldn't be checked: " + apiMessage(err), reason: errorKind(err), cause: causeSummary(err)}
 	}
 	_, deletes, err := claimsDeleted(live, dry)
 	if err != nil {

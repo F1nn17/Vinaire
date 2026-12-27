@@ -296,6 +296,16 @@ function SourceCard({
           {st.message}
         </div>
       )}
+      {st.detailsWithheld && (
+        <div className="mt-2 text-[11.5px] text-text-muted">
+          {t(
+            "With several replicas the full error text isn't shown. To read it, run this in a checkout of the repository, with your own rights: {command}",
+            {
+              command: `kubectl apply --server-side --dry-run=server --field-manager=vinaire-gitops ${s.recurse ? "-R " : ""}-f ${s.path || "."}`,
+            },
+          )}
+        </div>
+      )}
       {waiting.length > 0 && (
         <div className="mt-2 rounded-md border border-warn/30 bg-surface-2 p-2 text-[11.5px] text-warn">
           {t(

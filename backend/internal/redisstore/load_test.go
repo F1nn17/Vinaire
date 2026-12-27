@@ -46,7 +46,8 @@ func TestRealRedisTwoThousandSessionsLoginAndRenewUnderLoad(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	keys, _ := b.c.HLen(t.Context(), b.hash).Result()
+	// counted by the administrator: the store itself never asks for HLEN
+	keys, _ := adminClient(t).HLen(t.Context(), b.hash).Result()
 	t.Logf("%d logins + renewals by %d goroutines: %v in all, slowest login %v, %d sessions stored", goroutines*each, goroutines, time.Since(start), slowest, keys)
 	if keys != goroutines*each {
 		t.Fatalf("stored %d, want %d", keys, goroutines*each)

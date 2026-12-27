@@ -520,12 +520,14 @@ For the next release; what it brings is listed under `[Unreleased]` in the [chan
    (the line replaces the user's rules and passwords, so put your password instead of `CHANGE-ME`):
 
    ```
-   ACL SETUSER vinaire reset on >CHANGE-ME ~vinaire:sessions* resetchannels +ping +exists +get +set +del +incr +incrby +pttl +pexpire +hget +hgetall +hset +hdel +multi +exec +watch +unwatch +eval +evalsha +wait +info +client|setinfo
+   ACL SETUSER vinaire reset on >CHANGE-ME ~vinaire:sessions* resetchannels +ping +exists +get +set +del +incr +incrby +pttl +pexpire +hget +hgetall +hset +hdel +multi +exec +watch +unwatch +eval +evalsha +wait +info
    ```
 
    `vinaire` is the user in `sessions.redis.username`, and `vinaire:sessions*` covers the keys of the default
    `sessions.redis.keyPrefix` (`vinaire`): change both to yours. With `sessions.redis.db` other than 0 add `+select`.
-   `+client|setinfo` only lets the client library report its name; without it Vinaire works and Redis logs a denial. If your
+   CI runs this line on Redis 7.0 and 7.4. On Redis 7.2 or newer you may also run `ACL SETUSER vinaire +client|setinfo`, so that
+   the client library's attempt to report its name is not refused into `ACL LOG`; Vinaire works without it (7.0 does not know
+   this subcommand and refuses the command). If your
    Redis keeps users in a file, save it (`ACL SAVE`, or edit the file). A Sentinel's own users are not covered by this line.
 2. **The default memory limit is now 1Gi** (was 512Mi), and `--reuse-values` keeps the old 512Mi. To take the new one add
    `--set resources.limits.memory=1Gi` (or set it in your values file). Clusters near 5000 pods need more, see

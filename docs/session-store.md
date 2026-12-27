@@ -62,16 +62,23 @@ Every right Vinaire needs, in one line (run in `redis-cli` as an administrator o
 passwords):
 
 ```
-ACL SETUSER vinaire reset on >CHANGE-ME ~vinaire:sessions* resetchannels +ping +exists +get +set +del +incr +incrby +pttl +pexpire +hget +hgetall +hset +hdel +multi +exec +watch +unwatch +eval +evalsha +wait +info +client|setinfo
+ACL SETUSER vinaire reset on >CHANGE-ME ~vinaire:sessions* resetchannels +ping +exists +get +set +del +incr +incrby +pttl +pexpire +hget +hgetall +hset +hdel +multi +exec +watch +unwatch +eval +evalsha +wait +info
 ```
 
 Put your password instead of `CHANGE-ME`; `vinaire` is `sessions.redis.username`, `vinaire:sessions*` covers the keys of the
-default `keyPrefix`. With `db` other than 0 add `+select`. `+client|setinfo` is optional (the client library's name).
+default `keyPrefix`. With `db` other than 0 add `+select`.
+
+On Redis 7.2 or newer you may also run `ACL SETUSER vinaire +client|setinfo`, so that the client library's attempt to report
+its name is not refused into `ACL LOG`; Vinaire works without it. Redis 7.0 does not know this subcommand and refuses the
+command.
+
+**Versions.** CI takes the line from these documents, runs it on Redis 7.0.15 and 7.4.12 and runs the session store's tests
+as that user (job `redis-acl`, `backend/internal/redisstore/acl_test.go`). Older versions are not checked, and the project
+states no minimum Redis version.
 
 Checked 2026-12-25 against Redis 7.4 with one replica, without TLS and without Sentinel: the session store's calls and its
-real-Redis tests run under this user, and taking away any one command makes a call fail, except `unwatch` and `client|setinfo`,
-whose refusals are ignored by the client library. The load test among them also counts fields with `HLEN`, which Vinaire itself
-does not use. Not checked: an ACL user together with Sentinel, and the running application (only its store code).
+real-Redis tests run under this user, and taking away any one command makes a call fail, except `unwatch`, whose refusal is
+ignored by the client library. Not checked: an ACL user together with Sentinel, and the running application (only its store code).
 
 ## Sentinel: a failover without a change in Vinaire
 

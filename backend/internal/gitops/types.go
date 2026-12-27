@@ -105,6 +105,7 @@ type ObjectStatus struct {
 	DeletesClaimsAt *int32 `json:"deletesClaimsAt,omitempty"`
 	// reason is the API error behind Message, the only part of it other replicas are told (shared.go).
 	reason metav1.StatusReason
+	cause  string // the API error's causes in fixed words (cause.go)
 }
 
 // Status is what the last poll found.
@@ -120,6 +121,8 @@ type Status struct {
 	// Native mode never deletes (no pruning), so they stay in the cluster; this
 	// is only a list, kept in memory for as long as Vinaire runs.
 	Orphans []ObjectRef `json:"orphans,omitempty"`
+	// DetailsWithheld: with several replicas an error's own text was replaced by its cause in fixed words (cause.go).
+	DetailsWithheld bool `json:"detailsWithheld,omitempty"`
 	// sharedMessage replaces Message for other replicas when Message carries an error's own text (shared.go);
 	// orphansUnknown says this replica had no earlier sync to compare with.
 	sharedMessage  string
