@@ -276,6 +276,12 @@ existing Applications alone.
 For an `https` page on a plain-http request behind a proxy that is not in `trustedProxies`: warn, do not refuse. Refusing
 would break installations that work today.
 
+## GitOps status on several replicas (owner's decision, Roadmap Phase 176)
+
+Every replica shows what the last sync found. It goes through a document in Vinaire's own Secret, within the rights the
+ServiceAccount already has; it is for display only, and "Sync now" decides from its own check. An error's own text is not
+put into it, because it can quote a manifest: the price is that several replicas show only the kind of an error.
+
 ## Working with agents
 
 - Work through phases one after another in a session until the context fills, then continue in a new one. Each phase ends with a commit, a CHANGELOG.md entry and a short summary (done / checked / left).

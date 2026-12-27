@@ -150,7 +150,7 @@ func (a *dynamicApplier) Check(ctx context.Context, obj *unstructured.Unstructur
 		st.State = StateMissing
 		return st
 	case err != nil:
-		st.Message = apiMessage(err)
+		st.Message, st.reason = apiMessage(err), errorKind(err)
 		return st
 	}
 	body, err := u.MarshalJSON()
@@ -161,11 +161,11 @@ func (a *dynamicApplier) Check(ctx context.Context, obj *unstructured.Unstructur
 	dry, err := res.Patch(ctx, u.GetName(), types.ApplyPatchType, body, a.patchOptions(true))
 	switch {
 	case apierrors.IsConflict(err):
-		st.State = StateOutOfSync
+		st.State, st.reason = StateOutOfSync, errorKind(err)
 		st.Message = apiMessage(err) + " — enable \"take over\" on the source to let it adopt those fields"
 		return st
 	case err != nil:
-		st.Message = apiMessage(err)
+		st.Message, st.reason = apiMessage(err), errorKind(err)
 		return st
 	}
 	if sameContent(live, dry) {
@@ -237,10 +237,18 @@ func (a *dynamicApplier) Apply(ctx context.Context, obj *unstructured.Unstructur
 		if apierrors.IsConflict(err) && !a.force {
 			msg += " — enable \"take over\" on the source to let it overwrite fields other tools changed"
 		}
-		return errors.New(msg)
+		return &applyError{msg: msg, reason: errorKind(err)}
 	}
 	return nil
 }
+
+// applyError is a refused write: the API server's explanation, and its kind.
+type applyError struct {
+	msg    string
+	reason metav1.StatusReason
+}
+
+func (e *applyError) Error() string { return e.msg }
 
 func (a *dynamicApplier) refuseIfClaimsDeleted(ctx context.Context, res dynamic.ResourceInterface, name string, body []byte) error {
 	live, err := res.Get(ctx, name, metav1.GetOptions{})

@@ -195,7 +195,8 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
   **The same rule holds for the other StatefulSet writes** (`internal/api`): delete (`whenDeleted: Delete`,
   `delete-statefulset-refused`), scale (`scale-refused`) and the generic YAML update (`apply-update-refused`, fewer
   replicas or a moved `spec.ordinals.start`) each look as the caller first, refuse what they cannot check and take the
-  same `confirmClaimDeletion`. A new write that can delete or shrink a StatefulSet asks `internal/scaledown` too. Around the install:
+  same `confirmClaimDeletion` (a confirmed delete or scale skips the look and is decided by the caller's own RBAC, by
+  design: no `get` on StatefulSets is needed for it). A new write that can delete or shrink a StatefulSet asks `internal/scaledown` too. Around the install:
   - `POST /api/v1/catalog/install/preflight` renders the chart **client-side**
     and asks the cluster, with a `SelfSubjectAccessReview` **as the caller**,
     whether they may `get`/`create` every kind it contains — nothing is written.
@@ -277,7 +278,11 @@ Words like "above" refer to the order these texts had in AGENTS.md before Roadma
     (`gitops-sync-refused`) and the worker writes nothing. `Applier.Apply` looks again right before the write, and what
     cannot be checked is not applied. Argo CD "Sync now" (same flag, `gitops-argocd-sync-refused`) asks when an
     out-of-sync StatefulSet has claim templates or cannot be read as the caller; Argo CD's automatic sync is out of
-    Vinaire's hands. Audited as `gitops-mode`, `gitops-source-create` /
+    Vinaire's hands. **Shared status (Roadmap Phase 176, `internal/gitops/shared.go`):** with several replicas each
+    sync's result is written to the document `gitops-status` of Vinaire's own Secret (the existing get/update, sealed,
+    version-checked, logged), so every replica shows the same. Display only: nothing is decided from it. It holds object
+    names, states and fixed sentences — never a credential, a manifest's content or an error's own text — is bounded in
+    size, and an old or unreadable one is shown as unknown, never as Synced. Audited as `gitops-mode`, `gitops-source-create` /
     `gitops-source-delete` (repo, revision, path, who it applies as — no
     tokens), `gitops-sync-now`, `gitops-argocd-sync`, and — from the background
     worker, as `gitops:<source>` or the person who clicked Sync now (with their

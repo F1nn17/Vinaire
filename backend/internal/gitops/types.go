@@ -12,6 +12,8 @@ package gitops
 import (
 	"regexp"
 	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // Mode is a cluster's GitOps setting.
@@ -101,6 +103,8 @@ type ObjectStatus struct {
 	// DeletesClaimsAt is set on a StatefulSet that waits for a person: applying would leave it this many replicas and
 	// delete the volume claims of the pods taken away (Roadmap Phase 172).
 	DeletesClaimsAt *int32 `json:"deletesClaimsAt,omitempty"`
+	// reason is the API error behind Message, the only part of it other replicas are told (shared.go).
+	reason metav1.StatusReason
 }
 
 // Status is what the last poll found.
@@ -116,6 +120,10 @@ type Status struct {
 	// Native mode never deletes (no pruning), so they stay in the cluster; this
 	// is only a list, kept in memory for as long as Vinaire runs.
 	Orphans []ObjectRef `json:"orphans,omitempty"`
+	// sharedMessage replaces Message for other replicas when Message carries an error's own text (shared.go);
+	// orphansUnknown says this replica had no earlier sync to compare with.
+	sharedMessage  string
+	orphansUnknown bool
 }
 
 // SourceView is a Source as the API shows it: no credentials, only whether they

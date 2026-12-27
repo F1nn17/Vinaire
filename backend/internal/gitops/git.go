@@ -199,6 +199,13 @@ func (GitFetcher) Fetch(ctx context.Context, src Source) (*Snapshot, error) {
 	return nil, friendlyGitError(lastErr)
 }
 
+// The fetch failures with a sentence of our own.
+var (
+	errNeedsToken   = errors.New("the repository needs a (valid) access token")
+	errRepoNotFound = errors.New("repository not found — check the URL, and the token if it is private")
+	errNoSuchRef    = errors.New("the repository has no such branch or tag")
+)
+
 // friendlyGitError turns go-git's terse errors into something a person can act on.
 func friendlyGitError(err error) error {
 	switch {
@@ -207,11 +214,11 @@ func friendlyGitError(err error) error {
 	case errors.Is(err, ErrCloneTooLarge) || strings.Contains(err.Error(), "download limit"):
 		return ErrCloneTooLarge
 	case errors.Is(err, transport.ErrAuthenticationRequired), errors.Is(err, transport.ErrAuthorizationFailed):
-		return errors.New("the repository needs a (valid) access token")
+		return errNeedsToken
 	case errors.Is(err, transport.ErrRepositoryNotFound):
-		return errors.New("repository not found — check the URL, and the token if it is private")
+		return errRepoNotFound
 	case strings.Contains(err.Error(), "couldn't find remote ref"):
-		return errors.New("the repository has no such branch or tag")
+		return errNoSuchRef
 	}
 	return err
 }
