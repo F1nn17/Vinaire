@@ -12,11 +12,11 @@
     "format:check": "prettier --check .",
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:theme": "node scripts/check-theme.mjs",
-    "test:unit": "node --test --experimental-strip-types src/lib/*.test.ts",
+    "test:unit": "node --test --experimental-strip-types src/lib/*.test.ts src/lib/i18n/*.test.ts",
     "test:components": "vitest run",
     "test:screens-coverage": "vitest run --coverage",
     "check:bundle": "node scripts/check-bundle.mjs",
-    "test:coverage": "node --test --experimental-strip-types --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info src/lib/*.test.ts",
+    "test:coverage": "node --test --experimental-strip-types --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info src/lib/*.test.ts src/lib/i18n/*.test.ts",
     "gen:keycloak-theme": "node scripts/gen-keycloak-theme.mjs",
     "check:keycloak-theme": "node scripts/gen-keycloak-theme.mjs --check",
     "test:e2e": "playwright test"

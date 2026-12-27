@@ -287,6 +287,11 @@ closed lists: for an API error the reason and up to three causes' type and field
 the cause's message); for a manifest the file, the line and one of a few sentences; for git the kind of failure. The full
 text is read with `kubectl apply --server-side --dry-run=server`, with the reader's own rights.
 
+**Phase 179 (audit № 16, VNR-31):** the command the page suggests names the source's namespace (`-n`, `default` when the
+source has none). Vinaire applies an object without `metadata.namespace` there, while `kubectl` would take its own current
+one and could answer "applied" where Vinaire meets a conflict. `kubectl -n` refuses a file that names another namespace,
+so the page says to run such a file without it.
+
 ## Working with agents
 
 - Work through phases one after another in a session until the context fills, then continue in a new one. Each phase ends with a commit, a CHANGELOG.md entry and a short summary (done / checked / left).
