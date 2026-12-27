@@ -292,6 +292,14 @@ source has none). Vinaire applies an object without `metadata.namespace` there, 
 one and could answer "applied" where Vinaire meets a conflict. `kubectl -n` refuses a file that names another namespace,
 so the page says to run such a file without it.
 
+**Phase 180 (audit № 16, VNR-32):** an unknown field or a value of the wrong type comes back from the API server as a
+500 with no reason and no details, only a text. It is recognised by how it starts and put into fixed words (`a field the
+schema doesn't know`, `a value of the wrong type`); the field path goes through the same closed list, an unknown field's
+only up to its parent. The text is matched, never passed on. A wording that isn't recognised ends in "the manifest doesn't
+match the schema", and `backend/integration/gitops_cause_test.go` fails against the real API server of the CI cluster, so
+an upgrade that changes the wording is noticed. A kind the cluster doesn't serve is told apart from API discovery that
+failed.
+
 ## Working with agents
 
 - Work through phases one after another in a session until the context fills, then continue in a new one. Each phase ends with a commit, a CHANGELOG.md entry and a short summary (done / checked / left).

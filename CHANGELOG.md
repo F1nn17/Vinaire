@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   type and field of up to three causes (the path is cut before names a person chose, such as keys of a Secret's data or
   labels); for a manifest the file and line; for git whether it was DNS, TLS, a timeout or refused access. The page says
   how to read the full text yourself.
+- **With several replicas a GitOps error also says when a manifest doesn't fit the schema, or its kind is unknown**
+  (Roadmap Phase 180). Three common errors showed no cause: a field the schema doesn't know, a value of the wrong type
+  (both now with the field's path, without the unknown name) and a kind the cluster doesn't serve ("is its
+  CustomResourceDefinition installed?"). A failed API discovery is no longer reported as an unknown kind, on one replica
+  either. None of the error's own text is shared or logged.
 - **The documented Redis ACL line works on Redis 7.0** (Roadmap Phase 177). It ended with `+client|setinfo`, a subcommand
   Redis 7.0 does not know, so the whole `ACL SETUSER` was refused and no rights changed. The word is gone from the line in
   the READMEs and in `docs/session-store`; on Redis 7.2 or newer it can be added separately

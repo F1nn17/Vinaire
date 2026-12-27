@@ -130,16 +130,18 @@ func safeFieldPath(field string) string {
 }
 
 // causeSummary names up to maxCauses of an API error's causes by their type and the safe part of their field, never by
-// their message.
+// their message. A refusal by the schema has neither a reason nor causes, only a text: schemaCause.
 func causeSummary(err error) string {
 	var st apierrors.APIStatus
-	if !errors.As(err, &st) || st.Status().Details == nil {
+	if !errors.As(err, &st) {
 		return ""
 	}
-	var parts []string
-	seen := map[string]bool{}
-	more := 0
-	for _, c := range st.Status().Details.Causes {
+	status := st.Status()
+	if status.Details == nil {
+		return schemaCause(status.Message)
+	}
+	var found []string
+	for _, c := range status.Details.Causes {
 		if !safeCauseTypes[string(c.Type)] {
 			continue
 		}
@@ -147,6 +149,17 @@ func causeSummary(err error) string {
 		if f := safeFieldPath(c.Field); f != "" {
 			p += " at " + f
 		}
+		found = append(found, p)
+	}
+	return joinCauses(found)
+}
+
+// joinCauses is the first maxCauses different causes, and how many more there are.
+func joinCauses(found []string) string {
+	var parts []string
+	seen := map[string]bool{}
+	more := 0
+	for _, p := range found {
 		switch {
 		case seen[p]:
 		case len(parts) < maxCauses:
@@ -160,6 +173,100 @@ func causeSummary(err error) string {
 		parts = append(parts, fmt.Sprintf("and %d more", more))
 	}
 	return clip(strings.Join(parts, "; "), maxCauseText)
+}
+
+// The sentences other replicas are told about a manifest the cluster couldn't take at all (Roadmap Phase 180, audit
+// VNR-32). Kubernetes says it in text only, so the text is matched — and never passed on: only these, and a field path
+// through safeFieldPath. A wording this doesn't know ends in causeSchema (backend/integration/gitops_cause_test.go
+// notices that against a real API server).
+const (
+	causeUnknownField = "a field the schema doesn't know"
+	causeWrongType    = "a value of the wrong type"
+	causeSchema       = "the manifest doesn't match the schema"
+	causeUnknownKind  = "the cluster doesn't serve this kind — is its CustomResourceDefinition installed?"
+	causeDiscovery    = "the cluster's API discovery failed"
+
+	// how the API server's answer to a server-side apply of an object that doesn't fit its schema starts
+	schemaErrorStart = "failed to create typed patch object"
+)
+
+// schemaCause reads "<start> (<ns/name>; <kind>): .path: complaint", or "…): errors:" with a line for each. A path can
+// quote values ([name="…"]) and an unknown field's name is the manifest's own word.
+func schemaCause(message string) string {
+	if !strings.HasPrefix(message, schemaErrorStart) {
+		return ""
+	}
+	_, body, ok := strings.Cut(message, "): ")
+	if !ok {
+		return causeSchema
+	}
+	lines := []string{body}
+	if list, ok := strings.CutPrefix(body, "errors:"); ok {
+		lines = strings.Split(list, "\n")
+	}
+	var found []string
+	for _, line := range lines {
+		// anything else is the rest of a value that held a line break
+		if line = strings.TrimSpace(line); strings.HasPrefix(line, ".") {
+			found = append(found, schemaLine(line))
+		}
+	}
+	if len(found) == 0 {
+		return causeSchema
+	}
+	return joinCauses(found)
+}
+
+// schemaLine is one ".path: complaint" in fixed words.
+func schemaLine(line string) string {
+	path, complaint, ok := cutPath(line)
+	switch {
+	case !ok:
+	case strings.HasPrefix(complaint, "expected "):
+		if f := safeFieldPath(path); f != "" {
+			return causeWrongType + " at " + f
+		}
+		return causeWrongType
+	case complaint == "field not declared in schema":
+		// the last name is the unknown one: the path goes up to its parent
+		if f := safeFieldPath(path[:max(strings.LastIndexByte(path, '.'), 0)]); f != "" {
+			if !strings.HasSuffix(f, "…") && !strings.HasSuffix(f, "[…]") {
+				f += "…"
+			}
+			return causeUnknownField + " at " + f
+		}
+		return causeUnknownField
+	}
+	return causeSchema
+}
+
+// cutPath cuts at the first ": " that is not inside a list item's "[…]".
+func cutPath(line string) (path, complaint string, ok bool) {
+	for i := 0; i < len(line); i++ {
+		switch {
+		case line[i] == '[':
+			end := bracketEnd(line[i:])
+			if end < 0 {
+				return "", "", false
+			}
+			i += end
+		case strings.HasPrefix(line[i:], ": "):
+			return line[:i], line[i+2:], true
+		}
+	}
+	return "", "", false
+}
+
+// CheckCause and ApplyCause are the cause in fixed words that other replicas would be told about what Check found or
+// Apply returned. Exported for the test against a real API server.
+func CheckCause(st ObjectStatus) string { return st.cause }
+
+func ApplyCause(err error) string {
+	var refused *applyError
+	if errors.As(err, &refused) {
+		return refused.cause
+	}
+	return ""
 }
 
 // inParentheses is the kind of an API error and its safe causes, as the end of a sentence.
