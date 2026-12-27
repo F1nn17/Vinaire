@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/discovery/cached/memory"
@@ -85,7 +86,7 @@ func (a *dynamicApplier) prepare(obj *unstructured.Unstructured) (*unstructured.
 	gvk := obj.GroupVersionKind()
 	mapping, err := a.mapper.RESTMapping(gvk.GroupKind(), gvk.Version)
 	if err != nil {
-		return nil, nil, fmt.Errorf("the cluster doesn't serve %s: %w", gvk, err)
+		return nil, nil, a.mappingError(gvk, err)
 	}
 	u := obj.DeepCopy()
 	for _, f := range []string{"status"} {
@@ -118,6 +119,23 @@ func (a *dynamicApplier) prepare(obj *unstructured.Unstructured) (*unstructured.
 	return u, res, nil
 }
 
+// mappingError says why an object's kind couldn't be found: the cluster doesn't serve it, or it couldn't be asked.
+func (a *dynamicApplier) mappingError(gvk schema.GroupVersionKind, err error) error {
+	unknown := meta.IsNoMatchError(err)
+	if unknown {
+		// The mapper leaves out a group that failed to answer, so its kinds look unknown: ask for the group itself.
+		_, asked := a.cache.ServerResourcesForGroupVersion(gvk.GroupVersion().String())
+		if asked != nil && !errors.Is(asked, memory.ErrCacheNotFound) && !apierrors.IsNotFound(asked) {
+			unknown, err = false, asked
+		}
+	}
+	if unknown {
+		return &applyError{msg: fmt.Sprintf("the cluster doesn't serve %s: %v", gvk, err), cause: causeUnknownKind}
+	}
+	return &applyError{msg: fmt.Sprintf("couldn't ask the cluster whether it serves %s: %v", gvk, err),
+		reason: errorKind(err), cause: causeDiscovery}
+}
+
 func statusOf(obj *unstructured.Unstructured, state, msg string) ObjectStatus {
 	ref := refOf(obj)
 	return ObjectStatus{ObjectRef: ref, State: state, Message: msg}
@@ -141,7 +159,12 @@ func (a *dynamicApplier) patchOptions(dryRun bool) metav1.PatchOptions {
 func (a *dynamicApplier) Check(ctx context.Context, obj *unstructured.Unstructured) ObjectStatus {
 	u, res, err := a.prepare(obj)
 	if err != nil {
-		return statusOf(obj, StateError, err.Error())
+		st := statusOf(obj, StateError, err.Error())
+		var refused *applyError
+		if errors.As(err, &refused) {
+			st.reason, st.cause = refused.reason, refused.cause
+		}
+		return st
 	}
 	st := statusOf(u, StateError, "")
 	live, err := res.Get(ctx, u.GetName(), metav1.GetOptions{})
@@ -242,7 +265,7 @@ func (a *dynamicApplier) Apply(ctx context.Context, obj *unstructured.Unstructur
 	return nil
 }
 
-// applyError is a refused write: the API server's explanation, and its kind.
+// applyError is an object that couldn't be written: the explanation, its kind and its cause in fixed words.
 type applyError struct {
 	msg    string
 	reason metav1.StatusReason

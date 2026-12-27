@@ -25,6 +25,8 @@ import { AddSourceModal } from "@/components/gitops/AddSourceModal";
 import { ClaimDeletionConfirm } from "@/components/workloads/ClaimDeletionConfirm";
 import { claimDeletionOf, type ClaimDeletion } from "@/lib/api/claims";
 import { t } from "@/lib/i18n/translate";
+import { getLang } from "@/lib/i18n/state";
+import { gitopsRu } from "@/lib/i18n/gitops";
 import { PlusIcon } from "@/components/icons";
 import type { StatusColor } from "@/lib/types";
 
@@ -48,16 +50,20 @@ function phaseColor(p: Phase): StatusColor {
   return "warn";
 }
 
+// what the backend composed, in the interface's language
+const said = (message: string) =>
+  getLang() === "ru" ? gitopsRu(message) : message;
+
 function ago(iso?: string): string {
   if (!iso) return "—";
   const s = Math.max(
     0,
     Math.round((Date.now() - new Date(iso).getTime()) / 1000),
   );
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.round(s / 60)}m ago`;
-  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
-  return `${Math.round(s / 86400)}d ago`;
+  if (s < 60) return t("{n}s ago", { n: s });
+  if (s < 3600) return t("{n}m ago", { n: Math.round(s / 60) });
+  if (s < 86400) return t("{n}h ago", { n: Math.round(s / 3600) });
+  return t("{n}d ago", { n: Math.round(s / 86400) });
 }
 
 export default function GitOpsPage() {
@@ -114,7 +120,7 @@ export default function GitOpsPage() {
           <div className="text-xs text-text-muted">{modeHelp[data.mode]}</div>
           {data.warning && (
             <div className="rounded-lg border border-warn/30 bg-surface-2 p-3 text-xs text-warn">
-              {data.warning}
+              {said(data.warning)}
             </div>
           )}
           {data.mode === "native" && (
@@ -156,7 +162,9 @@ function NativeSection({
       await removeGitSource(removing.id);
       onToast({
         type: "success",
-        message: `"${removing.name}" removed. What it applied stays in the cluster.`,
+        message: t('"{name}" removed. What it applied stays in the cluster.', {
+          name: removing.name,
+        }),
       });
       setRemoving(null);
       onChanged();
@@ -206,7 +214,10 @@ function NativeSection({
       <ConfirmModal
         open={removing !== null}
         title="Remove this source?"
-        message={`Vinaire stops syncing "${removing?.name}". Objects it already applied are not deleted from the cluster.`}
+        message={t(
+          'Vinaire stops syncing "{name}". Objects it already applied are not deleted from the cluster.',
+          { name: removing?.name ?? "" },
+        )}
         confirmLabel="Remove"
         danger
         busy={busy}
@@ -293,7 +304,7 @@ function SourceCard({
         <div
           className={`mt-2 text-xs ${st.phase === "Error" ? "text-err" : "text-text-muted"}`}
         >
-          {st.message}
+          {said(st.message)}
         </div>
       )}
       {st.detailsWithheld && (
@@ -301,8 +312,13 @@ function SourceCard({
           {t(
             "With several replicas the full error text isn't shown. To read it, run this in a checkout of the repository, with your own rights: {command}",
             {
-              command: `kubectl apply --server-side --dry-run=server --field-manager=vinaire-gitops ${s.recurse ? "-R " : ""}-f ${s.path || "."}`,
+              // the namespace and path pass the backend's strict patterns, which
+              // leave a shell nothing to interpret; "default" is its own fallback
+              command: `kubectl apply --server-side --dry-run=server --field-manager=vinaire-gitops -n ${s.namespace || "default"} ${s.recurse ? "-R " : ""}-f ${s.path || "."}`,
             },
+          )}{" "}
+          {t(
+            "kubectl refuses a file that names another namespace: run the command for that file alone, without -n.",
           )}
         </div>
       )}
@@ -327,29 +343,32 @@ function SourceCard({
           key={w}
           className="mt-2 rounded-md border border-warn/30 bg-surface-2 p-2 text-[11.5px] text-warn"
         >
-          {w}
+          {said(w)}
         </div>
       ))}
 
       <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[11.5px] text-text-muted">
         <span>
-          commit{" "}
+          {t("commit")}{" "}
           <span className="font-mono">{st.revision?.slice(0, 7) || "—"}</span>
         </span>
         <span>
-          applied{" "}
+          {t("applied")}{" "}
           <span className="font-mono">
             {st.appliedRevision?.slice(0, 7) || "—"}
           </span>
         </span>
-        <span>checked {ago(st.checkedAt)}</span>
-        <span>last applied {ago(st.syncedAt)}</span>
+        <span>{t("checked {when}", { when: ago(st.checkedAt) })}</span>
+        <span>
+          {t("last applied")} {ago(st.syncedAt)}
+        </span>
         <span>
           applies as <span className="font-mono">{s.applyAs || "?"}</span>
         </span>
         <span>
           {s.autoSync ? "auto-sync" : "manual sync"}
-          {s.force ? ", takes over fields" : ""} · every {s.intervalSeconds}s
+          {s.force ? t(", takes over fields") : ""} ·{" "}
+          {t("every {n}s", { n: s.intervalSeconds })}
         </span>
       </div>
 
@@ -359,9 +378,19 @@ function SourceCard({
           onClick={() => setOpen((o) => !o)}
           className="mt-3 text-xs text-accent-text underline"
         >
-          {open ? "Hide" : "Show"} {st.objects.length} object
-          {st.objects.length === 1 ? "" : "s"}
-          {st.orphans?.length ? ` · ${st.orphans.length} no longer in git` : ""}
+          {t(
+            st.objects.length === 1
+              ? open
+                ? "Hide {n} object"
+                : "Show {n} object"
+              : open
+                ? "Hide {n} objects"
+                : "Show {n} objects",
+            { n: st.objects.length },
+          )}
+          {st.orphans?.length
+            ? ` · ${t("{n} no longer in git", { n: st.orphans.length })}`
+            : ""}
         </button>
       )}
       {open && (
@@ -389,7 +418,7 @@ function SourceCard({
               <span className="text-text-muted">{o.state}</span>
               {o.message && o.message !== "applied" && (
                 <span className="min-w-0 flex-1 break-words text-text-faint">
-                  — {o.message}
+                  — {said(o.message)}
                 </span>
               )}
             </div>
@@ -440,7 +469,10 @@ function ArgoSection({
     try {
       if (confirmed) await syncArgoApplication(a.namespace, a.name, true);
       else await syncArgoApplication(a.namespace, a.name);
-      onToast({ type: "success", message: `Sync of "${a.name}" requested.` });
+      onToast({
+        type: "success",
+        message: t('Sync of "{name}" requested.', { name: a.name }),
+      });
       void mutate();
     } catch (err) {
       const claims = claimDeletionOf(err);

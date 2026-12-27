@@ -24,11 +24,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New metric `vinaire_port_forward_grants` (no labels), with `portForward.domain` set.
 
 ### Fixed
+- **The `kubectl` command on the GitOps page names the source's namespace** (Roadmap Phase 179). Without `-n`, objects
+  with no namespace of their own were checked in `kubectl`'s current one, so it could report success where Vinaire meets a
+  conflict. A file that names another namespace has to be run on its own, without `-n`; the page says so.
+- **The GitOps page is in Russian throughout** (Roadmap Phase 179): the mode descriptions, the source's details and the
+  messages about a sync. Status words such as `Synced` and the text of an error from Kubernetes or git stay as they are.
 - **With several replicas a GitOps error now says where it is** (Roadmap Phase 178). Since Phase 176 the page named only
   the kind, such as `(Invalid)`. It now adds, without any of the error's own text: for a refusal by the API server the
   type and field of up to three causes (the path is cut before names a person chose, such as keys of a Secret's data or
   labels); for a manifest the file and line; for git whether it was DNS, TLS, a timeout or refused access. The page says
   how to read the full text yourself.
+- **With several replicas a GitOps error also says when a manifest doesn't fit the schema, or its kind is unknown**
+  (Roadmap Phase 180). Three common errors showed no cause: a field the schema doesn't know, a value of the wrong type
+  (both now with the field's path, without the unknown name) and a kind the cluster doesn't serve ("is its
+  CustomResourceDefinition installed?"). A failed API discovery is no longer reported as an unknown kind, on one replica
+  either. None of the error's own text is shared or logged.
 - **The documented Redis ACL line works on Redis 7.0** (Roadmap Phase 177). It ended with `+client|setinfo`, a subcommand
   Redis 7.0 does not know, so the whole `ACL SETUSER` was refused and no rights changed. The word is gone from the line in
   the READMEs and in `docs/session-store`; on Redis 7.2 or newer it can be added separately

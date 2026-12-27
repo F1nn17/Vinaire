@@ -15,6 +15,7 @@ import { button, click, fill, lastButton } from "./helpers";
 let mode = "native";
 
 let status: object = { phase: "Synced", objects: [] };
+let namespace = "apps";
 
 vi.mock("@/components/editor/CreateResourceModal", () => ({
   CreateResourceModal: () => null,
@@ -41,6 +42,7 @@ vi.mock("@/lib/hooks/useGitOps", () => ({
           intervalSeconds: 60,
           path: "k8s",
           recurse: true,
+          namespace,
           status,
         },
       ],
@@ -60,6 +62,7 @@ vi.mock("@/lib/hooks/useGitOps", () => ({
 beforeEach(() => {
   mode = "native";
   status = { phase: "Synced", objects: [] };
+  namespace = "apps";
   for (const f of [
     addGitSource,
     removeGitSource,
@@ -91,6 +94,23 @@ describe("GitOps", () => {
     status = { phase: "Error", objects: [], detailsWithheld: true };
     render(<GitOpsPage />);
     expect(screen.getByText(/--dry-run=server .* -R -f k8s/)).toBeTruthy();
+  });
+
+  // Vinaire applies an object without a namespace into the source's one; kubectl
+  // would take its own current namespace and miss the conflict (audit VNR-31)
+  it.each([
+    ["apps", "apps"],
+    ["", "default"],
+  ])("the suggested command names the namespace (%j)", (set, used) => {
+    namespace = set;
+    status = { phase: "Error", objects: [], detailsWithheld: true };
+    render(<GitOpsPage />);
+    expect(
+      screen.getByText(
+        new RegExp(`--field-manager=vinaire-gitops -n ${used} `),
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/without -n/)).toBeTruthy();
   });
 
   it("removes a source only when confirmed", async () => {

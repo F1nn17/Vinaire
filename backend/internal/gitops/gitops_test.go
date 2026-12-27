@@ -576,3 +576,24 @@ func TestWorkerSyncsInTheBackground(t *testing.T) {
 	got, _ := h.m.Source(v.ID)
 	t.Fatalf("the worker never synced: %+v", got.Status)
 }
+
+// The GitOps page puts a source's namespace and path into a command a person pastes into a shell (audit VNR-31).
+func TestNoShellSyntaxInASourcesNamespaceOrPath(t *testing.T) {
+	ok := AddRequest{Name: "apps", RepoURL: "https://git.example/org/repo.git", ApplyToken: "t", Namespace: "web", Path: "k8s/prod"}
+	if err := validate(&ok); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{" ", ";", "&", "|", "$", "`", "'", `"`, "(", ")", "<", ">", "*", "?", "\\", "\n", "#", "!", "{", "~"} {
+		for _, r := range []AddRequest{{Namespace: "a" + c + "b"}, {Path: "a" + c + "b"}} {
+			req := ok
+			if r.Namespace != "" {
+				req.Namespace = r.Namespace
+			} else {
+				req.Path = r.Path
+			}
+			if err := validate(&req); err == nil {
+				t.Errorf("namespace %q, path %q was accepted", req.Namespace, req.Path)
+			}
+		}
+	}
+}
