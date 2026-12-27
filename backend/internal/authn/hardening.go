@@ -1,12 +1,14 @@
 package authn
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
 	"net"
 	"net/http"
-	"sort"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -107,7 +109,7 @@ func (m *Manager) makeRoomFor(sess *Session) {
 	if len(mine) < limit {
 		return
 	}
-	sort.Slice(mine, func(i, j int) bool { return mine[i].ExpiresAt.Before(mine[j].ExpiresAt) }) // oldest login first
+	slices.SortFunc(mine, olderSession)
 	for _, old := range mine[:len(mine)-limit+1] {
 		if err := evict(lister, old.Ref); err != nil {
 			slog.Warn("couldn't end an old session of the same identity", "owner", owner, "error", err)
@@ -115,6 +117,12 @@ func (m *Manager) makeRoomFor(sess *Session) {
 		}
 		slog.Info("ended the oldest session of an identity at its limit", "owner", owner, "limit", limit)
 	}
+}
+
+// olderSession orders sessions by when they were signed in, oldest first. Those with no sign-in time (stored by an earlier
+// version) come before all others; the expiry, then the Ref, settle a tie, so every replica picks the same one.
+func olderSession(a, b SessionInfo) int {
+	return cmp.Or(a.SignedInAt.Compare(b.SignedInAt), a.ExpiresAt.Compare(b.ExpiresAt), strings.Compare(a.Ref, b.Ref))
 }
 
 // evictor is a store that can end a session without waiting for its replicas (SharedStore): a sign-in must not wait for one.
@@ -128,8 +136,9 @@ func evict(lister Lister, ref string) error {
 	return err
 }
 
-// create stores sess after making room for it within its identity's limit.
+// create stores a new sign-in's session after making room for it within its identity's limit.
 func (m *Manager) create(sess *Session) error {
+	sess.SignedInAt = time.Now().Round(0) // wall clock only: it is compared with other replicas' times
 	m.makeRoomFor(sess)
 	return m.Sessions.Create(sess)
 }

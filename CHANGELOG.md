@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New metric `vinaire_port_forward_grants` (no labels), with `portForward.domain` set.
 
 ### Fixed
+- **The limit of 10 sessions per person ends the oldest one** (Roadmap Phase 175; present since 1.5.0). Sessions were
+  ordered by when they expire, and every sign-in with one pasted token expires when the token does, so an arbitrary one
+  was ended. They are now ordered by when they were signed in, on every replica; a renewal keeps that time. Sessions
+  stored by an earlier version have none and are ended first. While replicas of both versions run, the older one still
+  ends an arbitrary session, and a session it renews loses its sign-in time and counts as oldest.
 - **Every replica shows the same status of a native GitOps source** (Roadmap Phase 176). With two or more replicas only
   the leader polls git, so the page alternated between its result ("OutOfSync", "waiting for you") and "Pending". The
   result is now shared through a sealed document in Vinaire's own Secret (no new right), for display only: "Sync now"

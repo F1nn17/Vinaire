@@ -51,6 +51,10 @@ type Session struct {
 	// OIDC login: system:serviceaccount:<ns>:<name>); empty otherwise. Not a secret.
 	KubernetesUser string
 	ExpiresAt      time.Time
+	// SignedInAt is when the person signed in: what the limit per identity calls a session's age (ExpiresAt can't — every
+	// sign-in with one pasted token ends at the token's exp). A renewal keeps it. Zero: stored before it was recorded,
+	// and so older than any that has it.
+	SignedInAt time.Time
 	// Cluster is the registry name of the cluster whose API accepted this credential at sign-in; the token is not
 	// presented to any other cluster (Manager.TokenForCluster). Empty: not recorded.
 	Cluster string
@@ -213,7 +217,7 @@ func (s *MemoryStore) List() []SessionInfo {
 	out := make([]SessionInfo, 0, len(s.sessions))
 	for id, sess := range s.sessions {
 		if now.Before(sess.ExpiresAt) {
-			out = append(out, SessionInfo{Ref: Ref(id), Owner: sess.OwnerKey(), Username: sess.Username, ExpiresAt: sess.ExpiresAt})
+			out = append(out, SessionInfo{Ref: Ref(id), Owner: sess.OwnerKey(), Username: sess.Username, ExpiresAt: sess.ExpiresAt, SignedInAt: sess.SignedInAt})
 		}
 	}
 	return out
