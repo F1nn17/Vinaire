@@ -36,6 +36,8 @@ export type SourceStatus = {
   objects: ObjectStatus[];
   // applied earlier, no longer in git — native mode never deletes
   orphans?: ObjectRef[];
+  // several replicas: an error's own text was replaced by its cause in fixed words
+  detailsWithheld?: boolean;
 };
 
 export type GitSource = {

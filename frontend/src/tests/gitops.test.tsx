@@ -14,6 +14,8 @@ import { button, click, fill, lastButton } from "./helpers";
 
 let mode = "native";
 
+let status: object = { phase: "Synced", objects: [] };
+
 vi.mock("@/components/editor/CreateResourceModal", () => ({
   CreateResourceModal: () => null,
 }));
@@ -37,7 +39,9 @@ vi.mock("@/lib/hooks/useGitOps", () => ({
           name: "shop",
           repoURL: "https://example.com/r.git",
           intervalSeconds: 60,
-          status: { phase: "Synced", objects: [] },
+          path: "k8s",
+          recurse: true,
+          status,
         },
       ],
     },
@@ -55,6 +59,7 @@ vi.mock("@/lib/hooks/useGitOps", () => ({
 
 beforeEach(() => {
   mode = "native";
+  status = { phase: "Synced", objects: [] };
   for (const f of [
     addGitSource,
     removeGitSource,
@@ -77,6 +82,15 @@ describe("GitOps", () => {
     expect(syncGitSource).toHaveBeenCalledExactlyOnceWith("s1");
     await click(button("Off"));
     expect(setGitOpsMode).toHaveBeenCalledExactlyOnceWith("off");
+  });
+
+  it("says how to read an error's full text only when it was withheld", () => {
+    const { unmount } = render(<GitOpsPage />);
+    expect(screen.queryByText(/dry-run=server/)).toBeNull();
+    unmount();
+    status = { phase: "Error", objects: [], detailsWithheld: true };
+    render(<GitOpsPage />);
+    expect(screen.getByText(/--dry-run=server .* -R -f k8s/)).toBeTruthy();
   });
 
   it("removes a source only when confirmed", async () => {

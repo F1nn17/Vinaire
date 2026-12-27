@@ -282,6 +282,11 @@ Every replica shows what the last sync found. It goes through a document in Vina
 ServiceAccount already has; it is for display only, and "Sync now" decides from its own check. An error's own text is not
 put into it, because it can quote a manifest: the price is that several replicas show only the kind of an error.
 
+**Phase 178 (audit № 15, VNR-30)** keeps that: the text is neither shared nor logged. What is shared is the cause built from
+closed lists: for an API error the reason and up to three causes' type and field (cut before any name a person chose, never
+the cause's message); for a manifest the file, the line and one of a few sentences; for git the kind of failure. The full
+text is read with `kubectl apply --server-side --dry-run=server`, with the reader's own rights.
+
 ## Working with agents
 
 - Work through phases one after another in a session until the context fills, then continue in a new one. Each phase ends with a commit, a CHANGELOG.md entry and a short summary (done / checked / left).

@@ -124,7 +124,7 @@ func (m *Manager) reconcile(ctx context.Context, rt *runtime, by Caller) {
 	}
 	objs, err := ParseManifests(snap.Files)
 	if err != nil {
-		fail("manifests: "+err.Error(), "manifests: the files couldn't be read as Kubernetes manifests")
+		fail("manifests: "+err.Error(), "manifests: "+sharedManifestText(err))
 		return
 	}
 	ap, err := m.newApplier(entry.RESTConfigForToken(src.ApplyToken.Reveal()), src)
@@ -274,7 +274,7 @@ func applyPending(ctx context.Context, ap Applier, objs []*unstructured.Unstruct
 			statuses[i].State, statuses[i].Message = StateError, err.Error()
 			var refused *applyError
 			if errors.As(err, &refused) {
-				statuses[i].reason = refused.reason
+				statuses[i].reason, statuses[i].cause = refused.reason, refused.cause
 			}
 			return false
 		}

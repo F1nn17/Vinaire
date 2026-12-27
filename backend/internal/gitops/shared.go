@@ -6,16 +6,16 @@ package gitops
 // It is for display only: nothing is decided from it — "Sync now" looks at git and the cluster itself.
 //
 // The document never holds a credential or anything read out of a manifest beyond the objects' names: an error's own
-// text stays on the replica that got it, and the shared form says which kind of error it was.
+// text stays on the replica that got it, and the shared form says what kind of error it was and where (cause.go).
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -71,16 +71,6 @@ func errorKind(err error) metav1.StatusReason {
 	return ""
 }
 
-// gitErrorText is what other replicas are told about a failed fetch: our own fixed sentences, never a server's text.
-func gitErrorText(err error) string {
-	for _, known := range []error{ErrCloneTooLarge, errNeedsToken, errRepoNotFound, errNoSuchRef} {
-		if errors.Is(err, known) {
-			return known.Error()
-		}
-	}
-	return "the repository couldn't be read"
-}
-
 func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -100,10 +90,7 @@ func sharedObjectMessage(o ObjectStatus) string {
 	if o.Message == "" || o.Message == "applied" || o.Message == claimsHeldMessage {
 		return o.Message
 	}
-	kind := ""
-	if o.reason != "" {
-		kind = " (" + string(o.reason) + ")"
-	}
+	kind := inParentheses(o.reason, o.cause)
 	if o.State == StateOutOfSync {
 		return "the cluster didn't accept the change" + kind + " — if other tools set these fields, enable \"take over\" on the source"
 	}
@@ -129,8 +116,10 @@ func shareForm(st Status) sharedEntry {
 	if st.sharedMessage != "" {
 		out.Message = st.sharedMessage
 	}
+	out.DetailsWithheld = strings.HasPrefix(out.Message, "manifests: ") && st.sharedMessage != ""
 	objs := make([]ObjectStatus, len(st.Objects))
 	for i, o := range st.Objects {
+		out.DetailsWithheld = out.DetailsWithheld || sharedObjectMessage(o) != o.Message
 		objs[i] = ObjectStatus{ObjectRef: clipRef(o.ObjectRef), State: o.State, Message: sharedObjectMessage(o), DeletesClaimsAt: o.DeletesClaimsAt}
 	}
 	e := sharedEntry{}
