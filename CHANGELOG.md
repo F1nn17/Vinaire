@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Upgrading with it on:** Vinaire's session cookie becomes `__Host-vinaire_session`, so everyone signs in once more, and
   scripts that send `vinaire_session` must send the new name.
 
+### Port-forward grants end with their session (Roadmap Phase 174)
+- **Signing out, a revocation, a back-channel logout or an eviction now removes the session's forwarded-app codes and grants.**
+  Until now they stayed until the session would have expired, and one person signing in again and again could fill the common
+  limit so that nobody could open an app. One person now holds at most 32, the oldest making way, and in the sessions' Secret
+  they have a share of their own that takes no room from sign-ins.
+- **Opening an app now asks the cluster first**, as you, whether you may `create pods/portforward` on that pod: `403` if not.
+- New metric `vinaire_port_forward_grants` (no labels), with `portForward.domain` set.
+
 ### Fixed
 - **With two or more replicas a new sign-in is no longer thrown back to the sign-in page** (Roadmap Phase 173). A replica
   that had not seen the login yet read the shared store for the first request and refused the others that arrived while it

@@ -150,6 +150,7 @@ func (s *MemoryStore) purgeLocked(now time.Time) {
 		}
 	}
 	s.purgeForwardsLocked(now)
+	s.dropDeadForwardsLocked(now)
 }
 
 // StartJanitor removes expired sessions every minute until ctx ends. Get already
@@ -195,6 +196,7 @@ func (s *MemoryStore) Delete(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.sessions, id)
+	s.dropForwardsOfLocked(id)
 }
 
 // Lister is what a store offers the administrator's sessions list. Both stores do.
@@ -223,6 +225,7 @@ func (s *MemoryStore) Revoke(ref string) (bool, error) {
 	for id := range s.sessions {
 		if len(ref) >= 8 && strings.HasPrefix(Ref(id), ref) {
 			delete(s.sessions, id)
+			s.dropForwardsOfLocked(id)
 			return true, nil
 		}
 	}
@@ -233,12 +236,13 @@ func (s *MemoryStore) Revoke(ref string) (bool, error) {
 func (s *MemoryStore) RevokeMatching(m LogoutMatch) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	n := 0
+	var ended []string
 	for id, sess := range s.sessions {
 		if m.matches(sess) {
 			delete(s.sessions, id)
-			n++
+			ended = append(ended, id)
 		}
 	}
-	return n, nil
+	s.dropForwardsOfLocked(ended...)
+	return len(ended), nil
 }

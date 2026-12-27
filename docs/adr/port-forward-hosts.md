@@ -27,7 +27,8 @@ a secret: access needs the cookie.
 
 **Signing in to the host.**
 
-1. `POST /api/v1/port-forwards` on the main host: a session, the Origin guard, the write rate limit, an `https://` `Origin`. It returns
+1. `POST /api/v1/port-forwards` on the main host: a session, the Origin guard, the write rate limit, an `https://` `Origin`, and the
+   cluster's "yes" to `create pods/portforward` on that pod, asked as the caller (no: `403`; no answer: `503`). It returns
    the host's address and a random code, good once, for one minute, bound to the session, the target and that `Origin`.
 2. The page opens a blank tab, cuts its `opener`, and submits a form from it to `/_vinaire/handoff`. The code is in the body: in no
    address, history or log. The tab's referrer policy is relaxed to `origin` so that the form carries a real `Origin`.
@@ -37,6 +38,13 @@ a secret: access needs the cookie.
    redirect: a redirect would be held to Vinaire's `form-action`, which breaks an app that sends people to its identity provider.
 
 The main pages' CSP gains `form-action 'self' https://*.<domain>`: the one relaxation, and only when configured.
+
+**Codes and grants end with their session** (Roadmap Phase 174). Sign-out, revocation, back-channel logout and eviction remove
+them right after the session, in one request, best effort: the session is already gone, so a failure changes no answer. What is
+left (that, or a sign-in to the host that was under way) admits nobody, and is removed before a new one would be refused and by
+the janitor. One person holds at most 32 codes and 32 grants over all sessions, and one session 16 of each; the oldest makes way.
+In the sessions' Secret they have 96 KiB of their own (about two hundred entries), which sign-ins do not count and cannot lose to
+them; in Redis, 2 KiB per allowed session. `vinaire_port_forward_grants` counts the grants, without labels.
 
 **Each request** finds the grant, checks that its label is the `Host`'s, loads the session (with the same renewal as on the main host)
 and goes through the same code as `/proxy/`: the caller's own credential and RBAC, the guard (ends with the session, the cluster and the caller's `create pods/portforward`, re-asked every 10 s),
@@ -74,3 +82,5 @@ registrable domain that nothing else uses.
   that reads as a `__Host-` one.
 - An app's own cookies and storage stay in the browser after sign-out of Vinaire; nothing reaches the app without a live session.
 - Apps that hold many connections share the 32 slots of the proxy.
+- The share for codes and grants is still shared by everyone: several people, each at their limit, can fill it, and others are then
+  told `503` until entries end.

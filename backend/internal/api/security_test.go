@@ -115,9 +115,11 @@ type fakeAPI struct {
 	asked   []string       // "group/resource/verb" of every SelfSubjectAccessReview
 	// noForward: bearer token -> may not `create pods/portforward` (which every token may until then)
 	noForward map[string]bool
-	deleted   []string // path of every DELETE
-	written   []string // "METHOD path" of every POST, PUT and PATCH that is not an access review
-	refuse    bool     // every call but an access review is answered 403, as RBAC would
+	// noReview: every SelfSubjectAccessReview fails
+	noReview bool
+	deleted  []string // path of every DELETE
+	written  []string // "METHOD path" of every POST, PUT and PATCH that is not an access review
+	refuse   bool     // every call but an access review is answered 403, as RBAC would
 	// handle, when set, answers a request itself (and says so) before anything above: a test that needs a cluster
 	// which keeps state, or a connection upgrade. It runs without the lock.
 	handle func(http.ResponseWriter, *http.Request) bool
@@ -139,6 +141,10 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		f.seen = append(f.seen, auth)
 		w.Header().Set("Content-Type", "application/json")
 		if strings.HasSuffix(r.URL.Path, "/selfsubjectaccessreviews") {
+			if f.noReview {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 			body, _ := io.ReadAll(r.Body)
 			var review struct {
 				Spec struct {

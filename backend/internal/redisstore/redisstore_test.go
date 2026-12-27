@@ -304,3 +304,30 @@ func TestAFailedReadDropsTheCachedSessions(t *testing.T) {
 		t.Fatal("the cache outlived the failure")
 	}
 }
+
+// Roadmap Phase 174: several fields go in one call, and the counters follow.
+func TestSeveralFieldsAreRemovedAtOnceAndTheCountersFollow(t *testing.T) {
+	b, mr := newBackend(t, 10)
+	ctx := context.Background()
+	for _, k := range []string{"s-a", "f-g-a", "f-c-a"} {
+		if err := b.Put(ctx, k, []byte("vv")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := b.Snapshot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.RemoveAll(ctx, "f-g-a", "f-c-a", "never-there"); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := b.Snapshot(ctx)
+	if err != nil || len(snap) != 1 {
+		t.Fatalf("left: %v %v", snap, err)
+	}
+	if got, _ := mr.Get(b.hash + ":bytes"); got != "5" {
+		t.Errorf("bytes counter %q", got)
+	}
+	if got, _ := mr.Get(b.hash + ":count"); got != "1" {
+		t.Errorf("session counter %q", got)
+	}
+}

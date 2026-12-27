@@ -370,3 +370,43 @@ func TestAForwardedAppsWebSocketEndsWhenTheRightIsTakenAway(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// Roadmap Phase 174: no code is kept for somebody the cluster would not let into the pod, or when it can't be asked.
+func TestOpeningAForwardedAppAsksTheClusterAsTheCaller(t *testing.T) {
+	rig := newHostRig(t)
+	open := func() int {
+		res, _ := rig.do(t, "POST", "vinaire.example.test", "/api/v1/port-forwards", `{"namespace":"app","pod":"web","port":8080}`,
+			map[string]string{"Origin": mainOrigin, "Cookie": "__Host-vinaire_session=sess-viewer", "X-Cluster": "home"})
+		return res.StatusCode
+	}
+	rig.hs.api.mu.Lock()
+	rig.hs.api.noForward = map[string]bool{"viewer": true}
+	rig.hs.api.mu.Unlock()
+	if got := open(); got != http.StatusForbidden {
+		t.Errorf("the cluster says no: %d", got)
+	}
+	rig.hs.api.mu.Lock()
+	rig.hs.api.noForward = nil
+	rig.hs.api.noReview = true
+	rig.hs.api.mu.Unlock()
+	if got := open(); got != http.StatusServiceUnavailable {
+		t.Errorf("the cluster can't be asked: %d", got)
+	}
+	for _, e := range rig.hs.records(t) {
+		if e.Action == "portforward-open" {
+			t.Errorf("a refused opening was recorded as one: %+v", e)
+		}
+	}
+	rig.hs.api.mu.Lock()
+	rig.hs.api.noReview = false
+	asked := len(rig.hs.api.asked)
+	rig.hs.api.mu.Unlock()
+	if got := open(); got != http.StatusOK {
+		t.Fatalf("allowed: %d", got)
+	}
+	rig.hs.api.mu.Lock()
+	defer rig.hs.api.mu.Unlock()
+	if len(rig.hs.api.asked) != asked+1 || !strings.HasSuffix(rig.hs.api.asked[asked], "/pods/create") {
+		t.Errorf("reviews: %v", rig.hs.api.asked[asked:])
+	}
+}

@@ -107,6 +107,9 @@ func TestTheHostsKeyIsOneForAllReplicasAndNothingReadableIsStored(t *testing.T) 
 	if err != nil || string(ka) != string(kb) || len(ka) != 32 {
 		t.Fatalf("keys differ: %v", err)
 	}
+	if err := a.Create(&Session{ID: "readable-session", K8sToken: "readable-token", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
 	if err := a.PutCode("readable-code", aForward("readable-session", "l", time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -115,12 +118,12 @@ func TestTheHostsKeyIsOneForAllReplicasAndNothingReadableIsStored(t *testing.T) 
 			t.Errorf("%s holds it in the clear", k)
 		}
 	}
-	// the sweep leaves the live ones and the key, and removes the expired
+	// the sweep leaves the session, its live code and the key, and removes the expired and the ended
 	if err := a.PutCode("gone", aForward("s", "l2", -time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	a.sweep(t.Context())
-	if len(kv.data) != 2 {
+	if len(kv.data) != 3 {
 		t.Errorf("after the sweep: %d keys", len(kv.data))
 	}
 	kv.fail = true
