@@ -155,6 +155,7 @@ ingress:
 # ports.example.com beside vinaire.example.com): otherwise it shares a site with Vinaire and everything else on that
 # domain, and any cookie those set with "Domain=example.com" is sent to the app too. Turning this on renames
 # Vinaire's session cookie to __Host-vinaire_session, so everyone signs in once more.
+# EXPERIMENTAL: not yet verified in a real browser against a real wildcard Ingress, DNS and certificate.
 portForward:
   # e.g. ports.example.net (optionally with :port when the ingress is not on 443)
   domain: ""

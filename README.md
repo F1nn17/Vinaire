@@ -40,7 +40,7 @@ The interface is available in English and Russian.
 On any cluster with `kubectl` and [Helm](https://helm.sh/docs/intro/install/):
 
 ```bash
-helm upgrade --install vinaire oci://ghcr.io/f1nn17/charts/vinaire --version 1.9.0 \
+helm upgrade --install vinaire oci://ghcr.io/f1nn17/charts/vinaire --version 1.10.0 \
   --namespace vinaire --create-namespace
 
 kubectl -n vinaire port-forward svc/vinaire 8080:8080      # then open http://localhost:8080
@@ -55,7 +55,7 @@ Every release image and the chart are signed (keyless, with cosign) and carry an
 attestation. To verify before you run:
 
 ```bash
-cosign verify ghcr.io/f1nn17/vinaire:1.9.0 \
+cosign verify ghcr.io/f1nn17/vinaire:1.10.0 \
   --certificate-identity-regexp 'https://github.com/F1nn17/Vinaire/\.github/workflows/release\.yml@.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -225,7 +225,7 @@ and open `http://localhost:8080`.
 
 **4. Log in** — see [Two different ServiceAccounts](#two-different-serviceaccounts-dont-mix-them-up).
 
-### Forwarded apps on their own addresses (optional)
+### Forwarded apps on their own addresses (optional, experimental)
 
 By default "Forward port" opens a pod's page under Vinaire's own address, sandboxed: the app gets no cookies and its WebSocket does
 not work. With a wildcard domain each forwarded target gets an address of its own where they do:
@@ -235,7 +235,8 @@ not work. With a wildcard domain each forwarded target gets an address of its ow
 3. Values: `portForward.domain` and `portForward.tlsSecretName`, as in
    [`examples/values-port-forward-hosts.yaml`](./charts/vinaire/examples/values-port-forward-hosts.yaml).
 
-It needs https and sign-in. Use a registrable domain that nothing else uses: a forwarded app is untrusted, and on a subdomain of
+**Experimental:** `portForward.domain` has not been verified in a real browser against a real wildcard Ingress, DNS and
+certificate; its behaviour may still change. It needs https and sign-in. Use a registrable domain that nothing else uses: a forwarded app is untrusted, and on a subdomain of
 Vinaire's own domain it receives the cookies other systems set for that domain. Turning it on renames Vinaire's session cookie to
 `__Host-vinaire_session`, so everyone signs in again. Details: [the design](./docs/adr/port-forward-hosts.md).
 
@@ -246,7 +247,7 @@ it through your Ingress controller (the example uses Traefik; use `nginx` etc. a
 has). The released chart and image are public on GitHub's registry:
 
 ```bash
-helm upgrade --install vinaire oci://ghcr.io/f1nn17/charts/vinaire --version 1.9.0   --namespace vinaire --create-namespace   --set ingress.enabled=true --set ingress.className=traefik   --set 'ingress.hosts[0].host=vinaire.example.com'
+helm upgrade --install vinaire oci://ghcr.io/f1nn17/charts/vinaire --version 1.10.0   --namespace vinaire --create-namespace   --set ingress.enabled=true --set ingress.className=traefik   --set 'ingress.hosts[0].host=vinaire.example.com'
 ```
 
 To run a build of your own instead, push the image and use the chart from a checkout:
@@ -512,7 +513,7 @@ with `-f`). Releases are checked by CI by upgrading earlier ones with `--reuse-v
 
 #### Before upgrading from 1.9.0
 
-For the next release; what it brings is listed under `[Unreleased]` in the [changelog](./CHANGELOG.md). Check these five before you upgrade.
+For 1.10.0; what it brings, the security fixes first, is in the [changelog](./CHANGELOG.md). Check these seven before you upgrade.
 
 1. **A Redis user with ACLs needs more rights** (`sessions.store: redis`). New since 1.9.0: `DEL`, `PTTL`, `PEXPIRE`, `WAIT` and `INFO`.
    Vinaire still starts without them, but it can't count failed logins together for all replicas, and ending a session or signing
@@ -547,6 +548,13 @@ For the next release; what it brings is listed under `[Unreleased]` in the [chan
    on them: without it an unconfirmed delete or scale is `403`. A confirmed one is decided by the right to delete or scale
    alone, by design.
    Details in the [changelog](./CHANGELOG.md).
+6. **Who has to sign in again.** With sessions kept in memory (the default with one replica) every upgrade restarts the pod
+   and everyone signs in again. With sessions in Redis or in the shared Secret they stay signed in, unless you also set
+   `portForward.domain` (experimental): the session cookie is then renamed to `__Host-vinaire_session`, everyone signs in
+   again, and scripts that send `vinaire_session` must send the new name.
+7. **An installation with `cookie.secure: true` (the default) opened over plain http now gets `403`** at sign-in, with the
+   reason (before, the sign-in did not hold). Open it over https; `cookie.secure: false` is for a local trial without TLS
+   only. `kubectl port-forward` to `localhost` works as before. If TLS ends at a proxy, name it in `trustedProxies`.
 
 **Upgrading to 1.7.0 — one thing to check if you run more than one replica** (full list in the [changelog](./CHANGELOG.md)). (1) With `replicaCount > 1` and `configMaxStaleness` unset, the limit is now `auto` (2 minutes, or four `configSyncInterval`s): a replica that cannot read or apply the saved settings for that long leaves the Service (`/readyz` 503) and refuses new sign-ins until it can; set `configMaxStaleness: "0"` to keep the old behaviour. With one replica nothing changes. (2) With the limit on, a cluster whose saved credentials were replaced elsewhere and could not be applied on a replica is dropped on that replica after the limit (that cluster only). (3) Audit records now carry `subject` and `kubernetesUser` next to the name; the audit page filters by it. (4) New, optional: `oidc.usernameClaim` and `oidc.offlineAccess` for a company's own OIDC provider (the name falls back to `name`, then `email`, when there is no `preferred_username`) — see [docs/sso.md](./docs/sso.md).
 

@@ -7,21 +7,113 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Forwarded apps on their own addresses (Roadmap Phase 170)
-- **A forwarded app can have an address of its own**, where its cookies, sign-in and WebSocket work. Off by default: set
-  `portForward.domain` to a wildcard domain (with its DNS record and certificate; https and sign-in required). Each forwarded
-  target gets `<opaque name>.<domain>`; only the person who opened it gets in, and only while their Vinaire session lasts.
-  Use a registrable domain that nothing else uses ([ADR](./docs/adr/port-forward-hosts.md)).
-- **Upgrading with it on:** Vinaire's session cookie becomes `__Host-vinaire_session`, so everyone signs in once more, and
-  scripts that send `vinaire_session` must send the new name.
+## [1.10.0] - 2026-12-27
 
-### Port-forward grants end with their session (Roadmap Phase 174)
-- **Signing out, a revocation, a back-channel logout or an eviction now removes the session's forwarded-app codes and grants.**
-  Until now they stayed until the session would have expired, and one person signing in again and again could fill the common
-  limit so that nobody could open an app. One person now holds at most 32, the oldest making way, and in the sessions' Secret
-  they have a share of their own that takes no room from sign-ins.
-- **Opening an app now asks the cluster first**, as you, whether you may `create pods/portforward` on that pod: `403` if not.
-- New metric `vinaire_port_forward_grants` (no labels), with `portForward.domain` set.
+**Before upgrading from 1.9.0**, read the
+[checklist](https://github.com/F1nn17/Vinaire/blob/v1.10.0/README.md#before-upgrading-from-190).
+
+### Security
+- **A WebSocket through the port-forward proxy is checked for its `Origin`** (Roadmap Phase 166). Before, a page on a
+  sibling subdomain of the same domain could open a WebSocket into a forwarded pod with your session. Such a handshake
+  now gets `403` (the browser reports a failed connection, close code 1006). This site, `CORS_ALLOWED_ORIGINS` and
+  tools that send no `Origin` pass as before. The forwarded app's own WebSocket (`Origin: null`) does not work: with
+  the default cookie the browser sends no session with it (`401`), with `cookie.sameSite: none` it is refused (`403`). If a reverse proxy in front of Vinaire
+  changes the `Host` header, an upgrade from Vinaire's own address is refused, as the other WebSockets already are.
+  *Affected:* 1.9.0 and earlier, where a page you do not trust can be served on the same site as Vinaire (a sibling
+  subdomain of its domain), or on any site with `cookie.sameSite: none`. *Until you upgrade:* keep `cookie.sameSite`
+  at `strict` (the default), take `create pods/portforward` away from people who do not need "Forward port", or have your
+  reverse proxy refuse requests under `/proxy/` that carry an `Upgrade` header and an `Origin` other than Vinaire's own.
+- **A forwarded pod can no longer let another origin read it with your session** (Roadmap Phase 167). The port-forward
+  proxy now removes `Access-Control-Allow-Credentials` from everything a pod answers; the app's other `Access-Control-*`
+  headers pass as before. Before, an app that allowed the origin of a page on a sibling subdomain, with credentials,
+  let that page read its answers as you. Who can notice: with `cookie.sameSite: none`, a forwarded app's page (sandboxed,
+  `Origin: null`) that calls itself with cookies can no longer read the answers.
+  *Affected:* 1.9.0 and earlier, if you forward an app that allows credentials to the origin of such a page (one that
+  answers with whatever `Origin` it was sent, for example). *Until you upgrade:* do not forward such apps, or have your
+  reverse proxy remove `Access-Control-Allow-Credentials` from the responses under `/proxy/`.
+- **A port-forwarded connection ends with the session** (Roadmap Phase 165). The session was checked once, when a request
+  through `/proxy/` arrived, so a WebSocket, an event stream, a long download or poll and an upload stayed open after
+  sign-out, a revoke, expiry or the removal or replacement of the cluster. They are now cut within about 10 seconds, and
+  the audit log gets `portforward-ended` with the reason. A valid session's connections have no new time limit.
+  *Affected:* everyone on 1.9.0 and earlier who uses "Forward port". *Until you upgrade:* after ending a session or
+  removing a cluster, restart Vinaire (`kubectl -n vinaire rollout restart deployment/vinaire`, with your namespace and
+  release name), which cuts every connection; with sessions kept in memory it also signs everyone out.
+- **A right taken away in the cluster now closes what is already open** (Roadmap Phase 171). A terminal, node terminal,
+  log follow or port-forward connection used to stay open after the person's RBAC for it was removed. Vinaire now asks
+  the cluster again every 10 seconds, as that person: "no" closes the connection at once (`rights-revoked`), and three
+  checks in a row that get no answer close it too (`rights-unverifiable`). The end is audited, including the new
+  `logs-ended` record, and the terminal or log says why. Who can notice: during an outage of a cluster's API longer
+  than about half a minute, open terminals, logs and forwarded connections are closed; and a cluster that does not let
+  users create `selfsubjectaccessreviews` (allowed to everyone by default) closes them after three checks.
+  *Affected:* 1.9.0 and earlier: terminals, log follows and port-forwards that were open when the right was removed.
+  *Until you upgrade:* after removing someone's right, restart Vinaire (`kubectl -n vinaire rollout restart
+  deployment/vinaire`). Ending their session closes a terminal and a log, but in 1.9.0 not a forwarded connection.
+- **Terminals and port-forwards of an added cluster go through the dial guard** (Roadmap Phase 163). Vinaire refuses to
+  connect an added cluster to link-local (cloud metadata), multicast and unspecified addresses, but pod terminals,
+  volume measurements and port-forwards did not pass that check: client-go's SPDY transport does not use it. They do now;
+  TLS verification and the use of an HTTP proxy are as before.
+  *Affected:* 1.9.0 and earlier, for pod terminals and port-forwards of a cluster added in Vinaire whose server
+  *name* resolves (or is made to resolve) to such an address; a literal address was already refused. TLS was verified as
+  usual, so a request with its token went only to a peer the cluster's CA accepts (or to any peer where verification is
+  switched off). *Until you upgrade:* let only people you trust add clusters (`create` on `clusters.vinaire.io`), and use
+  `networkPolicy.enabled` (with a CNI that enforces it), whose egress rules leave out `169.254.0.0/16`.
+- **A forwarded pod can no longer sign you out of Vinaire** (Roadmap Phase 170). Its `Clear-Site-Data` header is removed
+  from everything the proxy returns, under `/proxy/` and on an app's own address. An app that used it to clear its own
+  data at sign-out no longer can through Vinaire.
+- **A sandboxed frame on a sibling subdomain can no longer write through `/proxy/`** (Roadmap Phase 170): `Origin: null`
+  with `Sec-Fetch-Site: same-site` is refused (`403`), also without `portForward.domain`. The forwarded page's own
+  requests are `cross-site` and pass as before.
+- **Upgrade note (breaking for API callers): the server now asks before volume claims are deleted** (Roadmap Phase
+  172). It covers every route of Vinaire's that can do it: deleting a StatefulSet, Helm uninstall, upgrade and rollback,
+  scaling a StatefulSet, a YAML update of one, and GitOps "Sync now". That is a change that deletes a StatefulSet with
+  `persistentVolumeClaimRetentionPolicy.whenDeleted: Delete` (an upgrade or rollback that drops it too), or removes pods
+  (fewer replicas, or a moved `spec.ordinals.start`) of one with `whenScaled: Delete`. Such a request gets `409` until it
+  carries `"confirmClaimDeletion": true` (a git source also needs `"revision"`); `DELETE
+  /api/v1/statefulsets/{namespace}/{name}` takes it in a JSON body. These routes now read the StatefulSet as the caller
+  first **when the request is not confirmed**, and refuse if they cannot: a role with `delete` or `statefulsets/scale`
+  and no `get` on StatefulSets now gets `403` for an unconfirmed delete or scale, and should be given `get`. A request
+  that carries `"confirmClaimDeletion": true` skips that look and is decided by the caller's own rights to delete or
+  scale, by design. An unconfirmed Helm uninstall is likewise refused if the release's StatefulSets cannot be read. Cancelling an install whose release would take claims with it
+  leaves the release installed and says so. Automatic native sync does not apply such a StatefulSet: the source shows it
+  as waiting for you, and the audit log records it. Argo CD "Sync now" asks whenever an out-of-sync StatefulSet has
+  volume claims or cannot be looked at; **Argo CD's automatic sync is not covered**.
+- **Vinaire's Argo CD Application template no longer turns on automatic sync** (Roadmap Phase 172): an Application
+  created from it waits for "Sync now". Applications that already exist are not changed; remove `spec.syncPolicy.automated`
+  from them yourself if you want Vinaire's question to apply.
+- **Settings → Security warns about a TLS proxy missing from `trustedProxies`** (Roadmap Phase 172), when a signed-in
+  browser shows an `https` page on requests Vinaire sees as plain http and `cookie.secure` cannot settle it. Nothing is
+  refused; the warning is per replica and since its start.
+- **The `http` address of an `https` installation is no longer accepted as Vinaire itself** (Roadmap Phase 169). `Origin`
+  was compared by host alone, so a page served at `http://<host>` passed the cross-site check for changes, for
+  WebSockets and for upgrades under `/proxy/`. It is now refused (`403`) when the request came over TLS (Vinaire's own,
+  or a proxy in `trustedProxies`) or when `cookie.secure` is `true` and sign-in is on. `localhost` / `127.0.0.1` /
+  `::1` over http (`kubectl port-forward`) and `CORS_ALLOWED_ORIGINS` entries work as before, as do installations with
+  `cookie.secure: false` behind no listed proxy. Who can notice: someone who opens a `cookie.secure: true` installation
+  over plain http now gets this `403` with an explanation at sign-in, instead of landing back on the sign-in screen.
+- **Editing a StatefulSet's YAML to fewer replicas asks first when that deletes volume claims** (Roadmap Phase 169), as
+  the Scale button does: `persistentVolumeClaimRetentionPolicy.whenScaled: Delete`, also when the same edit sets it.
+  GitOps syncs and Helm upgrades and rollbacks: see Phase 172 above.
+- **A forwarded pod's interim answers no longer reach the browser** (Roadmap Phase 168). The port-forward proxy passed
+  `1xx` answers (`103 Early Hints` and the like) on with the pod's headers, `Set-Cookie` among them, and the final answer
+  then lacked the headers Vinaire itself had set, such as its CORS ones. They are now dropped; `101` and uploads with
+  `Expect: 100-continue` work as before. An app that relies on Early Hints or `102 Processing` no longer gets them
+  through the proxy.
+- **A pod that switches protocols without being asked no longer keeps its connection open** (Roadmap Phase 167). The
+  answer was already `502`, but the connection into the pod stayed open; the same went for a switch to another protocol
+  than the one asked for.
+- **Watching a provisioning run ends with the session** (Roadmap Phase 162). After a sign-out, a revoke or the session's
+  expiry the progress log of a node or cluster run stayed connected until the run ended. It now closes within about 10 s
+  with `[session closed: session-ended]`, and `provision-watch-ended` is written to the audit log. The run itself goes on.
+- **A panic in a request no longer prints its value** (Roadmap Phase 159). The router's recovery wrote it to stderr, and it
+  can quote cluster data. The log now has the panic's type, the stack, the request id and the route pattern; the value only
+  for Go's own runtime errors. The answer is `500` with `{"error":"internal error"}` (before, an empty body), and
+  `vinaire_panics_recovered_total{where="request"}` counts it.
+- **Failed logins are counted by all replicas together** with `sessions.store: redis` (Roadmap Phase 139), so the limit no
+  longer grows with the number of replicas. With the Secret store nothing changes. An ACL user of your Redis needs `INCR`,
+  `PTTL`, `PEXPIRE`, `SET` and `DEL` on the key prefix. Every limit kept in memory, and what is shared, is listed in
+  `docs/session-store.md`.
+- **`es-toolkit` 1.52.0 → 1.53.1** (GHSA-mc5p-3gj7-h877, high; a transitive dependency of the frontend).
+- **Security:** development and build dependencies updated for published advisories (`cross-spawn`, `semver`, `zod`, `shell-quote`).
 
 ### Fixed
 - **The `kubectl` command on the GitOps page names the source's namespace** (Roadmap Phase 179). Without `-n`, objects
@@ -68,102 +160,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A refused pod or Secret is reported as refused, not as missing** (Roadmap Phase 173). The pod page and the Secret
   reveal answered `404` to every error; they now answer what the cluster said (`403`, `404`, ...). A pod page that is
   already open stays, with the refusal above it, so a terminal or a log that was closed keeps its reason on screen.
-
-### Security
-- **A forwarded pod can no longer sign you out of Vinaire** (Roadmap Phase 170). Its `Clear-Site-Data` header is removed
-  from everything the proxy returns, under `/proxy/` and on an app's own address. An app that used it to clear its own
-  data at sign-out no longer can through Vinaire.
-- **A sandboxed frame on a sibling subdomain can no longer write through `/proxy/`** (Roadmap Phase 170): `Origin: null`
-  with `Sec-Fetch-Site: same-site` is refused (`403`), also without `portForward.domain`. The forwarded page's own
-  requests are `cross-site` and pass as before.
-- **Upgrade note (breaking for API callers): the server now asks before volume claims are deleted** (Roadmap Phase
-  172). It covers every route of Vinaire's that can do it: deleting a StatefulSet, Helm uninstall, upgrade and rollback,
-  scaling a StatefulSet, a YAML update of one, and GitOps "Sync now". That is a change that deletes a StatefulSet with
-  `persistentVolumeClaimRetentionPolicy.whenDeleted: Delete` (an upgrade or rollback that drops it too), or removes pods
-  (fewer replicas, or a moved `spec.ordinals.start`) of one with `whenScaled: Delete`. Such a request gets `409` until it
-  carries `"confirmClaimDeletion": true` (a git source also needs `"revision"`); `DELETE
-  /api/v1/statefulsets/{namespace}/{name}` takes it in a JSON body. These routes now read the StatefulSet as the caller
-  first **when the request is not confirmed**, and refuse if they cannot: a role with `delete` or `statefulsets/scale`
-  and no `get` on StatefulSets now gets `403` for an unconfirmed delete or scale, and should be given `get`. A request
-  that carries `"confirmClaimDeletion": true` skips that look and is decided by the caller's own rights to delete or
-  scale, by design. An unconfirmed Helm uninstall is likewise refused if the release's StatefulSets cannot be read. Cancelling an install whose release would take claims with it
-  leaves the release installed and says so. Automatic native sync does not apply such a StatefulSet: the source shows it
-  as waiting for you, and the audit log records it. Argo CD "Sync now" asks whenever an out-of-sync StatefulSet has
-  volume claims or cannot be looked at; **Argo CD's automatic sync is not covered**.
-- **Vinaire's Argo CD Application template no longer turns on automatic sync** (Roadmap Phase 172): an Application
-  created from it waits for "Sync now". Applications that already exist are not changed; remove `spec.syncPolicy.automated`
-  from them yourself if you want Vinaire's question to apply.
-- **Settings → Security warns about a TLS proxy missing from `trustedProxies`** (Roadmap Phase 172), when a signed-in
-  browser shows an `https` page on requests Vinaire sees as plain http and `cookie.secure` cannot settle it. Nothing is
-  refused; the warning is per replica and since its start.
-- **A right taken away in the cluster now closes what is already open** (Roadmap Phase 171). A terminal, node terminal,
-  log follow or port-forward connection used to stay open after the person's RBAC for it was removed. Vinaire now asks
-  the cluster again every 10 seconds, as that person: "no" closes the connection at once (`rights-revoked`), and three
-  checks in a row that get no answer close it too (`rights-unverifiable`). The end is audited, including the new
-  `logs-ended` record, and the terminal or log says why. Who can notice: during an outage of a cluster's API longer
-  than about half a minute, open terminals, logs and forwarded connections are closed; and a cluster that does not let
-  users create `selfsubjectaccessreviews` (allowed to everyone by default) closes them after three checks.
-- **The `http` address of an `https` installation is no longer accepted as Vinaire itself** (Roadmap Phase 169). `Origin`
-  was compared by host alone, so a page served at `http://<host>` passed the cross-site check for changes, for
-  WebSockets and for upgrades under `/proxy/`. It is now refused (`403`) when the request came over TLS (Vinaire's own,
-  or a proxy in `trustedProxies`) or when `cookie.secure` is `true` and sign-in is on. `localhost` / `127.0.0.1` /
-  `::1` over http (`kubectl port-forward`) and `CORS_ALLOWED_ORIGINS` entries work as before, as do installations with
-  `cookie.secure: false` behind no listed proxy. Who can notice: someone who opens a `cookie.secure: true` installation
-  over plain http now gets this `403` with an explanation at sign-in, instead of landing back on the sign-in screen.
-- **Editing a StatefulSet's YAML to fewer replicas asks first when that deletes volume claims** (Roadmap Phase 169), as
-  the Scale button does: `persistentVolumeClaimRetentionPolicy.whenScaled: Delete`, also when the same edit sets it.
-  GitOps syncs and Helm upgrades and rollbacks: see Phase 172 above.
-- **A forwarded pod's interim answers no longer reach the browser** (Roadmap Phase 168). The port-forward proxy passed
-  `1xx` answers (`103 Early Hints` and the like) on with the pod's headers, `Set-Cookie` among them, and the final answer
-  then lacked the headers Vinaire itself had set, such as its CORS ones. They are now dropped; `101` and uploads with
-  `Expect: 100-continue` work as before. An app that relies on Early Hints or `102 Processing` no longer gets them
-  through the proxy.
-- **A forwarded pod can no longer let another origin read it with your session** (Roadmap Phase 167). The port-forward
-  proxy now removes `Access-Control-Allow-Credentials` from everything a pod answers; the app's other `Access-Control-*`
-  headers pass as before. Before, an app that allowed the origin of a page on a sibling subdomain, with credentials,
-  let that page read its answers as you. Who can notice: with `cookie.sameSite: none`, a forwarded app's page (sandboxed,
-  `Origin: null`) that calls itself with cookies can no longer read the answers.
-- **A pod that switches protocols without being asked no longer keeps its connection open** (Roadmap Phase 167). The
-  answer was already `502`, but the connection into the pod stayed open; the same went for a switch to another protocol
-  than the one asked for.
-- **A WebSocket through the port-forward proxy is checked for its `Origin`** (Roadmap Phase 166). Before, a page on a
-  sibling subdomain of the same domain could open a WebSocket into a forwarded pod with your session. Such a handshake
-  now gets `403` (the browser reports a failed connection, close code 1006). This site, `CORS_ALLOWED_ORIGINS` and
-  tools that send no `Origin` pass as before. The forwarded app's own WebSocket (`Origin: null`) does not work: with
-  the default cookie the browser sends no session with it (`401`), with `cookie.sameSite: none` it is refused (`403`). If a reverse proxy in front of Vinaire
-  changes the `Host` header, an upgrade from Vinaire's own address is refused, as the other WebSockets already are.
-
-### Changed
-- **The Scale button of a StatefulSet asks before it deletes volume claims** (Roadmap Phase 164). With
-  `persistentVolumeClaimRetentionPolicy.whenScaled: Delete`, applying a smaller number first says that the claims of
-  the removed pods and their data are deleted, as the arrows already do.
-
-### Added
-- **The ring of pods on the StatefulSet page** (Roadmap Phase 160), with the same arrows as on the Deployment page. The
-  confirmation before 0 says that the volume claims stay; for a StatefulSet whose
-  `persistentVolumeClaimRetentionPolicy.whenScaled` is `Delete` the arrows ask before any reduction and say that the
-  claims of the removed pods are deleted.
-- **A ring of pods on the Deployment page** (Roadmap Phase 154): how many pods there are and how many are ready,
-  starting, failing or terminating, with up and down arrows that scale the Deployment. The clicks of one second make
-  one request (the existing scale call), reaching 0 asks first, and with a HorizontalPodAutoscaler on the Deployment the
-  arrows are off. A person who may not list autoscalers is told that they could not be checked.
-
-### Fixed
-- **Watching a provisioning run ends with the session** (Roadmap Phase 162). After a sign-out, a revoke or the session's
-  expiry the progress log of a node or cluster run stayed connected until the run ended. It now closes within about 10 s
-  with `[session closed: session-ended]`, and `provision-watch-ended` is written to the audit log. The run itself goes on.
-- **Terminals and port-forwards of an added cluster go through the dial guard** (Roadmap Phase 163). Vinaire refuses to
-  connect an added cluster to link-local (cloud metadata), multicast and unspecified addresses, but pod terminals,
-  volume measurements and port-forwards did not pass that check: client-go's SPDY transport does not use it. They do now;
-  TLS verification and the use of an HTTP proxy are as before.
-- **A port-forwarded connection ends with the session** (Roadmap Phase 165). The session was checked once, when a request
-  through `/proxy/` arrived, so a WebSocket, an event stream, a long download or poll and an upload stayed open after
-  sign-out, a revoke, expiry or the removal or replacement of the cluster. They are now cut within about 10 seconds, and
-  the audit log gets `portforward-ended` with the reason. A valid session's connections have no new time limit.
-- **A panic in a request no longer prints its value** (Roadmap Phase 159). The router's recovery wrote it to stderr, and it
-  can quote cluster data. The log now has the panic's type, the stack, the request id and the route pattern; the value only
-  for Go's own runtime errors. The answer is `500` with `{"error":"internal error"}` (before, an empty body), and
-  `vinaire_panics_recovered_total{where="request"}` counts it.
 - **A closed terminal says why, at once** (Roadmap Phase 161). When a session ended (sign-out, revoke, expiry, a cluster
   removed or its credentials replaced) while the cluster had not yet answered the request to open a pod's terminal, nothing
   was said and no `exec-ended` record was written until the cluster answered. Both happen at once now. A node terminal ended
@@ -227,6 +223,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ctrl+V pastes in the pod terminal** (Roadmap Phase 130): the terminal sent `^V` to the shell and cancelled the key, so nothing was pasted. Ctrl+V, Ctrl+Shift+V and Cmd+V now go to the browser, with any keyboard layout.
 
 ### Changed
+- **The Scale button of a StatefulSet asks before it deletes volume claims** (Roadmap Phase 164). With
+  `persistentVolumeClaimRetentionPolicy.whenScaled: Delete`, applying a smaller number first says that the claims of
+  the removed pods and their data are deleted, as the arrows already do.
 - **Ending a session and signing out wait for the Redis replicas** (owner's decision of 2026-12-25, Roadmap Phase 149). With
   `sessions.store: redis` and a replica, the revoke is done when a replica has it too (`WAIT`, up to 2 s). When none confirms it the
   answer is `{"status":"unconfirmed"}` instead of done, the Sessions list and the sign-in page say so in both languages, and the audit
@@ -266,6 +265,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Usage bars move smoothly** (Roadmap Phase 132) instead of jumping when new figures arrive (off with the system's reduced-motion setting).
 
 ### Added
+- **The ring of pods on the StatefulSet page** (Roadmap Phase 160), with the same arrows as on the Deployment page. The
+  confirmation before 0 says that the volume claims stay; for a StatefulSet whose
+  `persistentVolumeClaimRetentionPolicy.whenScaled` is `Delete` the arrows ask before any reduction and say that the
+  claims of the removed pods are deleted.
+- **A ring of pods on the Deployment page** (Roadmap Phase 154): how many pods there are and how many are ready,
+  starting, failing or terminating, with up and down arrows that scale the Deployment. The clicks of one second make
+  one request (the existing scale call), reaching 0 asks first, and with a HorizontalPodAutoscaler on the Deployment the
+  arrows are off. A person who may not list autoscalers is told that they could not be checked.
 - **Live-update counters** (Roadmap Phase 144): `vinaire_stream_events_total{stage}` and `vinaire_stream_clients` on the metrics
   listener, see docs/observability.md. The load-test bench gained log streams, terminals, several clusters, OIDC sign-in and Redis
   over TLS.
@@ -273,7 +280,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   screens; `scripts/verify-release.sh` checks the signature of the CI evidence and that it is for the tag's commit
   (`--without-evidence` for older releases); a `Release rehearsal` workflow that signs and verifies evidence without publishing;
   `docs/ci-status.md` lists the open code scanning alerts with the decision on each.
-- **Security:** development and build dependencies updated for published advisories (`cross-spawn`, `semver`, `zod`, `shell-quote`).
 - **Resilience drills in CI** (Roadmap Phase 146): a revoked session against a Redis failover (how often it comes back, with and without
   `min-replicas-to-write`), a live Redis primary cut off from Sentinel, token guessing spread over two pods, recovery with the store
   key in Vault/OpenBao Transit, and how old the pod list can be after a silent cut of the API server connection. Figures and a
@@ -300,12 +306,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **SSH terminal on the nodes** (Roadmap Phase 135, `nodeTerminal.enabled`, off by default): Nodes → Node terminal. The login is typed each time and not stored; only the cluster's node addresses; needs the right to create nodes and HTTPS; opening and closing are audited. The shell has the SSH account's rights, not your cluster rights.
 - **Measure how full a volume claim is** (Roadmap Phase 133): on a claim's page, **Measure** runs `du` in a pod that mounts it, for storage the kubelet reports nothing about (local-path and the like). As you (needs `pods/exec`), audited, only on request.
 
-### Security
-- **Failed logins are counted by all replicas together** with `sessions.store: redis` (Roadmap Phase 139), so the limit no
-  longer grows with the number of replicas. With the Secret store nothing changes. An ACL user of your Redis needs `INCR`,
-  `PTTL`, `PEXPIRE`, `SET` and `DEL` on the key prefix. Every limit kept in memory, and what is shared, is listed in
-  `docs/session-store.md`.
-- **`es-toolkit` 1.52.0 → 1.53.1** (GHSA-mc5p-3gj7-h877, high; a transitive dependency of the frontend).
+### Forwarded apps on their own addresses: experimental (Roadmap Phase 170)
+- **Experimental: a forwarded app can have an address of its own**, where its cookies, sign-in and WebSocket work. Off by default: set
+  `portForward.domain` to a wildcard domain (with its DNS record and certificate; https and sign-in required). Each forwarded
+  target gets `<opaque name>.<domain>`; only the person who opened it gets in, and only while their Vinaire session lasts.
+  Use a registrable domain that nothing else uses ([ADR](./docs/adr/port-forward-hosts.md)).
+  It is **experimental**: not yet verified in a real browser against a real wildcard Ingress, DNS and certificate.
+- **Upgrading with it on:** Vinaire's session cookie becomes `__Host-vinaire_session`, so everyone signs in once more, and
+  scripts that send `vinaire_session` must send the new name.
+
+### Port-forward grants end with their session (Roadmap Phase 174)
+- **Signing out, a revocation, a back-channel logout or an eviction now removes the session's forwarded-app codes and grants.**
+  Until now they stayed until the session would have expired, and one person signing in again and again could fill the common
+  limit so that nobody could open an app. One person now holds at most 32, the oldest making way, and in the sessions' Secret
+  they have a share of their own that takes no room from sign-ins.
+- **Opening an app now asks the cluster first**, as you, whether you may `create pods/portforward` on that pod: `403` if not.
+- New metric `vinaire_port_forward_grants` (no labels), with `portForward.domain` set.
 
 ## [1.9.0] - 2026-12-17
 

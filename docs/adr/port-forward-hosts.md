@@ -3,6 +3,7 @@
 **English** · [Русский](./port-forward-hosts.ru.md)
 
 Status: **accepted** (Roadmap Phase 170). The owner decided on 2026-12-26: a separate host, one name per forwarded target, opt-in.
+The feature is **experimental** until it has been verified in a real browser against a real wildcard Ingress, DNS and certificate.
 
 ## The problem
 
