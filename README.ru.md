@@ -518,12 +518,14 @@ trustedProxies:
    (строка заменяет правила и пароли пользователя, поэтому вместо `CHANGE-ME` впишите свой пароль):
 
    ```
-   ACL SETUSER vinaire reset on >CHANGE-ME ~vinaire:sessions* resetchannels +ping +exists +get +set +del +incr +incrby +pttl +pexpire +hget +hgetall +hset +hdel +multi +exec +watch +unwatch +eval +evalsha +wait +info +client|setinfo
+   ACL SETUSER vinaire reset on >CHANGE-ME ~vinaire:sessions* resetchannels +ping +exists +get +set +del +incr +incrby +pttl +pexpire +hget +hgetall +hset +hdel +multi +exec +watch +unwatch +eval +evalsha +wait +info
    ```
 
    `vinaire` — пользователь из `sessions.redis.username`, а `vinaire:sessions*` покрывает ключи с `sessions.redis.keyPrefix` по
-   умолчанию (`vinaire`): замените оба на свои. Если `sessions.redis.db` не 0, добавьте `+select`. `+client|setinfo` только даёт
-   клиентской библиотеке назвать себя; без него Vinaire работает, а Redis записывает отказ в свой журнал. Если Redis хранит
+   умолчанию (`vinaire`): замените оба на свои. Если `sessions.redis.db` не 0, добавьте `+select`. CI выполняет эту строку на Redis
+   7.0 и 7.4. На Redis 7.2 и новее можно дополнительно выполнить `ACL SETUSER vinaire +client|setinfo`, чтобы попытка
+   клиентской библиотеки назвать себя не попадала отказом в `ACL LOG`; Vinaire работает и без этого (7.0 такой подкоманды не
+   знает и команду отклоняет). Если Redis хранит
    пользователей в файле, сохраните их (`ACL SAVE` или правка файла). Пользователей самих Sentinel эта строка не касается.
 2. **Предел памяти по умолчанию теперь 1Gi** (был 512Mi), а `--reuse-values` оставляет прежние 512Mi. Чтобы взять новый,
    добавьте `--set resources.limits.memory=1Gi` (или задайте в своём файле значений). Кластерам около 5000 pod нужно больше, см.

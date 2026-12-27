@@ -52,6 +52,16 @@ func TestCoverageGateIsWiredIn(t *testing.T) {
 	}
 }
 
+// Roadmap Phase 177: the documented Redis ACL line stays checked on Redis 7.0 and 7.4.
+func TestRedisACLLineIsRunInCI(t *testing.T) {
+	ci := readRepoFile(t, ".github/workflows/ci.yml")
+	for _, want := range []string{"\n  redis-acl:\n", `redis: "7.0.`, `redis: "7.4.`, `REDIS_TEST_ACL: "1"`, "./internal/redisstore/"} {
+		if !strings.Contains(ci, want) {
+			t.Errorf("ci.yml lacks %q", want)
+		}
+	}
+}
+
 func TestMutationThresholdsCoverTheSecurityPackages(t *testing.T) {
 	workflow := readRepoFile(t, ".github/workflows/mutation.yml")
 	thresholds := readRepoFile(t, ".github/mutation-thresholds.env")

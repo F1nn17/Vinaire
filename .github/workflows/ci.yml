@@ -119,6 +119,43 @@ jobs:
       - name: bundle size budget
         run: npm run check:bundle
 
+  # Roadmap Phase 177: the Redis ACL line of the documentation, taken from the documents, on the oldest Redis it is
+  # promised for and on a newer one; the session store's tests run as that user.
+  redis-acl:
+    name: Redis ACL line (Redis ${{ matrix.redis }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - redis: "7.0.15"
+            image: redis@sha256:c9d92d840fd011c908f040592857c724ae6d877f2aba5c40ad963276507386b2
+          - redis: "7.4.12"
+            image: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: a real Redis
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run -d --name redis-test -p 6379:6379 "$IMAGE"
+          for i in $(seq 1 30); do docker exec redis-test redis-cli ping 2>/dev/null | grep -q PONG && exit 0; sleep 1; done
+          echo "::error::the test Redis did not start"; exit 1
+
+      - name: The session store's tests as the documented user
+        working-directory: backend
+        env:
+          REDIS_TEST_ADDR: 127.0.0.1:6379
+          REDIS_TEST_ACL: "1"
+        run: go test -count=1 -v ./internal/redisstore/
+
   # Roadmap Phase 137: coverage must not fall by more than 0.5 percentage points below the baseline kept in
   # .github/coverage-baseline.json (frontend/scripts/coverage.mjs). The numbers are also this run's "coverage" artifact,
   # which the release's evidence archive carries (.github/scripts/ci-evidence.sh).

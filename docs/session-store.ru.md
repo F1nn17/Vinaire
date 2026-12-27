@@ -60,11 +60,19 @@ sessions:
 пользователя):
 
 ```
-ACL SETUSER vinaire reset on >CHANGE-ME ~vinaire:sessions* resetchannels +ping +exists +get +set +del +incr +incrby +pttl +pexpire +hget +hgetall +hset +hdel +multi +exec +watch +unwatch +eval +evalsha +wait +info +client|setinfo
+ACL SETUSER vinaire reset on >CHANGE-ME ~vinaire:sessions* resetchannels +ping +exists +get +set +del +incr +incrby +pttl +pexpire +hget +hgetall +hset +hdel +multi +exec +watch +unwatch +eval +evalsha +wait +info
 ```
 
 Вместо `CHANGE-ME` впишите свой пароль; `vinaire` — это `sessions.redis.username`, `vinaire:sessions*` покрывает ключи с
-`keyPrefix` по умолчанию. Если `db` не 0, добавьте `+select`. `+client|setinfo` необязателен (имя клиентской библиотеки).
+`keyPrefix` по умолчанию. Если `db` не 0, добавьте `+select`.
+
+На Redis 7.2 и новее можно дополнительно выполнить `ACL SETUSER vinaire +client|setinfo`, чтобы попытка клиентской библиотеки
+назвать себя не попадала отказом в `ACL LOG`; Vinaire работает и без этого. Redis 7.0 такой подкоманды не знает и команду
+отклоняет.
+
+**Версии.** CI берёт строку из этих документов, выполняет её на Redis 7.0.15 и 7.4.12 и прогоняет под этим пользователем
+тесты хранилища сеансов (задание `redis-acl`, `backend/internal/redisstore/acl_test.go`). Более старые версии не проверены,
+минимальную версию Redis проект не задаёт.
 
 Проверено 2026-12-25 на Redis 7.4 с одной репликой, без TLS и без Sentinel: вызовы хранилища сеансов и его тесты на настоящем
 Redis проходят под этим пользователем, а без любой одной команды какой-то вызов падает, кроме `unwatch` и `client|setinfo`,

@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New metric `vinaire_port_forward_grants` (no labels), with `portForward.domain` set.
 
 ### Fixed
+- **The documented Redis ACL line works on Redis 7.0** (Roadmap Phase 177). It ended with `+client|setinfo`, a subcommand
+  Redis 7.0 does not know, so the whole `ACL SETUSER` was refused and no rights changed. The word is gone from the line in
+  the READMEs and in `docs/session-store`; on Redis 7.2 or newer it can be added separately
+  (`ACL SETUSER vinaire +client|setinfo`), and Vinaire works without it. CI now runs the documented line on Redis 7.0 and
+  7.4 and the session store's tests as that user.
 - **The limit of 10 sessions per person ends the oldest one** (Roadmap Phase 175; present since 1.5.0). Sessions were
   ordered by when they expire, and every sign-in with one pasted token expires when the token does, so an arbitrary one
   was ended. They are now ordered by when they were signed in, on every replica; a renewal keeps that time. Sessions

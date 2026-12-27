@@ -5,27 +5,56 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/redis/go-redis/v9"
+
+	"github.com/f1nn17/vinaire/backend/internal/authn"
 )
 
 // Against a real Redis (REDIS_TEST_ADDR=host:port, no TLS, no password), because the optimistic transactions are the
-// part a fake server can get wrong. Skipped when it is unset; the CI Go job starts one.
-func realBackend(t *testing.T) *Backend {
+// part a fake server can get wrong. Skipped when it is unset; the CI Go job starts one. With REDIS_TEST_ACL=1 the store
+// signs in as the user of the documented ACL line (acl_test.go), made by the administrator connection.
+func adminClient(t *testing.T) *redis.Client {
 	t.Helper()
 	addr := os.Getenv("REDIS_TEST_ADDR")
 	if addr == "" {
 		t.Skip("REDIS_TEST_ADDR is not set")
 	}
-	b, err := Connect(context.Background(), Options{Addr: addr, AllowInsecure: true, KeyPrefix: fmt.Sprintf("test-%d", time.Now().UnixNano()), MaxSessions: 100})
+	c := redis.NewClient(&redis.Options{Addr: addr})
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
+func realBackend(t *testing.T) *Backend {
+	t.Helper()
+	admin := adminClient(t)
+	o := Options{Addr: os.Getenv("REDIS_TEST_ADDR"), AllowInsecure: true, KeyPrefix: fmt.Sprintf("test-%d", time.Now().UnixNano()), MaxSessions: 100}
+	if os.Getenv("REDIS_TEST_ACL") == "1" {
+		// the line covers the keys of the default prefix, so that is the prefix; the tests don't run in parallel
+		o.KeyPrefix, o.Username, o.Password = aclUser, aclUser, aclPassword
+		documentedUser(t, admin)
+	}
+	clear := func() {
+		ctx := context.Background()
+		it := admin.Scan(ctx, 0, o.KeyPrefix+":sessions*", 100).Iterator()
+		for it.Next(ctx) {
+			admin.Del(ctx, it.Val())
+		}
+		if err := it.Err(); err != nil {
+			t.Error(err)
+		}
+	}
+	clear()
+	t.Cleanup(clear)
+	b, err := Connect(context.Background(), o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		b.c.Del(context.Background(), b.hash, b.bytesKey(), b.countKey(), b.verKey())
-		_ = b.Close()
-	})
+	t.Cleanup(func() { _ = b.Close() })
 	return b
 }
 
@@ -116,4 +145,80 @@ func TestRealRedisCountsFailedLogins(t *testing.T) {
 		t.Fatalf("while blocked: %v %v", left, err)
 	}
 	_ = b.c.Del(ctx, b.blockKey(name), b.blocksKey(name)).Err()
+}
+
+// Signing out removes the session's forwarded-app codes and grants in one call (RemoveAll, Roadmap Phase 174), and a
+// revocation asks INFO and waits for the replicas.
+func TestRealRedisSignOutRemovesForwardsAndAsksForReplicas(t *testing.T) {
+	b := realBackend(t)
+	ctx := context.Background()
+	store := authn.NewSharedStore(b, sealer(t))
+	s := &authn.Session{ID: authn.NewSessionID(), K8sToken: "tok-tok-tok-tok", Username: "someone", ExpiresAt: time.Now().Add(time.Hour)}
+	if err := store.Create(s); err != nil {
+		t.Fatal(err)
+	}
+	f := authn.Forward{Session: s.ID, Label: "l", Cluster: "c", Namespace: "n", Pod: "p", Scheme: "http", Port: 80,
+		Issued: time.Now(), Expires: time.Now().Add(time.Minute)}
+	if err := store.PutCode("the-code", f); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutGrant("the-grant", f); err != nil {
+		t.Fatal(err)
+	}
+	if snap, err := b.Snapshot(ctx); err != nil || len(snap) != 3 {
+		t.Fatalf("want a session, a code and a grant, got %d %v", len(snap), err)
+	}
+	if err := store.DeleteStrict(s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if snap, err := b.Snapshot(ctx); err != nil || len(snap) != 0 {
+		t.Fatalf("left after signing out: %d %v", len(snap), err)
+	}
+
+	for _, k := range []string{"f-g-a", "f-c-a"} {
+		if err := b.Put(ctx, k, []byte("v")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.RemoveAll(ctx, "f-g-a", "f-c-a", "never-there"); err != nil {
+		t.Fatal(err)
+	}
+	if snap, err := b.Snapshot(ctx); err != nil || len(snap) != 0 {
+		t.Fatalf("RemoveAll left %d %v", len(snap), err)
+	}
+
+	// Without a replica there is nothing to wait for. Told that there is one, the store sends WAIT to the real Redis,
+	// which answers that none took the write; a refused WAIT would be another error.
+	waits := 0
+	b.c.AddHook(oneReplica{waits: &waits})
+	err := b.confirmRemovals(ctx, []string{"s-gone"})
+	if err == nil || err.Error() != "0 of 1 replicas answered" || waits != 1 {
+		t.Fatalf("waits=%d err=%v", waits, err)
+	}
+}
+
+// oneReplica says in INFO that a replica is connected and lets everything else through, counting WAIT.
+type oneReplica struct{ waits *int }
+
+func (oneReplica) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (r oneReplica) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, c redis.Cmder) error {
+		err := next(ctx, c)
+		if cmd, ok := c.(*redis.StringCmd); ok && cmd.Name() == "info" && err == nil {
+			cmd.SetVal(strings.Replace(cmd.Val(), "connected_slaves:0", "connected_slaves:1", 1))
+		}
+		return err
+	}
+}
+
+func (r oneReplica) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []redis.Cmder) error {
+		for _, c := range cmds {
+			if strings.EqualFold(c.Name(), "wait") {
+				*r.waits++
+			}
+		}
+		return next(ctx, cmds)
+	}
 }
